@@ -365,11 +365,11 @@ lianpayhub:
 
 ## 数据库迁移
 
-项目已接入 Flyway。默认本地开发仍使用 `spring.jpa.hibernate.ddl-auto=update` 并关闭 Flyway，生产配置 `application-prod.yml` 启用 Flyway 且使用 `ddl-auto=validate`。
+项目已接入 Flyway。默认本地开发仍使用 `spring.jpa.hibernate.ddl-auto=update` 并关闭 Flyway；生产配置 `application-prod.yml` 启用 Flyway 且使用 `ddl-auto=validate`。全新生产库自动执行全部版本迁移；已由 Flyway 管理的数据库自动执行新增版本。首次接管未登记 Flyway 历史的非空旧库必须先核对结构与数据，在副本上验证后登记实际基线，详见 `docs/deployment-runbook.md`。
 
-- 初始化脚本：`docs/sql/mysql-5.7-init.sql`
-- Flyway 迁移：`src/main/resources/db/migration/V1__init_schema.sql`、`src/main/resources/db/migration/V2__app_platform_policy.sql`
-- 生产升级建议：后续表结构变化新增递增版本迁移，例如 `V3__*.sql`，不要直接修改已发布迁移。
+- 手工初始化参考脚本：`docs/sql/mysql-5.7-init.sql`（生产新库不要先运行；应由 Flyway 从 V1 初始化）
+- Flyway 迁移：`src/main/resources/db/migration/` 下的 SQL 迁移，以及 `src/main/java/db/migration/` 下的 Java 迁移。
+- 后续表结构变化新增更高版本迁移，不要直接修改已发布迁移；测试包含全新库和旧版本库的 Flyway 启动校验。
 
 相关配置：
 

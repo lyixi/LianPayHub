@@ -1,6 +1,7 @@
 package com.lianpayhub;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.domain.ai.AceModelPrice;
 import com.lianpayhub.domain.ai.AiProviderConfig;
 import com.lianpayhub.domain.ai.AppAiProviderSetting;
@@ -71,6 +72,40 @@ class AiModelCatalogServiceTest {
         assertEquals(Boolean.FALSE, ((Map<?, ?>) result.get(0).get("pricing")).get("available"));
     }
 
+    @Test void marksVideoRangeAsUnresolvedVariantPrice() {
+        AiProviderConfig ace = new AiProviderConfig("acedata", "ACE", null, null,
+                "{\"acePointPricing\":{\"creditToPoints\":2}}", "{}");
+        when(settings.findByAppIdOrderByIdAsc("app-a")).thenReturn(Collections.singletonList(
+                new AppAiProviderSetting("app-a", "acedata", 1L, true, false, true, 0L, 0L, null)));
+        when(platforms.findById(1L)).thenReturn(Optional.of(ace));
+        when(prices.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("video:clip", "clip", "ACE", "video", "per second", "unit",
+                        "{\"kind\":\"unit\",\"min_credits\":1.1,\"max_credits\":1.9,\"estimated\":true}")));
+        Map<?, ?> pricing = (Map<?, ?>) service.list("app-a", null, null).get(0).get("pricing");
+        assertEquals("estimated", pricing.get("priceType"));
+        assertEquals(false, pricing.get("variantPricesAvailable"));
+        assertEquals(false, pricing.get("billable"));
+        assertEquals(new java.math.BigDecimal("2.2"), pricing.get("minPoints"));
+        assertEquals(new java.math.BigDecimal("3.8"), pricing.get("maxPoints"));
+    }
+
+    @Test void filtersModelsByTypeAndAcceptsTextAlias() {
+        AiProviderConfig ace = new AiProviderConfig("acedata", "ACE", null, null, "{}", "{}");
+        when(settings.findByAppIdOrderByIdAsc("app-a")).thenReturn(Collections.singletonList(
+                new AppAiProviderSetting("app-a", "acedata", 1L, true, false, true, 0L, 0L, null)));
+        when(platforms.findById(1L)).thenReturn(Optional.of(ace));
+        when(prices.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Arrays.asList(
+                new AceModelPrice("chat:writer", "writer", "ACE", "chat", "1M tokens", "tokens",
+                        "{\"kind\":\"tokens\",\"input_credits\":1,\"output_credits\":1}"),
+                new AceModelPrice("video:clip", "clip", "ACE", "video", "per generation", "unit",
+                        "{\"kind\":\"unit\",\"min_credits\":1,\"max_credits\":1}")));
+
+        assertEquals(2, service.list("app-a", null, null).size());
+        assertEquals("writer", service.list("app-a", null, null, "text").get(0).get("id"));
+        assertEquals("clip", service.list("app-a", null, null, "VIDEO").get(0).get("id"));
+        assertThrows(BusinessException.class, () -> service.list("app-a", null, null, "unknown"));
+    }
+
     @Test void discoversModelsFromOpenAiCompatibleModelsEndpoint() {
         AiProviderConfig provider = new AiProviderConfig("compatible", "Compatible", "https://example.test/v1/", null,
                 "{}", "{\"apiKey\":\"test-secret\"}");
@@ -103,5 +138,23 @@ class AiModelCatalogServiceTest {
         assertEquals(Boolean.TRUE, pricing.get("available"));
         assertEquals(new java.math.BigDecimal("150.0000"), pricing.get("inputPointsPerMillion"));
         assertEquals(new java.math.BigDecimal("300.0000"), pricing.get("outputPointsPerMillion"));
+    }
+
+    @Test void marksConfiguredCompatibleEmbeddingModelsAndShowsInputOnlyPrice() {
+        AiProviderConfig provider = new AiProviderConfig("compatible", "Vendor", null, null,
+                "{\"embeddingModels\":[\"embed-small\"],\"tokenPricing\":{\"pointValueCny\":0.01,"
+                        + "\"billingMultiplier\":1.5,\"models\":{\"default\":{\"prompt\":0.2}}}}", "{}");
+        AppAiProviderSetting setting = new AppAiProviderSetting("app-a", "compatible", 21L, true, false, true, 0L, 0L, null);
+        when(settings.findByAppIdOrderByIdAsc("app-a")).thenReturn(Collections.singletonList(setting));
+        when(platforms.findById(21L)).thenReturn(Optional.of(provider));
+
+        List<Map<String, Object>> result = service.list("app-a", null, null);
+
+        assertEquals(1, result.size());
+        assertEquals("embedding", result.get(0).get("type"));
+        Map<?, ?> pricing = (Map<?, ?>) result.get(0).get("pricing");
+        assertEquals(true, pricing.get("available"));
+        assertEquals(new java.math.BigDecimal("30.0000"), pricing.get("inputPointsPerMillion"));
+        assertNull(pricing.get("outputPointsPerMillion"));
     }
 }

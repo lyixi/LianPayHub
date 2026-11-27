@@ -128,6 +128,13 @@ var paymentProviderDefaults = {
 };
 
 var aiPlatformDefaults = {
+  compatible: {
+    displayName: "OpenAI 兼容接口", baseUrl: "", consoleBaseUrl: "",
+    publicId: "compatible", publicName: "OpenAI 兼容接口", publicFamily: "OpenAI 兼容",
+    defaultModel: "", authScheme: "bearer", billingMode: "internal_ledger",
+    supportsChatCompletions: true, supportsStreaming: false, supportsImages: true,
+    docs: ""
+  },
   acedata: {
     displayName: "ACE Data", baseUrl: "https://api.acedata.cloud", consoleBaseUrl: "",
     publicId: "acedata", publicName: "ACE Data", publicFamily: "ACE Data",
@@ -788,6 +795,7 @@ function normalizeFieldMeta(metaOrType) {
     conditional: !!metaOrType.conditional,
     hint: metaOrType.hint || "",
     type: metaOrType.type || "text",
+    step: metaOrType.step || "",
     showBadge: metaOrType.showBadge !== false,
     placeholder: metaOrType.placeholder || ""
   };
@@ -805,7 +813,7 @@ function fieldLabel(label, meta) {
 
 function input(id, label, value, metaOrType) {
   var meta = normalizeFieldMeta(metaOrType);
-  return '<label class="' + fieldClass(id) + '">' + fieldLabel(label, meta) + '<input id="' + id + '" type="' + meta.type + '" value="' + escapeHtml(value || "") + '"></label>';
+  return '<label class="' + fieldClass(id) + '">' + fieldLabel(label, meta) + '<input id="' + id + '" type="' + meta.type + '"' + (meta.step ? ' step="' + escapeAttr(meta.step) + '"' : '') + ' value="' + escapeHtml(value || "") + '"></label>';
 }
 
 function fieldIconLink(link) {
@@ -3131,7 +3139,7 @@ function userEditableFields(user, points) {
     userEditableField(user.id, "手机号", "mobile", user.mobile) +
     userEditableField(user.id, "用户名", "username", user.username) +
     userEditableField(user.id, "昵称", "nickname", user.nickname) +
-    '<button class="detail-item detail-edit-value user-point-card" type="button" aria-label="查看 AI 点数，当前余额 ' + escapeAttr(points.balancePoints || 0) + ' 点" onclick="openUserPointAdjust(' + user.id + ')"><span class="k">AI 点数</span><span class="v">' + formatValue(points.balancePoints || 0) + ' 点</span></button>' +
+    '<button class="detail-item detail-edit-value user-point-card" type="button" aria-label="查看 AI 点数，当前余额 ' + escapeAttr(formatPointValue(points.balancePoints)) + ' 点" onclick="openUserPointAdjust(' + user.id + ')"><span class="k">AI 点数</span><span class="v">' + formatPointValue(points.balancePoints) + ' 点</span></button>' +
     '</div>';
 }
 
@@ -3244,7 +3252,7 @@ function openUserPointAdjust(userId) {
   openSubModal("AI 点数", '<div class="user-point-detail">' +
     '<form class="form-grid point-adjust-form" onsubmit="event.preventDefault(); saveUserPointAdjust(' + userId + ')">' +
     select("pointAdjustDirection", "操作", [{ value: "1", label: "增加" }, { value: "-1", label: "扣减" }], "1") +
-    input("pointAdjustAmount", "点数", "100", { type: "number", required: true }) +
+    input("pointAdjustAmount", "点数", "100", { type: "number", step: "0.000001", required: true }) +
     input("pointAdjustReason", "原因", "管理员调整", { required: true }) +
     '<input id="pointAdjustRequestKey" type="hidden" value="' + escapeAttr(newUserPointRequestKey(userId)) + '">' +
     '<div class="form-actions"><button id="pointAdjustSubmit" type="submit">确认调整</button></div></form>' +
@@ -3259,6 +3267,11 @@ function newUserPointRequestKey(userId) {
   return "admin-" + userId + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 }
 
+function formatPointValue(value) {
+  if (value === null || value === undefined) return "0";
+  return String(value).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
 function refreshUserPointSummary(userId) {
   var context = state.userPointHistory;
   if (!context || context.userId !== userId) return Promise.resolve();
@@ -3266,11 +3279,11 @@ function refreshUserPointSummary(userId) {
   return api("/admin/ai-points/users/" + userId).then(function (points) {
     if (state.userPointHistory !== context || context.summaryRequest !== request) return;
     var summary = $("pointBalanceSummary");
-    if (summary) summary.textContent = "当前余额 " + points.balancePoints + " 点 · 累计发放 " + points.totalGrantedPoints + " · 累计消费 " + points.totalSpentPoints;
+    if (summary) summary.textContent = "当前余额 " + formatPointValue(points.balancePoints) + " 点 · 累计发放 " + formatPointValue(points.totalGrantedPoints) + " · 累计消费 " + formatPointValue(points.totalSpentPoints);
     var pointButton = document.querySelector(".user-profile-detail .user-point-card");
     if (pointButton) {
-      pointButton.querySelector(".v").textContent = points.balancePoints + " 点";
-      pointButton.setAttribute("aria-label", "查看 AI 点数，当前余额 " + points.balancePoints + " 点");
+      pointButton.querySelector(".v").textContent = formatPointValue(points.balancePoints) + " 点";
+      pointButton.setAttribute("aria-label", "查看 AI 点数，当前余额 " + formatPointValue(points.balancePoints) + " 点");
     }
   }).catch(function (err) { if (state.userPointHistory === context) toast(err.message); });
 }
@@ -3290,8 +3303,8 @@ function loadUserPointTransactions(userId, page) {
       { title: "来源 APP", key: "appId" },
       { title: "类型", render: function (r) { return r.deltaPoints > 0 ? "增加" : "扣减"; } },
       { title: "事项", render: function (r) { return formatValue(r.featureName === "ADMIN_ADJUST" ? r.model : (r.model ? r.featureName + " · " + r.model : r.featureName)); } },
-      { title: "变动", render: function (r) { return (r.deltaPoints > 0 ? "+" : "") + formatValue(r.deltaPoints); } },
-      { title: "变动后", key: "balanceAfter" }
+      { title: "变动", render: function (r) { return (r.deltaPoints > 0 ? "+" : "") + formatPointValue(r.deltaPoints); } },
+      { title: "变动后", render: function (r) { return formatPointValue(r.balanceAfter); } }
     ];
     list.innerHTML = table(columns, rows) + '<div class="pager"><span class="meta">共 ' + data.totalElements + ' 条，第 ' + (data.number + 1) + ' / ' + Math.max(1, data.totalPages) + ' 页</span>' +
       '<button class="secondary small" type="button"' + (data.first ? ' disabled' : '') + ' onclick="loadUserPointTransactions(' + userId + ',' + (page - 1) + ')">上一页</button>' +
@@ -3305,10 +3318,11 @@ function loadUserPointTransactions(userId, page) {
 }
 
 function saveUserPointAdjust(userId) {
-  var amount = Number($("pointAdjustAmount").value);
-  if (!Number.isSafeInteger(amount) || amount <= 0) { toast("点数必须是大于 0 的整数"); return; }
-  var delta = amount * Number($("pointAdjustDirection").value);
-  if (!Number.isSafeInteger(delta)) { toast("点数超出允许范围"); return; }
+  var amount = $("pointAdjustAmount").value.trim();
+  if (!/^(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/.test(amount) || Number(amount) <= 0) {
+    toast("点数必须大于 0，最多保留 6 位小数"); return;
+  }
+  var delta = $("pointAdjustDirection").value === "-1" ? "-" + amount : amount;
   var reason = $("pointAdjustReason").value.trim();
   if (!reason) { toast("请填写调整原因"); return; }
   var submit = $("pointAdjustSubmit");
@@ -3319,7 +3333,7 @@ function saveUserPointAdjust(userId) {
     reason: reason,
     requestKey: $("pointAdjustRequestKey").value
   }}).then(function (result) {
-    toast("点数已调整，当前余额 " + result.balancePoints);
+    toast("点数已调整，当前余额 " + formatPointValue(result.balancePoints));
     var key = $("pointAdjustRequestKey");
     if (!key) return;
     key.value = newUserPointRequestKey(userId);
@@ -5223,10 +5237,11 @@ function aiPlatformForm(item) {
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong><span>密钥和上游地址</span></div><div class="ai-config-section-grid">' +
     (defaultCode === 'acedata' ? '<div class="ai-config-note">ACE Data 使用官方固定地址，当前只需要配置一个 API Key。</div>' + input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl, { required: false, hint: '固定为官方地址' }) : input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl)) +
     (defaultCode === 'acedata' ? '' : (isMoacode ? input('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }) : '')) +
-    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : 'MoaCode API Key', sharedApiKey, { required: defaultCode === 'api2d' && !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
+    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : (defaultCode === 'compatible' ? 'API Key' : 'MoaCode API Key'), sharedApiKey, { required: !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
     (defaultCode !== 'acedata' && isMoacode ? textarea('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', { required: false, type: 'password' }) : '') + '</div></section>');
   if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong><span>按 ACE 模型目录中的 Credit 用量折算</span></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 ACE Credit 折算点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '最终点数 = ACE Credit 用量 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
   else sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>内部点数计费</strong><span>按上游模型 token 用量记入用户流水</span></div><div class="ai-config-section-grid">' + input('aiPointValueCny', '每点折合人民币', pricing.pointValueCny || '0.01', { required: false, type: 'number' }) + input('aiBillingMultiplier', '点数倍率', pricing.billingMultiplier || '1.5', { required: false, type: 'number' }) + input('aiPromptPrice', '输入价/百万 token（元）', defaultPricing.prompt || '1', { required: false, type: 'number' }) + input('aiCompletionPrice', '输出价/百万 token（元）', defaultPricing.completion || '2', { required: false, type: 'number' }) + input('aiCacheHitPrice', '缓存读价/百万 token（元）', defaultPricing.cacheHit || '0.1', { required: false, type: 'number' }) + input('aiCacheMissPrice', '缓存写价/百万 token（元）', defaultPricing.cacheMiss || '1', { required: false, type: 'number' }) + '</div></section>');
+  if (defaultCode === 'compatible') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>向量模型</strong></div><div class="ai-config-section-grid">' + input('aiEmbeddingModels', '模型 ID（逗号分隔）', (config.embeddingModels || []).join(', '), { required: false }) + '</div></section>');
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>能力与文档</strong><span>接口能力由平台适配器维护</span></div><div class="ai-config-section-grid">' + input('aiDocsUrl', '文档地址', config.docs || defaults.docs || '', { required: false }) + '<div class="ai-config-note">支持聊天、流式、图片、视频、音频等能力会按平台适配器生效。</div></div></section>');
   return '<div class="ai-platform-form">' + sections.join('') + '</div>';
 }
@@ -5307,6 +5322,7 @@ function aiPlatformConfigJson() {
     };
     delete config.tokenPricing;
   } else {
+    if (provider === 'compatible') config.embeddingModels = ($('aiEmbeddingModels').value || '').split(',').map(function (value) { return value.trim(); }).filter(Boolean);
     var modelPricing = {
       prompt: numberOrFallback($('aiPromptPrice') && $('aiPromptPrice').value, 1),
       completion: numberOrFallback($('aiCompletionPrice') && $('aiCompletionPrice').value, 2),
@@ -5337,7 +5353,7 @@ function isMoacodeProviderCode(providerCode) {
 }
 
 function aiProviderUsesSingleKey(providerCode) {
-  return String(providerCode || "").toLowerCase() === "api2d" || isMoacodeProviderCode(providerCode);
+  return ["api2d", "compatible", "moacode"].indexOf(String(providerCode || "").toLowerCase()) >= 0;
 }
 
 function numberOrFallback(value, fallback) {
@@ -5543,13 +5559,29 @@ function openAppAiProviderSetting(selectedPlatformId) {
       select('appAiPlatformId', 'AI 平台配置', platformOptions, String(selectedPlatformId || platforms[0].id)) +
       '<div class="field-section">接入状态</div>' + checkbox('appAiEnabled', '允许此 APP 使用该平台', true) +
       checkbox('appAiDefaultProvider', '设为此 APP 的默认平台', false) +
-      '<div class="field-note app-ai-platform-note">可重复配置同一供应商。每条平台配置按名称区分；默认平台由本 APP 单独指定。</div>' +
+      input('appAiDefaultModel', '默认模型', '', { required: false }) + '<datalist id="appAiModelOptions"></datalist>' +
       '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" id="saveAppAiProviderSetting" onclick="saveAppAiProviderSetting()">保存</button>');
+    $('appAiDefaultModel').setAttribute('list', 'appAiModelOptions');
     function loadSettings() {
-      api('/admin/app-ai-providers?appId=' + encodeURIComponent($('appAiAppId').value)).then(function (settings) {
-        var selected = (settings || []).find(function (item) { return String(item.aiProviderConfigId) === $('appAiPlatformId').value; });
+      var appId = $('appAiAppId').value;
+      var platformId = $('appAiPlatformId').value;
+      api('/admin/app-ai-providers?appId=' + encodeURIComponent(appId)).then(function (settings) {
+        if ($('appAiAppId').value !== appId || $('appAiPlatformId').value !== platformId) return;
+        var selected = (settings || []).find(function (item) { return String(item.aiProviderConfigId) === platformId; });
+        var platform = platforms.find(function (item) { return String(item.id) === platformId; });
+        var config = parseJsonObject(platform && platform.configJson || '{}');
         $('appAiEnabled').checked = selected ? selected.enabled : true;
         $('appAiDefaultProvider').checked = selected ? selected.defaultProvider : false;
+        $('appAiDefaultModel').value = selected && selected.defaultModel || config.defaultModel || '';
+        $('appAiModelOptions').innerHTML = '';
+        if (selected && selected.enabled) {
+          api('/admin/app-ai-providers/models?appId=' + encodeURIComponent(appId) + '&platformId=' + encodeURIComponent(platformId)).then(function (models) {
+            if ($('appAiAppId').value !== appId || $('appAiPlatformId').value !== platformId) return;
+            $('appAiModelOptions').innerHTML = (models || []).filter(function (item) { return item.type === 'chat' || item.type === 'text'; }).map(function (item) {
+              return '<option value="' + escapeAttr(item.id) + '"></option>';
+            }).join('');
+          }).catch(function (error) { toast(error.message); });
+        }
       }).catch(function (error) { toast(error.message); });
     }
     $('appAiAppId').addEventListener('change', loadSettings);
@@ -5564,6 +5596,7 @@ function saveAppAiProviderSetting() {
     platformId: Number($('appAiPlatformId').value),
     enabled: $('appAiEnabled').checked,
     defaultProvider: $('appAiDefaultProvider').checked,
+    defaultModel: $('appAiDefaultModel').value.trim(),
   }}).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
 }
 

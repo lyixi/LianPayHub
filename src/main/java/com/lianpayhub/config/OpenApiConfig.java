@@ -4,6 +4,12 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.ComposedSchema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.media.NumberSchema;
+import java.util.Arrays;
+import org.springdoc.core.customizers.OpenApiCustomiser;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -25,5 +31,23 @@ public class OpenApiConfig {
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
                         .bearerFormat("JWT"));
+    }
+
+    @Bean
+    public OpenApiCustomiser embeddingInputSchema() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            io.swagger.v3.oas.models.media.Schema<?> request = openApi.getComponents().getSchemas().get("AiEmbeddingRequest");
+            if (request == null) return;
+            request.addProperties("input", new ComposedSchema().oneOf(Arrays.asList(
+                    new StringSchema().minLength(1),
+                    new ArraySchema().items(new StringSchema().minLength(1)).minItems(1).maxItems(128)))
+                    .description("一条文本或文本数组；最多 128 条，总长度最多 128000 字符"));
+            io.swagger.v3.oas.models.media.Schema<?> vector = openApi.getComponents().getSchemas().get("Vector");
+            if (vector != null) vector.addProperties("embedding", new ComposedSchema().oneOf(Arrays.asList(
+                    new ArraySchema().items(new NumberSchema().format("double")).minItems(1),
+                    new StringSchema().format("byte")))
+                    .description("float 格式为数字数组；base64 格式为字符串"));
+        };
     }
 }

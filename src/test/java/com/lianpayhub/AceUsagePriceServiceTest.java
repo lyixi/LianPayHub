@@ -40,19 +40,66 @@ class AceUsagePriceServiceTest {
         java.util.Map<String, Object> result = new java.util.LinkedHashMap<String, Object>(); result.put("usage", usage);
         AceUsagePriceService.Quote quote = service.quote(platform, "openai-chat-completions",
                 Collections.singletonMap("model", "gpt-priced"), result);
-        assertEquals(8, quote.getPoints());
+        assertEquals(0, new java.math.BigDecimal("7.5").compareTo(quote.getPoints()));
         assertEquals("5.000000000000", quote.getAceCredits().toPlainString());
     }
 
-    @Test void billsMeteredMediaUsingRequestedDuration() {
+    @Test void rejectsMeteredMediaWhenCatalogOnlyProvidesAnEstimatedRange() {
         when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
                 new AceModelPrice("video:video-priced", "video-priced", "Video Lab", "video", "per second", "metered",
                         "{\"kind\":\"metered\",\"min_credits\":0.2,\"max_credits\":0.5}")));
-        AceUsagePriceService.Quote quote = service.quote(platform, "veo-videos",
+        assertThrows(BusinessException.class, () -> service.quote(platform, "veo-videos",
                 new java.util.HashMap<String, Object>() {{ put("model", "video-priced"); put("duration", 5); }},
-                Collections.singletonMap("task_id", "task"));
-        assertEquals(4, quote.getPoints());
+                Collections.singletonMap("task_id", "task")));
+    }
+
+    @Test void billsFixedVideoPriceByDurationAndRejectsMissingDuration() {
+        when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("video:video-priced", "video-priced", "Video Lab", "video", "per second", "unit",
+                        "{\"kind\":\"unit\",\"min_credits\":0.5,\"max_credits\":0.5}")));
+        Map<String, Object> parameters = new HashMap<String, Object>();
+        parameters.put("model", "video-priced");
+        parameters.put("duration", 5);
+        AceUsagePriceService.Quote quote = service.quote(platform, "veo-videos", parameters, null);
         assertEquals("2.5", quote.getAceCredits().stripTrailingZeros().toPlainString());
+        assertThrows(BusinessException.class, () -> service.quote(platform, "veo-videos",
+                Collections.singletonMap("model", "video-priced"), null));
+    }
+
+    @Test void embeddingUsesInputOnlyCatalogPriceAndNeverCountsVectorAsOutput() {
+        when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("embedding:text-embedding-3-small", "text-embedding-3-small", "OpenAI", "embedding",
+                        "1M tokens", "tokens", "{\"kind\":\"tokens\",\"input_credits\":0.028}")));
+        Map<String, Object> parameters = new HashMap<String, Object>();
+        parameters.put("model", "text-embedding-3-small");
+        parameters.put("input", "test text");
+        AceUsagePriceService.Quote estimate = service.quote(platform, "openai-embeddings", parameters, null);
+        assertEquals(0, new java.math.BigDecimal("0.000001").compareTo(estimate.getPoints()));
+
+        Map<String, Object> usage = Collections.singletonMap("prompt_tokens", 100000);
+        Map<String, Object> vector = Collections.singletonMap("embedding", Arrays.asList(0.1, 0.2, 0.3));
+        Map<String, Object> response = new HashMap<String, Object>();
+        response.put("usage", usage);
+        response.put("data", Collections.singletonList(vector));
+        AceUsagePriceService.Quote actual = service.quote(platform, "openai-embeddings", parameters, response);
+        assertEquals("0.002800000000", actual.getAceCredits().toPlainString());
+        assertEquals(0, new java.math.BigDecimal("0.0042").compareTo(actual.getPoints()));
+
+        when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("embedding:text-embedding-3-small", "text-embedding-3-small", "OpenAI", "embedding",
+                        "1M tokens", "tokens", "{\"kind\":\"tokens\",\"input_credits\":0.028,\"output_credits\":100}")));
+        assertEquals(actual.getAceCredits(), service.quote(platform, "openai-embeddings", parameters, response).getAceCredits());
+    }
+
+    @Test void embeddingResponseWithoutTokenUsageIsNotSilentlyEstimated() {
+        when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("embedding:text-embedding-3-small", "text-embedding-3-small", "OpenAI", "embedding",
+                        "1M tokens", "tokens", "{\"kind\":\"tokens\",\"input_credits\":0.028}")));
+        Map<String, Object> parameters = new HashMap<String, Object>();
+        parameters.put("model", "text-embedding-3-small");
+        parameters.put("input", "test text");
+        assertThrows(BusinessException.class, () -> service.quote(platform, "openai-embeddings", parameters,
+                Collections.singletonMap("data", Collections.singletonList(Collections.singletonMap("embedding", Arrays.asList(0.1, 0.2))))));
     }
 
     @Test void usesDocumentedOperationDefaultModelWhenRequestOmitsModel() {
@@ -75,11 +122,11 @@ class AceUsagePriceServiceTest {
         AceUsagePriceService.Quote quote = service.quote(platform, "openai-chat-completions",
                 Collections.<String, Object>emptyMap(), Collections.singletonMap("usage", usage));
         assertEquals("gpt-priced", quote.getModelName());
-        assertEquals(2, quote.getPoints());
+        assertEquals(0, new java.math.BigDecimal("1.5").compareTo(quote.getPoints()));
     }
 
     @Test void retrievalOperationsAreFreeAndUnknownModelIsRejected() {
-        assertEquals(0, service.quote(platform, "veo-tasks", null, null).getPoints());
+        assertEquals(0, java.math.BigDecimal.ZERO.compareTo(service.quote(platform, "veo-tasks", null, null).getPoints()));
         when(repository.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Arrays.asList());
         assertThrows(BusinessException.class, () -> service.quote(platform, "openai-chat-completions",
                 Collections.singletonMap("model", "missing"), null));

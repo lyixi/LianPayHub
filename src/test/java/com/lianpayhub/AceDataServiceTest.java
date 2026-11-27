@@ -49,6 +49,22 @@ class AceDataServiceTest {
         assertEquals("task-123", response.get("task_id")); upstream.verify();
     }
 
+    @Test void embeddingsUseAceEndpointAndPreserveVectorAndUsage() {
+        upstream.expect(requestTo("https://api.acedata.cloud/openai/embeddings"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer test-platform-key"))
+                .andExpect(content().json("{\"model\":\"text-embedding-3-small\",\"input\":\"test text\"}"))
+                .andRespond(withSuccess("{\"data\":[{\"embedding\":[0.1,0.2],\"index\":0}],\"usage\":{\"prompt_tokens\":2,\"total_tokens\":2}}",
+                        MediaType.APPLICATION_JSON));
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("model", "text-embedding-3-small");
+        parameters.put("input", "test text");
+        Map<?, ?> response = (Map<?, ?>) service.invoke(config, "openai-embeddings", parameters, null);
+        assertEquals(2, ((java.util.List<?>) ((Map<?, ?>) ((java.util.List<?>) response.get("data")).get(0)).get("embedding")).size());
+        assertEquals(2, ((Map<?, ?>) response.get("usage")).get("prompt_tokens"));
+        upstream.verify();
+    }
+
     @Test void usesUserCredentialForApplicationCalls() {
         upstream.expect(requestTo("https://api.acedata.cloud/minimax/tasks"))
                 .andExpect(header("Authorization", "Bearer user-key"))

@@ -5,10 +5,12 @@
 ## 1. 上线前的硬性条件
 
 - 生产使用独立 MySQL、Redis（集群部署时验证码、nonce、限流必须从本地内存迁移至 Redis）和对象存储；不可使用开发机目录或 H2。
-- 生产以 `prod` profile 启动。当前该 profile 已启用 Flyway 和 `ddl-auto=validate`，数据库结构只通过 `src/main/resources/db/migration/` 的版本化迁移变更。
+- 生产以 `prod` profile 启动。该 profile 已启用 Flyway 和 `ddl-auto=validate`；全新库会从 V1 自动迁移，已由 Flyway 管理的旧库会自动执行后续版本。未登记 Flyway 历史的非空旧库不会自动猜测基线版本，需先核对结构和数据并一次性登记基线。
 - 所有数据库、JWT、支付、AI、短信、邮件和对象存储凭据由部署平台环境变量或密钥服务注入。仓库 `application.yml` 的本地示例值不得作为生产值使用。
 - 生产必须设置随机且足够长的 JWT secret；关闭 `payment.dev-tools-enabled`、短信调试码；开启客户端 API 签名鉴权；限制 CORS 与后台 IP 白名单。
 - 备份数据库并验证可以恢复；支付回调域名、HTTPS 证书、健康检查和日志采集均已验证。
+
+首次接管以前由 Hibernate `ddl-auto=update` 管理的非空库时，先在该库副本上确认所有旧字段、点数钱包合并状态和当前版本，再登记与实际结构一致的 Flyway 基线。不要直接使用固定的 V14 基线跳过检查；仅当副本完整通过迁移和 `ddl-auto=validate` 启动测试后，才能对正式库执行相同基线操作。之后版本升级由 Flyway 自动执行。上传文件目录应使用独立的持久卷或对象存储；重新部署 JAR 不会自动搬运 `./storage`。
 
 ## 2. 推荐域名和网络边界
 

@@ -170,7 +170,9 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | AI | GET | `/v1/models?appId=...` | OpenAI 格式模型列表 |
 | AI | GET | `/api/ai/points?appId=...` | 查询 AI 点数余额及累计收支 |
 | AI | GET | `/api/ai/points/transactions?appId=...` | 分页查询 AI 点数流水 |
+| AI | GET/PUT/DELETE | `/api/ai/model-preference` | 查询、设置或清除当前账号在当前 APP 的首选模型 |
 | 后台 AI 点数 | GET | `/admin/ai-points/users/{userId}/transactions?page=0&size=20` | 管理员分页查看指定账号的跨 APP 点数流水 |
+| AI | POST/GET | `/api/ai/embeddings`、`/api/ai/embeddings/requests` | 生成向量、按幂等键查询请求结果 |
 | AI | POST | `/api/ai/acedata/invoke` | 调用 ACE 模型 |
 | 后台 APP 账号 | GET | `/admin/apps/{id}/account-scope/preview` | 预检关闭单独账号时的手机号冲突 |
 | 后台 APP 账号 | POST | `/admin/apps/{id}/account-scope/merge` | 按管理员确认迁移 APP 数据并关闭单独账号 |
@@ -451,15 +453,42 @@ Content-Type: application/json
 
 ### 5.4.1 AI 模型与点数
 
-客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两者均需用户 JWT；服务启用 APP 鉴权时，还需 `X-App-Id` 加 APP Secret 或签名。
+客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两个接口均支持可选 `type` 参数，取值为 `chat`（文字，也接受 `text`）、`embedding`、`image`、`video`、`audio`、`search` 或 `3d`，例如 `GET /api/ai/models?appId=1003&type=chat`；不传则返回全部类型，未知类型返回参数错误。`audio` 当前同时包含音乐与语音。还可组合 `providerCode` 或 `platformId` 筛选接入平台；模型厂家由返回项的 `owned_by` 表示。两个模型列表接口均可在登录前匿名调用，只需提供已启用的 `appId`，不需要用户 JWT 或 APP Secret/签名。聊天、向量调用及点数接口继续使用各自的鉴权要求。
 
-模型项含 `id`、`name`、`type`、`provider`、`platformId` 与 `pricing`。同名模型可能由多个平台提供，客户端应保存所选的 `platformId` 并在调用时传回；不指定时服务端按 APP 默认平台选择。ACE 的 `pricing` 按平台倍率展示：文字模型使用 `inputPointsPerMillion`、`outputPointsPerMillion`，其他模型使用 `minPoints`、`maxPoints` 和 `unit`。最终扣点会按调用参数和 ACE 返回用量计算，展示价格不是固定总价。`pricing.available=false` 表示尚无可靠报价。
+模型项含 `id`、`name`、`type`、`provider`、`platformId` 与 `pricing`。同名模型可能由多个平台提供，客户端应保存所选的 `platformId` 并在调用时传回。ACE 的 `pricing` 按平台倍率展示：聊天模型同时显示 `inputPointsPerMillion` 和 `outputPointsPerMillion`，单位是每百万 token；向量模型只有输入 token 单价；其他模型显示 `minPoints`、`maxPoints` 和原始 `unit`（如 `per second`、`per generation`、`per image`、`per 1M characters`），表示**每单位**点数区间，不是整次请求总价。例如视频按秒计费时还需乘时长。`priceType` 为 `token_usage`、`fixed`、`range`、`estimated` 或 `unavailable`；`estimated` 与 `usageMetered` 保留 ACE 原始报价性质。`available` 表示目录有报价，`billable` 表示当前服务能够可靠计算并扣点。ACE 目录没有提供视频尺寸/清晰度对应的具体档位，`variantPricesAvailable=false`；不能把价格区间当作某个尺寸的确定价格。仅有区间、估算价或无法核验实际用量的模型目前 `billable=false`，调用前返回模型不可用，避免按区间上限误扣。最终聊天/向量点数仍按实际 token 用量计算。
 
-`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为整数点数；点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
+`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为十进制点数，最多 6 位小数；客户端应按十进制数处理，避免二进制浮点累加。点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。`data.modelSelection` 则按当前 APP 返回模型选择：`defaultModel`、`defaultPlatformId` 是 APP 默认；`preferredModel`、`preferredPlatformId` 是账号在此 APP 保存的首选；`selectedModel`、`platformId`、`providerCode` 是当前生效值。未配置可用模型时相应字段为 `null`。`GET /api/user/profile` 中的 `aiPoints` 也包含同样的 `modelSelection`。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。`deltaPoints` 与 `balanceAfter` 同样最多 6 位小数；正数入账、负数扣减。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
 
-`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。聊天请求体为 `appId`、`model`、`message`（必填），以及可选的 `providerCode`、`platformId`、`stream`、`imageUrl`。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
+后台 `POST /admin/ai-points/grant` 的 `points` 与 `POST /admin/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
+
+账号首选模型使用当前用户 JWT 的 APP 作用域，不需要另传用户 ID 或 APP ID：`PUT /api/ai/model-preference` 请求体为 `{"model":"gpt-main","platformId":123}`，其中 `platformId` 可省略，省略时选择 APP 默认平台；模型必须属于该 APP 已启用的平台。`GET /api/ai/model-preference` 读取当前选择；`DELETE /api/ai/model-preference` 清除账号首选并恢复 APP 默认。账号跨 APP 共用时，各 APP 的模型首选彼此独立。
+
+`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。统一聊天请求是本服务的稳定 JSON 格式，不是原样透传的 OpenAI `/v1/chat/completions`：只要求 `appId` 和 `message`，可选 `model`、`platformId`、`providerCode`、`stream`、`imageUrl`。省略 `model` 时依次使用账号首选、APP 默认、所选平台配置的默认模型；仍没有可用模型时返回 `1404`。省略 `platformId` 时优先使用账号首选平台，再用 APP 默认平台。显式 `platformId` 可在提供同一模型的多个平台实例间切换，其余聊天字段保持不变；同时传 `providerCode` 时两者必须匹配。模型名只用于选择上游模型，不用于推断接口协议；后端按平台类型调用 ACE、API2D、DeepSeek、MoaCode 或通用 OpenAI 兼容适配器。通用兼容平台的 Base URL 应指向 `/v1`，支持 `/models` 与 `/chat/completions`，按后台配置的 token 价格扣点。
+
+API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 和通用兼容平台按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`platformId`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
 
 超时后用 `GET /api/ai/chat/requests?appId=...` 携带原 `Idempotency-Key` 查询；已拿到 `requestId` 时也可用 `GET /api/ai/chat/requests/{requestId}?appId=...`。状态为 `SUCCEEDED` 时 `data.result` 是原响应，`FAILED` 时查看 `errorCode`，`IN_PROGRESS` 或 `UNKNOWN` 时不得更换幂等键重发。`UNKNOWN` 表示上游或本地提交结果待人工核对，以避免重复扣费。聊天请求失败不会写扣点流水；`/api/ai/acedata/invoke` 仍无幂等保证，超时后不要自动重试。
+
+客户端生成向量使用统一入口 `POST /api/ai/embeddings`，认证头与聊天接口相同，并必须带 `Idempotency-Key`（1–117 位字母、数字、点、下划线、冒号或横线）。请求体示例：`{"appId":"demo-app","model":"text-embedding-3-small","input":"待检索文本","platformId":123}`。`input` 可以是单条文本或最多 128 条文本的数组；可选 `dimensions`（1–3072）和 `encoding_format`（`float` 或 `base64`）。`platformId` 省略时优先选择 APP 默认平台（若支持该向量模型），否则选择 APP 已启用的第一个匹配平台；指定时可切换同一模型的不同平台实例。模型从 `GET /api/ai/models?appId=...` 的 `type=embedding` 且 `pricing.available=true` 条目选择。ACE 和通用 OpenAI 兼容平台可用同一入口；兼容平台需在后台填写向量模型 ID、输入 token 单价和支持 `/v1/embeddings` 的 Base URL。MoaCode 暂无向量适配器。
+
+成功响应遵循固定的 `ApiResponse<AiEmbeddingResult>`：`data.data[]` 包含 `index` 和 `embedding`（数字数组或 base64 字符串）；`data.usage.inputTokens/totalTokens` 是用量；`data.billing` 包含 `unit=AI_POINT`、`pointsCharged`、`pointsRemaining`，ACE 另有 `aceCredits` 和 `multiplier`；`data.requestId`、`data.platformId`、`data.model` 表示实际调用。状态查询返回 `ApiResponse<AiEmbeddingRequestStatus>`，成功时 `data.result` 使用同一响应类型。同键同请求重试返回保存的原响应，不重复扣点；同键不同请求返回 `409`。超时后用 `GET /api/ai/embeddings/requests?appId=...` 并带原 `Idempotency-Key` 查询状态；`UNKNOWN` 时不要换键重发。向量只按输入 token 单价结算，不把返回的向量数组当作输出 token；缺少上游实际用量时保留待核对状态。
+
+测试环境的完整路径为 `http://claw.iwxyi.com:8888/api/ai/embeddings`。请求示例（APP 鉴权已启用时，另按本文件的 APP 鉴权章节发送 `X-App-Id` 和服务端生成的认证头）：
+
+```http
+POST /api/ai/embeddings HTTP/1.1
+Authorization: Bearer <user-token>
+Idempotency-Key: document-42-v1
+Content-Type: application/json
+
+{"appId":"demo-app","model":"text-embedding-3-small","input":["第一段文本","第二段文本"],"platformId":123,"encoding_format":"float"}
+```
+
+```json
+{"code":0,"message":"ok","data":{"object":"list","data":[{"index":0,"embedding":[0.12,-0.34]},{"index":1,"embedding":[0.56,0.78]}],"model":"text-embedding-3-small","usage":{"inputTokens":12,"totalTokens":12},"requestId":"server-request-id","platformId":123,"providerCode":"acedata","billing":{"unit":"AI_POINT","pointsCharged":0.000002,"pointsRemaining":99.999998,"aceCredits":0.000001,"multiplier":1.5}}}
+```
+
+示例中的向量维度和价格仅用于说明字段。请求状态查询：`GET http://claw.iwxyi.com:8888/api/ai/embeddings/requests?appId=demo-app`，请求头继续使用原 `Authorization` 和 `Idempotency-Key`。Swagger UI 位于 `http://claw.iwxyi.com:8888/swagger-ui/index.html`。
 
 客户端可按业务码处理：`1401` 重新登录，`1402` 点数不足，`1404` 模型不可用或无可靠报价，`1409` 聊天请求处理中或结果待确认，`1429` AI 限流。通用 `400`、`403`、`404`、`409`、`500` 仍可能出现；上游错误在未能确认执行结果时会保持 `UNKNOWN`。
 
@@ -467,7 +496,7 @@ Content-Type: application/json
 
 P0 部署缺口：`claw.iwxyi.com` 的 API HTTPS 反向代理尚未就绪；生产环境须配置 TLS 及受控 CORS 来源。ACE 通用调用入口仍须补幂等机制。
 
-典型顺序：登录并保存 token → 读取 `/api/user/profile` → 读取 `/api/ai/models` → 用户选模型与平台 → 调用 AI → 用 `_billing.pointsRemaining` 更新余额，或重新读取 `/api/ai/points`。
+模型发现和账号登录是独立流程。客户端可以随时匿名读取 `/api/ai/models?appId=...` 并筛选模型，无需先登录，也无需在登录后重新读取；登录仅用于获取当前账号资料、AI 点数和发起付费 AI 调用。付费响应的 `billing.pointsRemaining` 可更新余额，也可重新读取 `/api/ai/points`。
 
 ### 5.4.2 APP 账号作用域
 

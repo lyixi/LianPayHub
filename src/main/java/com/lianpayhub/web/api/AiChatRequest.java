@@ -1,6 +1,7 @@
 package com.lianpayhub.web.api;
 
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "后台托管 AI 聊天请求。使用管理员配置的平台凭据；用户自带 Key 应由客户端直连供应商")
@@ -12,8 +13,8 @@ public class AiChatRequest {
     private String providerCode;
     @Schema(description = "APP 已启用的平台配置 ID；同模型多平台时用于精确选择")
     private Long platformId;
-    @Schema(description = "模型标识", example = "gpt-4o-mini", required = true)
-    @NotBlank
+    @Schema(description = "模型标识；不传时使用账号首选模型，再使用 APP 默认模型", example = "gpt-4o-mini")
+    @Size(max = 191)
     private String model;
     @Schema(description = "用户消息", required = true)
     @NotBlank

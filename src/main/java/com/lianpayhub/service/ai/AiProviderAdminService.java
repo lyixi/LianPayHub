@@ -50,6 +50,7 @@ public class AiProviderAdminService {
         registry.require(safeProviderCode);
         if ("acedata".equals(safeProviderCode)) { baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null; validateAceKey(credentialJson); }
         if ("api2d".equals(safeProviderCode)) validateApi2dKey(credentialJson);
+        if ("compatible".equals(safeProviderCode)) validateCompatible(baseUrl, credentialJson);
         return repository.save(new AiProviderConfig(safeProviderCode, displayName, baseUrl, consoleBaseUrl, configJson, credentialJson));
     }
 
@@ -62,6 +63,9 @@ public class AiProviderAdminService {
         }
         if ("api2d".equalsIgnoreCase(config.getProviderCode()) && credentialJson != null && !credentialJson.trim().isEmpty())
             validateApi2dKey(credentialJson);
+        if ("compatible".equalsIgnoreCase(config.getProviderCode())) {
+            validateCompatible(baseUrl, credentialJson == null ? config.getCredentialJson() : credentialJson);
+        }
         config.update(displayName, baseUrl, consoleBaseUrl, configJson, credentialJson);
         return repository.save(config);
     }
@@ -201,6 +205,18 @@ public class AiProviderAdminService {
             if (key.isEmpty()) throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 API2D 主账号模型 API Key");
         } catch (java.io.IOException ex) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "API2D 凭据格式错误");
+        }
+    }
+
+    private void validateCompatible(String baseUrl, String credentialJson) {
+        if (baseUrl == null || !baseUrl.trim().matches("https?://[^\\s]+"))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 OpenAI 兼容接口的 HTTP(S) Base URL");
+        try {
+            JsonNode root = objectMapper.readTree(credentialJson == null ? "{}" : credentialJson);
+            if (root.path("apiKey").asText("").trim().isEmpty())
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 OpenAI 兼容接口的 API Key");
+        } catch (java.io.IOException ex) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "OpenAI 兼容接口凭据格式错误");
         }
     }
 

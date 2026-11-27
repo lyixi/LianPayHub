@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +47,41 @@ public class AppUserTokenIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Test
+    public void decimalAiPointsShouldPersistAndAppearInClientLedger() throws Exception {
+        String adminToken = adminToken();
+        JsonNode app = createApp(adminToken, "decimal-points-app");
+        String appSecret = text(app, "/data/appSecret");
+        JsonNode login = appLogin("decimal-points-app", appSecret, "13800006666");
+        long userId = longValue(login, "/data/userId");
+        String token = text(login, "/data/token");
+
+        JsonNode granted = apiOk(requestJson(post("/admin/ai-points/adjust")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":" + userId + ",\"deltaPoints\":0.125,\"reason\":\"精度测试\",\"requestKey\":\"decimal-grant-" + userId + "\"}"), 200));
+        assertEquals(0, granted.at("/data/balancePoints").decimalValue().compareTo(new java.math.BigDecimal("0.125")));
+        JsonNode deducted = apiOk(requestJson(post("/admin/ai-points/adjust")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":" + userId + ",\"deltaPoints\":-0.025,\"reason\":\"精度测试\",\"requestKey\":\"decimal-debit-" + userId + "\"}"), 200));
+        assertEquals(0, deducted.at("/data/balancePoints").decimalValue().compareTo(new java.math.BigDecimal("0.1")));
+
+        JsonNode points = apiOk(requestJson(get("/api/ai/points")
+                .header("X-App-Id", "decimal-points-app")
+                .header("X-App-Secret", appSecret)
+                .header("Authorization", "Bearer " + token)
+                .param("appId", "decimal-points-app"), 200));
+        assertEquals(0, points.at("/data/balancePoints").decimalValue().compareTo(new java.math.BigDecimal("0.1")));
+        JsonNode transactions = apiOk(requestJson(get("/api/ai/points/transactions")
+                .header("X-App-Id", "decimal-points-app")
+                .header("X-App-Secret", appSecret)
+                .header("Authorization", "Bearer " + token)
+                .param("appId", "decimal-points-app"), 200));
+        assertEquals(0, transactions.at("/data/content/0/deltaPoints").decimalValue().compareTo(new java.math.BigDecimal("-0.025")));
+        assertEquals(0, transactions.at("/data/content/0/balanceAfter").decimalValue().compareTo(new java.math.BigDecimal("0.1")));
+    }
 
     @Test
     public void standardAppUserApisShouldRequireMatchingUserToken() throws Exception {
@@ -107,6 +143,14 @@ public class AppUserTokenIntegrationTest {
                 .param("appId", "user-token-app-one"), 200);
         assertEquals("list", models.path("object").asText());
         assertTrue(models.path("data").isArray());
+
+        JsonNode publicModels = apiOk(requestJson(get("/api/ai/models")
+                .param("appId", "user-token-app-one"), 200));
+        assertTrue(publicModels.at("/data/data").isArray());
+        JsonNode publicCompatibleModels = requestJson(get("/v1/models")
+                .param("appId", "user-token-app-one"), 200);
+        assertEquals("list", publicCompatibleModels.path("object").asText());
+        assertTrue(publicCompatibleModels.path("data").isArray());
 
         JsonNode secondLogin = appLogin("user-token-app-one", appOneSecret, "13800004444");
         Long secondUserId = longValue(secondLogin, "/data/userId");
@@ -305,6 +349,65 @@ public class AppUserTokenIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"account\":\"13800008888\","
                         + "\"password\":\"correct-password-123\"}"), 200), 409);
+    }
+
+    @Test
+    public void aiPointsShouldExposeAppDefaultAndAccountPreferredModel() throws Exception {
+        String appId = "model-choice-app";
+        String admin = adminToken();
+        String secret = text(createApp(admin, appId), "/data/appSecret");
+        Long firstPlatform = createCompatiblePlatform(admin, "Model provider A");
+        Long secondPlatform = createCompatiblePlatform(admin, "Model provider B");
+        connectModelPlatform(admin, appId, firstPlatform, true);
+        connectModelPlatform(admin, appId, secondPlatform, false);
+        String token = text(appLogin(appId, secret, "13800009999"), "/data/accessToken");
+
+        JsonNode initial = apiOk(requestJson(get("/api/ai/points")
+                .header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token).param("appId", appId), 200));
+        assertEquals("gpt-main", text(initial, "/data/modelSelection/defaultModel"));
+        assertEquals("gpt-main", text(initial, "/data/modelSelection/selectedModel"));
+        assertEquals(firstPlatform.longValue(), longValue(initial, "/data/modelSelection/platformId").longValue());
+
+        JsonNode preferred = apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/ai/model-preference")
+                .header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"model\":\"gpt-main\",\"platformId\":" + secondPlatform + "}"), 200));
+        assertEquals(secondPlatform.longValue(), longValue(preferred, "/data/platformId").longValue());
+        JsonNode profile = apiOk(requestJson(get("/api/user/profile")
+                .header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token), 200));
+        assertEquals(secondPlatform.longValue(), longValue(profile, "/data/aiPoints/modelSelection/platformId").longValue());
+
+        JsonNode cleared = apiOk(requestJson(delete("/api/ai/model-preference")
+                .header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token), 200));
+        assertEquals(firstPlatform.longValue(), longValue(cleared, "/data/platformId").longValue());
+    }
+
+    private Long createCompatiblePlatform(String adminToken, String name) throws Exception {
+        String config = "{\"defaultModel\":\"gpt-main\",\"models\":[\"gpt-main\"]}";
+        com.fasterxml.jackson.databind.node.ObjectNode body = objectMapper.createObjectNode();
+        body.put("providerCode", "compatible");
+        body.put("displayName", name);
+        body.put("baseUrl", "http://127.0.0.1:1/v1");
+        body.put("configJson", config);
+        body.put("credentialJson", "{\"apiKey\":\"test-key\"}");
+        JsonNode response = apiOk(requestJson(post("/admin/ai-platforms")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)), 200));
+        return longValue(response, "/data/id");
+    }
+
+    private void connectModelPlatform(String adminToken, String appId, Long platformId, boolean isDefault) throws Exception {
+        apiOk(requestJson(post("/admin/app-ai-providers")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"appId\":\"" + appId + "\",\"platformId\":" + platformId
+                        + ",\"enabled\":true,\"defaultProvider\":" + isDefault
+                        + ",\"defaultModel\":\"gpt-main\"}"), 200));
     }
 
     private MockHttpServletRequestBuilder createOrderRequest(Long userId, Long packageId) {

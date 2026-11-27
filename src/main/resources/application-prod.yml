@@ -1,8 +1,8 @@
 spring:
   flyway:
     enabled: true
-    baseline-on-migrate: true
-    baseline-version: 14
+    baseline-on-migrate: false
+    ignore-ignored-migrations: true
   jpa:
     hibernate:
       ddl-auto: validate

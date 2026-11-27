@@ -31,6 +31,12 @@ public class UserAppBinding extends BaseEntity {
     @Column(nullable = false, length = 32)
     private BindingStatus status = BindingStatus.ENABLED;
 
+    @Column(name = "preferred_ai_model", length = 191)
+    private String preferredAiModel;
+
+    @Column(name = "preferred_ai_platform_id")
+    private Long preferredAiPlatformId;
+
     protected UserAppBinding() {
     }
 
@@ -63,6 +69,14 @@ public class UserAppBinding extends BaseEntity {
 
     public BindingStatus getStatus() {
         return status;
+    }
+
+    public String getPreferredAiModel() { return preferredAiModel; }
+    public Long getPreferredAiPlatformId() { return preferredAiPlatformId; }
+
+    public void setPreferredAiModel(String model, Long platformId) {
+        this.preferredAiModel = model;
+        this.preferredAiPlatformId = model == null ? null : platformId;
     }
 
     public void changeStatus(BindingStatus status) {

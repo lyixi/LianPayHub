@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.AceModelPrice;
+import com.lianpayhub.domain.ai.AiPointAmount;
 import com.lianpayhub.domain.ai.AiProviderConfig;
 import com.lianpayhub.repository.AceModelPriceRepository;
 import java.math.BigDecimal;
@@ -26,7 +27,7 @@ public class AceUsagePriceService {
     }
 
     public Quote quote(AiProviderConfig platform, String operationId, Map<String, Object> parameters, Object result) {
-        if (isLookup(operationId)) return new Quote(null, 0, null, null);
+        if (isLookup(operationId)) return new Quote(null, AiPointAmount.ZERO, null, null);
         String requestedModel = text(parameters, "model");
         String modelName = requestedModel == null ? documentedModel(operationId) : requestedModel;
         if (modelName == null) modelName = defaultModel(platform);
@@ -39,22 +40,27 @@ public class AceUsagePriceService {
         BigDecimal credits;
         String kind = pricing.path("kind").asText("");
         if ("tokens".equals(kind)) {
-            long[] usage = usageTokens(result, parameters);
+            boolean embedding = "embedding".equalsIgnoreCase(modality);
+            long[] usage = usageTokens(result, parameters, embedding);
             BigDecimal inputRate = decimal(pricing, "input_credits");
-            BigDecimal outputRate = decimal(pricing, "output_credits");
+            BigDecimal outputRate = embedding ? BigDecimal.ZERO : decimal(pricing, "output_credits");
+            if (inputRate == null || outputRate == null)
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE 模型价格缺少输入或输出 token 单价");
             credits = inputRate.multiply(BigDecimal.valueOf(usage[0]))
                     .add(outputRate.multiply(BigDecimal.valueOf(usage[1]))).divide(MILLION, 12, RoundingMode.HALF_UP);
         } else if ("unit".equals(kind) || "metered".equals(kind)) {
-            BigDecimal rate = decimal(pricing, "max_credits");
-            if (rate == null) rate = decimal(pricing, "min_credits");
-            if (rate == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE 尚未公布该模型的计费价格");
+            BigDecimal rate = decimal(pricing, "min_credits");
+            BigDecimal upper = decimal(pricing, "max_credits");
+            if (rate == null || upper == null || rate.compareTo(upper) != 0
+                    || "metered".equals(kind) || pricing.path("estimated").asBoolean(false)
+                    || pricing.path("usage_metered").asBoolean(false))
+                throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "ACE 仅提供估算或区间价格，无法确定该请求的实际点数");
             credits = rate.multiply(unitCount(model.getUnit(), parameters));
         } else {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE 尚未公布该模型的可计费价格");
         }
         BigDecimal multiplier = multiplier(platform);
-        long points = credits.multiply(multiplier).setScale(0, RoundingMode.CEILING).longValueExact();
-        if (credits.signum() > 0 && points == 0) points = 1;
+        BigDecimal points = AiPointAmount.charge(credits.multiply(multiplier));
         return new Quote(credits, points, model.getModelName(), multiplier);
     }
 
@@ -93,14 +99,19 @@ public class AceUsagePriceService {
 
     private String string(Object value) { return value == null ? null : String.valueOf(value); }
 
-    private long[] usageTokens(Object result, Map<String, Object> parameters) {
+    private long[] usageTokens(Object result, Map<String, Object> parameters, boolean inputOnly) {
         JsonNode root = mapper.valueToTree(result);
         JsonNode usage = root.path("usage");
         if (usage.isMissingNode() && root.path("data").isObject()) usage = root.path("data").path("usage");
-        long input = firstLong(usage, "prompt_tokens", "input_tokens", "inputTokens");
-        long output = firstLong(usage, "completion_tokens", "output_tokens", "outputTokens");
+        if (inputOnly && result != null && !usage.path("prompt_tokens").canConvertToLong()
+                && !usage.path("input_tokens").canConvertToLong()
+                && !usage.path("inputTokens").canConvertToLong())
+            throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE 向量响应缺少输入 token 用量，无法可靠结算");
+        long input = Math.max(0, firstLong(usage, "prompt_tokens", "input_tokens", "inputTokens"));
+        long output = inputOnly ? 0 : Math.max(0, firstLong(usage, "completion_tokens", "output_tokens", "outputTokens"));
         if (input == 0) input = Math.max(1, approximateTokens(parameters));
-        if (output == 0) output = result == null ? Math.max(0, maxOutputTokens(parameters)) : approximateTokens(result);
+        if (!inputOnly && output == 0)
+            output = result == null ? Math.max(0, maxOutputTokens(parameters)) : approximateTokens(result);
         return new long[] { input, output };
     }
 
@@ -135,12 +146,23 @@ public class AceUsagePriceService {
 
     private BigDecimal unitCount(String unit, Map<String, Object> parameters) {
         String normalized = unit == null ? "" : unit.toLowerCase(Locale.ROOT);
-        if (normalized.contains("second")) return positiveParameter(parameters, "duration", "duration_seconds", "seconds");
+        if (normalized.contains("second")) return requiredPositiveParameter(parameters, "duration", "duration_seconds", "seconds");
         if (normalized.contains("image")) return positiveParameter(parameters, "n", "count", "num_images");
-        if (normalized.contains("1m bytes")) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "该 ACE 语音模型按生成字节计费，当前接口未返回可核验字节数，暂不开放按量扣点");
-        }
+        if (normalized.contains("1m bytes") || normalized.contains("1m characters"))
+            throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "ACE 按字节或字符计费的模型缺少可核验用量");
         return BigDecimal.ONE;
+    }
+
+    private BigDecimal requiredPositiveParameter(Map<String, Object> params, String... names) {
+        if (params != null) for (String name : names) {
+            Object value = params.get(name);
+            if (value == null) continue;
+            try {
+                BigDecimal number = new BigDecimal(value.toString());
+                if (number.signum() > 0) return number;
+            } catch (NumberFormatException ignored) { }
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "按秒计费的模型必须指定有效时长");
     }
 
     private BigDecimal positiveParameter(Map<String, Object> params, String... names) {
@@ -189,14 +211,14 @@ public class AceUsagePriceService {
 
     public static final class Quote {
         private final BigDecimal aceCredits;
-        private final long points;
+        private final BigDecimal points;
         private final String modelName;
         private final BigDecimal multiplier;
-        Quote(BigDecimal aceCredits, long points, String modelName, BigDecimal multiplier) {
+        Quote(BigDecimal aceCredits, BigDecimal points, String modelName, BigDecimal multiplier) {
             this.aceCredits = aceCredits; this.points = points; this.modelName = modelName; this.multiplier = multiplier;
         }
         public BigDecimal getAceCredits() { return aceCredits; }
-        public long getPoints() { return points; }
+        public BigDecimal getPoints() { return points; }
         public String getModelName() { return modelName; }
         public BigDecimal getMultiplier() { return multiplier; }
     }

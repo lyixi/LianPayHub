@@ -67,7 +67,7 @@ public class UserProfileService {
     @Transactional(readOnly = true)
     public UserProfileResult profile(Long userId, String appId) {
         return new UserProfileResult(requireUser(userId), appId,
-                memberService.getUserMemberStatus(appId, userId), aiPointService.summary(userId));
+                memberService.getUserMemberStatus(appId, userId), aiPointService.summary(userId, appId));
     }
 
     @Transactional

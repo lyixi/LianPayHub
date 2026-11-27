@@ -14,17 +14,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class AiChatExecutionService {
     private final AiGatewayService gateway;
     private final AiChatRequestRepository repository;
+    private final AiModelSelectionService modelSelectionService;
     private final ObjectMapper mapper;
-    public AiChatExecutionService(AiGatewayService gateway, AiChatRequestRepository repository, ObjectMapper mapper) {
-        this.gateway = gateway; this.repository = repository; this.mapper = mapper;
+    public AiChatExecutionService(AiGatewayService gateway, AiChatRequestRepository repository,
+                                  AiModelSelectionService modelSelectionService, ObjectMapper mapper) {
+        this.gateway = gateway; this.repository = repository;
+        this.modelSelectionService = modelSelectionService; this.mapper = mapper;
     }
 
     @Transactional
     public AiChatResult execute(Long userId, String requestId, AiChatRequest request) {
         AiChatRequestRecord record = repository.findByUserIdAndAppIdAndRequestId(userId, request.appId(), requestId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 请求不存在"));
-        AiChatResult result = gateway.chat(userId, request.appId(), request.providerCode(), request.platformId(),
-                request.model(), request.message(), request.stream(), request.imageUrl(), requestId);
+        AiModelSelection selection = modelSelectionService.resolveForChat(userId, request.appId(),
+                request.providerCode(), request.platformId(), request.model());
+        AiChatResult result = gateway.chat(userId, request.appId(), selection.getProviderCode(), selection.getPlatformId(),
+                selection.getSelectedModel(), request.message(), request.stream(), request.imageUrl(), requestId)
+                .withPlatformId(selection.getPlatformId());
         try {
             record.succeed(mapper.writeValueAsString(result));
         } catch (JsonProcessingException ex) {

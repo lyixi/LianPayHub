@@ -62,7 +62,8 @@ public class AiGatewayService {
             }
             return new AiChatResult((AiChatResult) charged, requestId, null);
         }
-        if ("api2d".equalsIgnoreCase(provider.getProviderCode())) {
+        if ("api2d".equalsIgnoreCase(provider.getProviderCode())
+                || "compatible".equalsIgnoreCase(provider.getProviderCode())) {
             return aiPointService.executeTokenPricedChat(userId, appId, provider, model, message, requestId,
                     () -> aiProviderRegistry.require(provider.getProviderCode())
                             .chat(provider, apiKey, model, message, stream, imageUrl));

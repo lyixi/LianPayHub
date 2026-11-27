@@ -40,6 +40,9 @@ public class AppAiProviderSetting extends BaseEntity {
     @Column(name = "key_group_id", length = 128)
     private String keyGroupId;
 
+    @Column(name = "default_model", length = 191)
+    private String defaultModel;
+
     protected AppAiProviderSetting() {}
 
     public AppAiProviderSetting(String appId, String providerCode, Long aiProviderConfigId, boolean enabled, boolean autoProvisionUserKey,
@@ -66,6 +69,9 @@ public class AppAiProviderSetting extends BaseEntity {
     public Long getDefaultQuotaUnits() { return defaultQuotaUnits; }
     public Long getDailyLimitUnits() { return dailyLimitUnits; }
     public String getKeyGroupId() { return keyGroupId; }
+    public String getDefaultModel() { return defaultModel; }
+
+    public void setDefaultModel(String defaultModel) { this.defaultModel = defaultModel; }
 
     public void update(String providerCode, Long aiProviderConfigId, boolean enabled, boolean autoProvisionUserKey,
                        boolean defaultProvider, Long defaultQuotaUnits, Long dailyLimitUnits, String keyGroupId) {

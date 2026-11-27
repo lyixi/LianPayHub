@@ -57,6 +57,7 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
                 || (!request.getRequestURI().startsWith("/api/")
                     && !"/v1/models".equals(request.getRequestURI()))
                 || isPublicWebsiteRequest(request)
+                || isPublicModelRequest(request)
                 || isRefreshTokenAuthRequest(request)
                 || request.getRequestURI().startsWith("/api/payment/notify/");
     }
@@ -74,6 +75,12 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
                     || uri.startsWith("/api/site/v1/pages/");
         }
         return "POST".equalsIgnoreCase(method) && "/api/site/v1/leads".equals(uri);
+    }
+
+    private boolean isPublicModelRequest(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return "GET".equalsIgnoreCase(request.getMethod())
+                && ("/api/ai/models".equals(uri) || "/v1/models".equals(uri));
     }
 
     private boolean isRefreshTokenAuthRequest(HttpServletRequest request) {

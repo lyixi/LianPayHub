@@ -84,10 +84,12 @@ public class SecurityConfig {
                         "/admin-ui/**"
                 ).permitAll()
                 .antMatchers("/admin/**").hasRole("ADMIN")
+                .antMatchers(HttpMethod.GET, "/api/ai/models", "/v1/models").permitAll()
                 .antMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
                         "/api/auth/logout-all", "/api/auth/logout-device",
-                        "/api/ai/models", "/api/ai/chat", "/api/ai/chat/requests/**",
-                        "/api/ai/points/**", "/v1/models").authenticated()
+                        "/api/ai/model-preference", "/api/ai/chat", "/api/ai/chat/requests/**",
+                        "/api/ai/embeddings", "/api/ai/embeddings/requests",
+                        "/api/ai/points/**").authenticated()
                 .anyRequest().permitAll()
                 .and()
                 .exceptionHandling()

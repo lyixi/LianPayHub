@@ -44,7 +44,16 @@ public class AiModelCatalogService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(String appId, String providerCode, Long platformId) {
+        return list(appId, providerCode, platformId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> list(String appId, String providerCode, Long platformId, String type) {
         if (appId == null || appId.trim().isEmpty()) throw new BusinessException(ErrorCode.BAD_REQUEST, "appId 不能为空");
+        String selectedType = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
+        if ("text".equals(selectedType)) selectedType = "chat";
+        if (!selectedType.isEmpty() && !Arrays.asList("chat", "embedding", "image", "video", "audio", "search", "3d").contains(selectedType))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的模型类型：" + type);
         List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
         for (AppAiProviderSetting setting : settings.findByAppIdOrderByIdAsc(appId)) {
             if (!setting.isEnabled()) continue;
@@ -56,6 +65,10 @@ public class AiModelCatalogService {
             if (platform == null || !platform.isEnabled()) continue;
             if ("acedata".equalsIgnoreCase(platform.getProviderCode())) appendAce(result, platform);
             else appendConfigured(result, platform);
+        }
+        if (!selectedType.isEmpty()) {
+            final String expectedType = selectedType;
+            result.removeIf(item -> !expectedType.equalsIgnoreCase(String.valueOf(item.get("type"))));
         }
         return result;
     }
@@ -77,21 +90,43 @@ public class AiModelCatalogService {
         result.put("kind", model.getPricingKind());
         try {
             JsonNode price = mapper.readTree(model.getPricingJson());
+            boolean estimated = price.path("estimated").asBoolean(false);
+            boolean usageMetered = price.path("usage_metered").asBoolean(false) || "metered".equals(model.getPricingKind());
+            result.put("estimated", estimated);
+            result.put("usageMetered", usageMetered);
             if ("tokens".equals(model.getPricingKind())) {
+                result.put("priceType", "token_usage");
                 result.put("inputAceCreditsPerMillion", number(price, "input_credits"));
                 result.put("outputAceCreditsPerMillion", number(price, "output_credits"));
                 result.put("inputPointsPerMillion", points(price, "input_credits", multiplier));
                 result.put("outputPointsPerMillion", points(price, "output_credits", multiplier));
             } else {
+                BigDecimal min = price.path("min_credits").isNumber() ? price.path("min_credits").decimalValue() : null;
+                BigDecimal max = price.path("max_credits").isNumber() ? price.path("max_credits").decimalValue() : null;
+                result.put("priceType", min == null && max == null ? "unavailable"
+                        : estimated || usageMetered ? "estimated"
+                        : min != null && max != null && min.compareTo(max) == 0 ? "fixed" : "range");
                 result.put("minAceCredits", number(price, "min_credits"));
                 result.put("maxAceCredits", number(price, "max_credits"));
                 result.put("minPoints", points(price, "min_credits", multiplier));
                 result.put("maxPoints", points(price, "max_credits", multiplier));
+                // The ACE catalog does not map video resolution or other variants to a rate.
+                result.put("variantPricesAvailable", false);
             }
             result.put("creditToPoints", multiplier);
-            result.put("available", price.path("kind").isTextual());
+            result.put("available", "tokens".equals(model.getPricingKind())
+                    ? price.path("input_credits").isNumber()
+                        && ("embedding".equalsIgnoreCase(model.getModality()) || price.path("output_credits").isNumber())
+                    : price.path("kind").isTextual() && (price.path("min_credits").isNumber()
+                        || price.path("max_credits").isNumber()));
+            String unit = model.getUnit() == null ? "" : model.getUnit().toLowerCase(Locale.ROOT);
+            result.put("billable", Boolean.TRUE.equals(result.get("available"))
+                    && ("tokens".equals(model.getPricingKind())
+                        || "fixed".equals(result.get("priceType"))
+                            && !unit.contains("1m bytes") && !unit.contains("1m characters")));
         } catch (IOException ex) {
             result.put("available", false);
+            result.put("billable", false);
         }
         return result;
     }
@@ -100,8 +135,21 @@ public class AiModelCatalogService {
         try {
             JsonNode config = mapper.readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson());
             List<Map<String, Object>> discovered = discover(platform, config);
+            Set<String> embeddingNames = embeddingNames(config);
             if (!discovered.isEmpty()) {
-                result.addAll(discovered);
+                Set<String> present = new HashSet<String>();
+                for (Map<String, Object> discoveredItem : discovered) {
+                    Map<String, Object> item = new LinkedHashMap<String, Object>(discoveredItem);
+                    String id = String.valueOf(item.get("id"));
+                    present.add(id);
+                    if (embeddingNames.contains(id)) {
+                        item.put("type", "embedding");
+                        item.put("pricing", configuredPricing(config, id, true));
+                    }
+                    result.add(item);
+                }
+                for (String name : embeddingNames) if (!present.contains(name))
+                    appendEmbedding(result, platform, config, name);
                 return;
             }
             Set<String> modelNames = new LinkedHashSet<String>();
@@ -112,14 +160,32 @@ public class AiModelCatalogService {
             }
             String defaultModel = config.path("defaultModel").asText("").trim();
             if (!defaultModel.isEmpty()) modelNames.add(defaultModel);
+            modelNames.addAll(embeddingNames);
             for (String name : modelNames) {
-                Map<String, Object> item = base(name, "chat", platform.getDisplayName(), platform);
-                item.put("pricing", configuredPricing(config, name));
+                boolean embedding = embeddingNames.contains(name);
+                Map<String, Object> item = base(name, embedding ? "embedding" : "chat", platform.getDisplayName(), platform);
+                item.put("pricing", configuredPricing(config, name, embedding));
                 result.add(item);
             }
         } catch (IOException ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "AI 平台模型配置格式错误");
         }
+    }
+
+    private Set<String> embeddingNames(JsonNode config) {
+        Set<String> names = new LinkedHashSet<String>();
+        JsonNode configured = config.path("embeddingModels");
+        if (configured.isArray()) for (JsonNode item : configured) {
+            String name = item.asText("").trim();
+            if (!name.isEmpty()) names.add(name);
+        }
+        return names;
+    }
+
+    private void appendEmbedding(List<Map<String, Object>> result, AiProviderConfig platform, JsonNode config, String name) {
+        Map<String, Object> item = base(name, "embedding", platform.getDisplayName(), platform);
+        item.put("pricing", configuredPricing(config, name, true));
+        result.add(item);
     }
 
     private List<Map<String, Object>> discover(AiProviderConfig platform, JsonNode config) {
@@ -202,6 +268,10 @@ public class AiModelCatalogService {
     }
 
     private Map<String, Object> configuredPricing(JsonNode config, String modelName) {
+        return configuredPricing(config, modelName, false);
+    }
+
+    private Map<String, Object> configuredPricing(JsonNode config, String modelName, boolean inputOnly) {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("source", "platform_token_pricing");
         JsonNode tokenPricing = config.path("tokenPricing");
@@ -211,14 +281,17 @@ public class AiModelCatalogService {
         BigDecimal output = pricingDecimal(model, "completion");
         BigDecimal pointValue = pricingDecimal(tokenPricing, "pointValueCny");
         BigDecimal multiplier = pricingDecimal(tokenPricing, "billingMultiplier");
-        if (input == null || output == null || pointValue == null || multiplier == null || pointValue.signum() <= 0) {
+        if (input == null || (!inputOnly && output == null) || pointValue == null || multiplier == null
+                || pointValue.signum() <= 0 || multiplier.signum() <= 0 || input.signum() < 0
+                || (!inputOnly && output.signum() < 0)) {
             result.put("available", false);
             return result;
         }
         result.put("available", true);
         result.put("unit", "1M tokens");
         result.put("inputPointsPerMillion", input.multiply(multiplier).divide(pointValue, 4, java.math.RoundingMode.HALF_UP));
-        result.put("outputPointsPerMillion", output.multiply(multiplier).divide(pointValue, 4, java.math.RoundingMode.HALF_UP));
+        result.put("outputPointsPerMillion", inputOnly ? null
+                : output.multiply(multiplier).divide(pointValue, 4, java.math.RoundingMode.HALF_UP));
         result.put("billingMultiplier", multiplier);
         return result;
     }

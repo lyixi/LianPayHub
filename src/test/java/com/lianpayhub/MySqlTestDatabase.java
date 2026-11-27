@@ -5,6 +5,7 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.sql.SQLException;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.ApplicationContextInitializer;
@@ -36,14 +37,21 @@ public class MySqlTestDatabase implements ApplicationContextInitializer<Configur
         factory.registerDependentBean("mysqlTestDatabaseCleanup", "dataSource");
         String testUrl = configuredUrl.substring(0, schemaStart + 1) + schema
                 + (queryStart < 0 ? "" : configuredUrl.substring(queryStart));
+        boolean productionMigrations = Boolean.parseBoolean(
+                env.getProperty("lianpayhub.test.production-migrations", "false"));
+        String preMigrateVersion = env.getProperty("lianpayhub.test.pre-migrate-version");
+        if (productionMigrations && preMigrateVersion != null)
+            Flyway.configure().dataSource(testUrl, username, password)
+                    .locations("classpath:db/migration").target(preMigrateVersion).load().migrate();
         TestPropertyValues.of(
                 "spring.datasource.url=" + testUrl,
                 "spring.datasource.username=" + username,
                 "spring.datasource.password=" + password,
                 "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
-                "spring.jpa.hibernate.ddl-auto=create-drop",
+                "spring.jpa.hibernate.ddl-auto=" + (productionMigrations ? "validate" : "create-drop"),
                 "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL57Dialect",
-                "spring.flyway.enabled=false",
+                "spring.flyway.enabled=" + productionMigrations,
+                "spring.flyway.baseline-on-migrate=false",
                 "lianpayhub.admin.force-default-password-change=false",
                 "lianpayhub.admin.password-complexity-required=false"
         ).applyTo(context);

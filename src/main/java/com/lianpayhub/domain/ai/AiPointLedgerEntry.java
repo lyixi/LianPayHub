@@ -27,22 +27,24 @@ public class AiPointLedgerEntry extends BaseEntity {
     private java.math.BigDecimal aceCredits;
     @Column(name = "multiplier", precision = 12, scale = 6)
     private java.math.BigDecimal multiplier;
-    @Column(name = "delta_points", nullable = false)
-    private long deltaPoints;
-    @Column(name = "balance_after", nullable = false)
-    private long balanceAfter;
+    @Column(name = "delta_points", nullable = false, precision = 24, scale = 6)
+    private java.math.BigDecimal deltaPoints;
+    @Column(name = "balance_after", nullable = false, precision = 24, scale = 6)
+    private java.math.BigDecimal balanceAfter;
     @Column(name = "entry_type", nullable = false, length = 24)
     private String entryType;
 
     protected AiPointLedgerEntry() {}
     public AiPointLedgerEntry(Long userId, String appId, Long platformId, String requestKey,
                               String operationId, String modelName, java.math.BigDecimal aceCredits,
-                              java.math.BigDecimal multiplier, long deltaPoints, long balanceAfter,
+                              java.math.BigDecimal multiplier, java.math.BigDecimal deltaPoints,
+                              java.math.BigDecimal balanceAfter,
                               String entryType) {
         this.userId = userId; this.appId = appId; this.platformId = platformId;
         this.requestKey = requestKey; this.operationId = operationId; this.modelName = modelName;
         this.aceCredits = aceCredits; this.multiplier = multiplier;
-        this.deltaPoints = deltaPoints; this.balanceAfter = balanceAfter; this.entryType = entryType;
+        this.deltaPoints = AiPointAmount.require(deltaPoints);
+        this.balanceAfter = AiPointAmount.require(balanceAfter); this.entryType = entryType;
     }
     public Long getId() { return id; }
     public Long getUserId() { return userId; }
@@ -53,7 +55,7 @@ public class AiPointLedgerEntry extends BaseEntity {
     public String getModelName() { return modelName; }
     public java.math.BigDecimal getAceCredits() { return aceCredits; }
     public java.math.BigDecimal getMultiplier() { return multiplier; }
-    public long getDeltaPoints() { return deltaPoints; }
-    public long getBalanceAfter() { return balanceAfter; }
+    public java.math.BigDecimal getDeltaPoints() { return deltaPoints; }
+    public java.math.BigDecimal getBalanceAfter() { return balanceAfter; }
     public String getEntryType() { return entryType; }
 }

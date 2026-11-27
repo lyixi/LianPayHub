@@ -3,6 +3,7 @@ package com.lianpayhub.web.admin;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.ai.AppAiProviderSetting;
 import com.lianpayhub.service.ai.AppAiProviderSettingAdminService;
+import com.lianpayhub.service.ai.AiModelCatalogService;
 import java.util.List;
 import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
@@ -12,9 +13,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/admin/app-ai-providers")
 public class AdminAppAiProviderSettingController {
     private final AppAiProviderSettingAdminService service;
+    private final AiModelCatalogService catalog;
 
-    public AdminAppAiProviderSettingController(AppAiProviderSettingAdminService service) {
+    public AdminAppAiProviderSettingController(AppAiProviderSettingAdminService service, AiModelCatalogService catalog) {
         this.service = service;
+        this.catalog = catalog;
     }
 
     @GetMapping
@@ -22,11 +25,17 @@ public class AdminAppAiProviderSettingController {
         return ApiResponse.ok(service.list(appId));
     }
 
+    @GetMapping("/models")
+    public ApiResponse<List<java.util.Map<String, Object>>> models(@RequestParam String appId,
+                                                                    @RequestParam Long platformId) {
+        return ApiResponse.ok(catalog.list(appId, null, platformId));
+    }
+
     @PostMapping
     public ApiResponse<AppAiProviderSetting> upsert(@Valid @RequestBody UpsertRequest request) {
         return ApiResponse.ok(service.upsert(request.appId, request.platformId, request.providerCode, request.enabled,
                 request.autoProvisionUserKey, request.defaultProvider, request.defaultQuotaUnits,
-                request.dailyLimitUnits, request.keyGroupId));
+                request.dailyLimitUnits, request.keyGroupId, request.defaultModel));
     }
 
     public static class UpsertRequest {
@@ -39,5 +48,6 @@ public class AdminAppAiProviderSettingController {
         public Long defaultQuotaUnits;
         public Long dailyLimitUnits;
         public String keyGroupId;
+        public String defaultModel;
     }
 }
