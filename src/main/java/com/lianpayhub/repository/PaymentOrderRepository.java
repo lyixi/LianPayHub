@@ -14,6 +14,7 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
     Optional<PaymentOrder> findByOrderNo(String orderNo);
     Page<PaymentOrder> findByAppId(String appId, Pageable pageable);
     Page<PaymentOrder> findByUserId(Long userId, Pageable pageable);
+    Page<PaymentOrder> findByUserIdAndPayStatus(Long userId, PayStatus payStatus, Pageable pageable);
     List<PaymentOrder> findTop10ByUserIdOrderByIdDesc(Long userId);
 
     @Query("select o from PaymentOrder o " +

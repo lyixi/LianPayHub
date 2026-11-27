@@ -28,32 +28,37 @@ public class AdminAppController {
     private final AppInfoRepository appInfoRepository;
     private final AdminAggregateService adminAggregateService;
     private final IntegrationPackageService integrationPackageService;
+    private final com.lianpayhub.service.app.AppAccountScopeService appAccountScopeService;
 
     public AdminAppController(AppService appService, AppInfoRepository appInfoRepository,
                               AdminAggregateService adminAggregateService,
-                              IntegrationPackageService integrationPackageService) {
+                              IntegrationPackageService integrationPackageService,
+                              com.lianpayhub.service.app.AppAccountScopeService appAccountScopeService) {
         this.appService = appService;
         this.appInfoRepository = appInfoRepository;
         this.adminAggregateService = adminAggregateService;
         this.integrationPackageService = integrationPackageService;
+        this.appAccountScopeService = appAccountScopeService;
     }
 
     @PostMapping
     public ApiResponse<CreateAppResult> create(@Valid @RequestBody CreateAppRequest request) {
-        return ApiResponse.ok(appService.createApp(new CreateAppCommand(
+        CreateAppResult created = appService.createApp(new CreateAppCommand(
                 request.appId(),
                 request.appName(),
                 request.appType(),
                 request.needMobileLogin(),
                 request.needDeviceVip(),
                 request.allowPasswordLogin(),
+                request.singleAppAccount(),
                 request.allowAvatarUpload(),
                 request.accessTokenMinutes(),
                 request.refreshTokenMinutes(),
                 request.enableUserAiKey(),
                 request.defaultAiQuotaUnits(),
                 request.defaultAiProviderCode()
-        )));
+        ));
+        return ApiResponse.ok(created);
     }
 
     @GetMapping
@@ -80,18 +85,31 @@ public class AdminAppController {
 
     @PutMapping("/{id}")
     public ApiResponse<AppInfo> update(@PathVariable Long id, @Valid @RequestBody UpdateAppRequest request) {
-        return ApiResponse.ok(appService.updateApp(id, new UpdateAppCommand(
+        AppInfo updated = appService.updateApp(id, new UpdateAppCommand(
                 request.appName(),
                 request.needMobileLogin(),
                 request.needDeviceVip(),
                 request.allowPasswordLogin(),
+                request.singleAppAccount(),
                 request.allowAvatarUpload(),
                 request.accessTokenMinutes(),
                 request.refreshTokenMinutes(),
                 request.enableUserAiKey(),
                 request.defaultAiQuotaUnits(),
                 request.defaultAiProviderCode()
-        )));
+        ));
+        return ApiResponse.ok(updated);
+    }
+
+    @GetMapping("/{id}/account-scope/preview")
+    public ApiResponse<java.util.Map<String, Object>> accountScopePreview(@PathVariable Long id) {
+        return ApiResponse.ok(appAccountScopeService.preview(id));
+    }
+
+    @PostMapping("/{id}/account-scope/merge")
+    public ApiResponse<java.util.Map<String, Object>> mergeAndDisableSingleAccounts(
+            @PathVariable Long id, @RequestBody java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> choices) {
+        return ApiResponse.ok(appAccountScopeService.mergeAndDisable(id, choices));
     }
 
     @PatchMapping("/{id}/status")

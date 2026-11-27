@@ -103,8 +103,19 @@ public class AdminDataController {
                                              @RequestParam(required = false) String username,
                                              @RequestParam(required = false) String keyword,
                                              @RequestParam(required = false) UserStatus status,
+                                             @RequestParam(defaultValue = "id") String sortBy,
+                                             @RequestParam(defaultValue = "desc") String sortDirection,
                                              @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        if (!java.util.Arrays.asList("id", "createdAt", "lastLoginAt", "mobile", "username", "nickname").contains(sortBy)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的用户排序字段");
+        }
+        if (!"asc".equalsIgnoreCase(sortDirection) && !"desc".equalsIgnoreCase(sortDirection)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "排序方向必须是 asc 或 desc");
+        }
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDirection) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sort = Sort.by(direction, sortBy);
+        if (!"id".equals(sortBy)) sort = sort.and(Sort.by(direction, "id"));
+        PageRequest pageRequest = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
         Page<UserInfo> result = userInfoRepository.search(
                 trimToNull(keyword),
                 trimToNull(mobile),
@@ -136,6 +147,13 @@ public class AdminDataController {
         return ApiResponse.ok(adminUserProfileService.profile(id));
     }
 
+    @GetMapping("/users/{id}/profile/records")
+    public ApiResponse<Page<?>> userProfileRecords(@PathVariable Long id,
+            @RequestParam String kind, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return ApiResponse.ok(adminUserProfileService.records(id, kind, page, size));
+    }
+
     @PutMapping("/users/{id}/profile")
     public ApiResponse<UserInfo> updateUserProfile(@PathVariable Long id,
                                                    @javax.validation.Valid @RequestBody UpdateUserProfileAdminRequest request) {
@@ -144,13 +162,13 @@ public class AdminDataController {
         String mobile = requireText(request.mobile(), "手机号不能为空");
         String username = normalizeUsername(request.username());
         String nickname = trimToNull(request.nickname());
-        userInfoRepository.findByMobile(mobile)
+        userInfoRepository.findByAccountScopeAndMobile(userInfo.getAccountScope(), mobile)
                 .filter(other -> !other.getId().equals(id))
                 .ifPresent(other -> {
                     throw new BusinessException(ErrorCode.CONFLICT, "手机号已存在");
                 });
         if (username != null) {
-            userInfoRepository.findByUsername(username)
+            userInfoRepository.findByAccountScopeAndUsername(userInfo.getAccountScope(), username)
                     .filter(other -> !other.getId().equals(id))
                     .ifPresent(other -> {
                         throw new BusinessException(ErrorCode.CONFLICT, "用户名已存在");

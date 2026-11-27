@@ -8,6 +8,7 @@ import com.lianpayhub.service.auth.AppPasswordLoginCommand;
 import com.lianpayhub.service.auth.SendSmsCodeResult;
 import com.lianpayhub.service.auth.SmsCodeService;
 import com.lianpayhub.security.AppUserPrincipal;
+import com.lianpayhub.security.ClientIpResolver;
 import javax.validation.Valid;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,16 +20,19 @@ public class AuthController {
 
     private final AppAuthService appAuthService;
     private final SmsCodeService smsCodeService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthController(AppAuthService appAuthService, SmsCodeService smsCodeService) {
+    public AuthController(AppAuthService appAuthService, SmsCodeService smsCodeService,
+                          ClientIpResolver clientIpResolver) {
         this.appAuthService = appAuthService;
         this.smsCodeService = smsCodeService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/send-code")
     public ApiResponse<SendSmsCodeResult> sendCode(@Valid @RequestBody SendCodeRequest request,
                                                    HttpServletRequest httpRequest) {
-        return ApiResponse.ok(smsCodeService.sendCode(request.appId(), request.mobile(), clientIp(httpRequest)));
+        return ApiResponse.ok(smsCodeService.sendCode(request.appId(), request.mobile(), clientIpResolver.resolve(httpRequest)));
     }
 
     @PostMapping("/login")
@@ -39,7 +43,7 @@ public class AuthController {
                 request.mobile(),
                 request.code(),
                 request.deviceCode(),
-                clientIp(httpRequest),
+                clientIpResolver.resolve(httpRequest),
                 httpRequest.getHeader("User-Agent")
         )));
     }
@@ -52,9 +56,15 @@ public class AuthController {
                 request.account(),
                 request.password(),
                 request.deviceCode(),
-                clientIp(httpRequest),
+                clientIpResolver.resolve(httpRequest),
                 httpRequest.getHeader("User-Agent")
         )));
+    }
+
+    @PostMapping("/password/reset")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetUserPasswordRequest request) {
+        appAuthService.resetPassword(request.appId(), request.mobile(), request.code(), request.newPassword());
+        return ApiResponse.ok();
     }
 
     @PostMapping("/refresh")
@@ -81,11 +91,4 @@ public class AuthController {
         return ApiResponse.ok();
     }
 
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
-    }
 }

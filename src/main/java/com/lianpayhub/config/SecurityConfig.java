@@ -85,7 +85,9 @@ public class SecurityConfig {
                 ).permitAll()
                 .antMatchers("/admin/**").hasRole("ADMIN")
                 .antMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
-                        "/api/auth/logout-all", "/api/auth/logout-device").authenticated()
+                        "/api/auth/logout-all", "/api/auth/logout-device",
+                        "/api/ai/models", "/api/ai/chat", "/api/ai/chat/requests/**",
+                        "/api/ai/points/**", "/v1/models").authenticated()
                 .anyRequest().permitAll()
                 .and()
                 .exceptionHandling()

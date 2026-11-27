@@ -22,16 +22,19 @@ public class AppService {
     private final PaymentOrderRepository paymentOrderRepository;
     private final UserAppBindingRepository userAppBindingRepository;
     private final DeviceInfoRepository deviceInfoRepository;
+    private final AppAccountScopeService accountScopeService;
 
     public AppService(AppInfoRepository appInfoRepository, AppSecretService appSecretService,
                       PackageInfoRepository packageInfoRepository, PaymentOrderRepository paymentOrderRepository,
-                      UserAppBindingRepository userAppBindingRepository, DeviceInfoRepository deviceInfoRepository) {
+                      UserAppBindingRepository userAppBindingRepository, DeviceInfoRepository deviceInfoRepository,
+                      AppAccountScopeService accountScopeService) {
         this.appInfoRepository = appInfoRepository;
         this.appSecretService = appSecretService;
         this.packageInfoRepository = packageInfoRepository;
         this.paymentOrderRepository = paymentOrderRepository;
         this.userAppBindingRepository = userAppBindingRepository;
         this.deviceInfoRepository = deviceInfoRepository;
+        this.accountScopeService = accountScopeService;
     }
 
     @Transactional
@@ -49,6 +52,7 @@ public class AppService {
                 command.needMobileLogin(),
                 command.needDeviceVip(),
                 command.allowPasswordLogin(),
+                command.singleAppAccount(),
                 command.allowAvatarUpload(),
                 command.accessTokenMinutes(),
                 command.refreshTokenMinutes(),
@@ -70,6 +74,12 @@ public class AppService {
                 command.allowPasswordLogin(), command.allowAvatarUpload(),
                 command.accessTokenMinutes(), command.refreshTokenMinutes());
         appInfo.updateAiSettings(command.enableUserAiKey(), command.defaultAiQuotaUnits(), command.defaultAiProviderCode(), null, 0L);
+        if (command.singleAppAccount() != null && command.singleAppAccount() != appInfo.isSingleAppAccount()) {
+            if (!command.singleAppAccount()) throw new BusinessException(ErrorCode.CONFLICT,
+                    "请先使用账号合并预检与确认接口关闭单独账号");
+            accountScopeService.splitExistingAccounts(id);
+            appInfo.setSingleAppAccount(true);
+        }
         return appInfo;
     }
 

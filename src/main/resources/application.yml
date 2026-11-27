@@ -50,6 +50,7 @@ lianpayhub:
     api-auth-mode: secret
     api-signature-time-window-seconds: 300
     admin-ip-whitelist: []
+    trusted-proxy-ips: []
     cors-allowed-origin-patterns: "*"
   admin:
     default-username: admin

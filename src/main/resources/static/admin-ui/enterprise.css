@@ -640,9 +640,24 @@ textarea { height: auto; }
 .configuration-transfer-controls select { display: block; width: 100%; max-width: 100%; margin-top: 6px; }
 
 .ace-workbench { min-width: 0; }
+.ace-workbench [hidden] { display: none !important; }
+.ace-workbench .ace-mode { display: flex; gap: 8px; margin: 14px 0; }
+.ace-workbench #aceFields { max-height: 50vh; overflow: auto; align-items: start; padding-right: 8px; }
+.ace-workbench #aceFields .field { min-width: 0; overflow-wrap: anywhere; }
+.ace-workbench #aceFields .field textarea { min-height: 76px; }
+.ace-workbench #aceFields .field small { display: block; line-height: 1.5; margin-top: 4px; }
 .ace-workbench .ace-json { width: 100%; box-sizing: border-box; font: 12px/1.7 monospace; tab-size: 2; }
 .ace-workbench textarea.ace-json { min-height: 260px; resize: vertical; }
 .ace-workbench .ace-result { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; background: var(--panel-soft); }
 .ace-workbench details { margin: 16px 0; }
 .ace-workbench summary { cursor: pointer; padding: 8px 0; }
 .ace-workbench .ace-result-link { display: inline-block; margin: 8px 16px 8px 0; }
+.ace-pricing-catalog { max-width: min(1120px, 84vw); }
+.ace-pricing-catalog .ace-pricing-meta { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--muted); }
+.ace-pricing-catalog section { margin-top: 18px; }
+.ace-pricing-catalog section > strong { display: block; margin-bottom: 8px; }
+.ace-pricing-catalog .ace-pricing-models { max-height: 54vh; overflow: auto; }
+.ace-pricing-catalog .ace-pricing-models table { min-width: 720px; }
+.app-ai-provider-form .field-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.app-ai-provider-form .field-section:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+.app-ai-provider-form .field-note { grid-column: 1 / -1; }

@@ -8,6 +8,7 @@ public class UpdateAppRequest {
     private boolean needMobileLogin;
     private boolean needDeviceVip;
     private boolean allowPasswordLogin;
+    private Boolean singleAppAccount;
     private boolean allowAvatarUpload = true;
     private Integer accessTokenMinutes;
     private Integer refreshTokenMinutes;
@@ -19,6 +20,7 @@ public class UpdateAppRequest {
     public boolean needMobileLogin() { return needMobileLogin; }
     public boolean needDeviceVip() { return needDeviceVip; }
     public boolean allowPasswordLogin() { return allowPasswordLogin; }
+    public Boolean singleAppAccount() { return singleAppAccount; }
     public boolean allowAvatarUpload() { return allowAvatarUpload; }
     public Integer accessTokenMinutes() { return accessTokenMinutes; }
     public Integer refreshTokenMinutes() { return refreshTokenMinutes; }

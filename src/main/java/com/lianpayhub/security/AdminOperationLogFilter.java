@@ -29,9 +29,11 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
     );
 
     private final AdminOperationLogRepository logRepository;
+    private final ClientIpResolver clientIpResolver;
 
-    public AdminOperationLogFilter(AdminOperationLogRepository logRepository) {
+    public AdminOperationLogFilter(AdminOperationLogRepository logRepository, ClientIpResolver clientIpResolver) {
         this.logRepository = logRepository;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -82,7 +84,7 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
                 guessTargetId(request.getRequestURI()),
                 request.getMethod(),
                 request.getRequestURI(),
-                clientIp(request),
+                clientIpResolver.resolve(request),
                 request.getHeader("User-Agent"),
                 trimBody(maskSensitiveBody(body)),
                 trimBody(extractConfirmReason(body)),
@@ -115,15 +117,6 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
         }
         Matcher matcher = CONFIRM_REASON_FIELD.matcher(body);
         return matcher.find() ? matcher.group(1) : null;
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            return forwarded.split(",")[0].trim();
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        return realIp == null || realIp.trim().isEmpty() ? request.getRemoteAddr() : realIp.trim();
     }
 
     private String guessOperationType(String method, String uri) {

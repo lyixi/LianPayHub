@@ -7,6 +7,8 @@ import com.lianpayhub.domain.user.UserInfo;
 import com.lianpayhub.repository.UserInfoRepository;
 import com.lianpayhub.service.app.AppService;
 import com.lianpayhub.service.auth.SmsCodeService;
+import com.lianpayhub.service.ai.AiPointService;
+import com.lianpayhub.service.member.MemberService;
 import com.lianpayhub.service.storage.AllowedFileType;
 import com.lianpayhub.service.storage.FileCategory;
 import com.lianpayhub.service.storage.FileValidator;
@@ -22,6 +24,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,16 +42,21 @@ public class UserProfileService {
     private final FileValidator fileValidator;
     private final AppService appService;
     private final SmsCodeService smsCodeService;
+    private final MemberService memberService;
+    private final AiPointService aiPointService;
 
     public UserProfileService(UserInfoRepository userInfoRepository, PasswordEncoder passwordEncoder,
                               StorageService storageService, FileValidator fileValidator,
-                              AppService appService, SmsCodeService smsCodeService) {
+                              AppService appService, SmsCodeService smsCodeService,
+                              MemberService memberService, AiPointService aiPointService) {
         this.userInfoRepository = userInfoRepository;
         this.passwordEncoder = passwordEncoder;
         this.storageService = storageService;
         this.fileValidator = fileValidator;
         this.appService = appService;
         this.smsCodeService = smsCodeService;
+        this.memberService = memberService;
+        this.aiPointService = aiPointService;
     }
 
     @Transactional(readOnly = true)
@@ -56,18 +64,33 @@ public class UserProfileService {
         return new UserProfileResult(requireUser(userId));
     }
 
+    @Transactional(readOnly = true)
+    public UserProfileResult profile(Long userId, String appId) {
+        return new UserProfileResult(requireUser(userId), appId,
+                memberService.getUserMemberStatus(appId, userId), aiPointService.summary(userId));
+    }
+
     @Transactional
     public UserProfileResult updateProfile(Long userId, String username, String nickname) {
         UserInfo userInfo = requireUser(userId);
-        String normalizedUsername = normalizeUsername(username);
-        if (normalizedUsername != null) {
-            userInfoRepository.findByUsername(normalizedUsername)
+        String normalizedUsername = username == null ? userInfo.getUsername() : normalizeUsername(username);
+        String normalizedNickname = nickname == null ? userInfo.getNickname() : trimToNull(nickname);
+        if (normalizedNickname != null && normalizedNickname.length() > 128) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "昵称不能超过 128 个字符");
+        }
+        if (normalizedUsername != null && !normalizedUsername.equals(userInfo.getUsername())) {
+            userInfoRepository.findByAccountScopeAndUsername(userInfo.getAccountScope(), normalizedUsername)
                     .filter(other -> !other.getId().equals(userId))
                     .ifPresent(other -> {
                         throw new BusinessException(ErrorCode.CONFLICT, "用户名已存在");
                     });
         }
-        userInfo.updateProfile(normalizedUsername, trimToNull(nickname));
+        userInfo.updateProfile(normalizedUsername, normalizedNickname);
+        try {
+            userInfoRepository.saveAndFlush(userInfo);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(ErrorCode.CONFLICT, "用户名已存在");
+        }
         return new UserProfileResult(userInfo);
     }
 
@@ -130,13 +153,20 @@ public class UserProfileService {
         if (normalizedNewMobile.equals(userInfo.getMobile())) {
             throw new BusinessException(ErrorCode.CONFLICT, "新手机号不能与旧手机号相同");
         }
-        if (userInfoRepository.findByMobile(normalizedNewMobile).isPresent()) {
+        if (userInfoRepository.findByAccountScopeAndMobile(userInfo.getAccountScope(), normalizedNewMobile).isPresent()) {
             throw new BusinessException(ErrorCode.CONFLICT, "手机号已存在");
         }
-        smsCodeService.verifyAndConsume(appId, trimToNull(oldMobile) == null ? userInfo.getMobile() : trimToNull(oldMobile), oldCode);
-        smsCodeService.verifyAndConsume(appId, normalizedNewMobile, newCode);
+        if (!userInfo.getMobile().equals(oldMobile)) {
+            throw new BusinessException(ErrorCode.SESSION_EXPIRED);
+        }
+        smsCodeService.verifyPairAndConsume(appId, userInfo.getMobile(), oldCode, normalizedNewMobile, newCode);
         userInfo.updateProfile(normalizedNewMobile, userInfo.getUsername(), userInfo.getNickname());
         userInfo.bumpTokenVersion();
+        try {
+            userInfoRepository.saveAndFlush(userInfo);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(ErrorCode.CONFLICT, "手机号已存在");
+        }
         return new UserProfileResult(userInfo);
     }
 

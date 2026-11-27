@@ -54,7 +54,8 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !Boolean.TRUE.equals(securityProperties.getApiAuthEnabled())
-                || !request.getRequestURI().startsWith("/api/")
+                || (!request.getRequestURI().startsWith("/api/")
+                    && !"/v1/models".equals(request.getRequestURI()))
                 || isPublicWebsiteRequest(request)
                 || isRefreshTokenAuthRequest(request)
                 || request.getRequestURI().startsWith("/api/payment/notify/");

@@ -31,6 +31,9 @@ public class PaymentOrder extends BaseEntity {
     @Column(name = "package_id", nullable = false)
     private Long packageId;
 
+    @Column(name = "ai_credit_amount")
+    private Integer aiCreditAmount;
+
     @Column(name = "order_no", nullable = false, length = 64, unique = true)
     private String orderNo;
 
@@ -82,6 +85,12 @@ public class PaymentOrder extends BaseEntity {
     public PaymentOrder(String appId, Long userId, Long deviceId, Long packageId, String orderNo,
                         Integer amountCents, PayChannel payChannel, String payProvider,
                         LocalDateTime expireAt) {
+        this(appId, userId, deviceId, packageId, orderNo, amountCents, payChannel, payProvider, expireAt, null);
+    }
+
+    public PaymentOrder(String appId, Long userId, Long deviceId, Long packageId, String orderNo,
+                        Integer amountCents, PayChannel payChannel, String payProvider,
+                        LocalDateTime expireAt, Integer aiCreditAmount) {
         this.appId = appId;
         this.userId = userId;
         this.deviceId = deviceId;
@@ -91,6 +100,7 @@ public class PaymentOrder extends BaseEntity {
         this.payChannel = payChannel;
         this.payProvider = payProvider;
         this.expireAt = expireAt;
+        this.aiCreditAmount = aiCreditAmount;
     }
 
     public Long getId() {
@@ -112,6 +122,8 @@ public class PaymentOrder extends BaseEntity {
     public Long getPackageId() {
         return packageId;
     }
+
+    public Integer getAiCreditAmount() { return aiCreditAmount; }
 
     public String getOrderNo() {
         return orderNo;

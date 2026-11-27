@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.AiProviderConfig;
-import com.lianpayhub.domain.ai.AppAiProviderSetting;
-import com.lianpayhub.domain.ai.UserAiCredential;
 import com.lianpayhub.service.ai.AiChatResult;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,16 +35,10 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
     }
 
     @Override
-    public String createUserKey(AiProviderConfig providerConfig, AppAiProviderSetting appSetting, Long userId) {
-        throw new BusinessException(ErrorCode.CONFLICT, "MoaCode 当前不支持平台自动创建用户 key");
-    }
-
-    @Override
-    public AiChatResult chat(AiProviderConfig providerConfig, UserAiCredential credential, String model,
+    public AiChatResult chat(AiProviderConfig providerConfig, String apiKey, String model,
                              String message, boolean stream, String imageUrl) {
-        String apiKey = credential.getApiKey();
         if (apiKey == null || apiKey.trim().isEmpty()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "用户未分配 MoaCode key");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "后台 MoaCode 平台未配置模型 API Key");
         }
         String safeModel = model == null || model.trim().isEmpty() ? defaultModel(providerConfig) : model.trim();
         try {

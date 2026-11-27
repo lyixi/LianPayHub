@@ -14,20 +14,20 @@ var state = {
 };
 
 var titles = {
-  dashboard: ["运行总览", "核心业务指标与系统运行态势"],
-  apps: ["应用管理", "管理接入中枢的产品与应用凭证"],
-  channels: ["平台能力", "支付、通知、AI、搜索与存储配置"],
-  commerce: ["交易中心", "商品、套餐、订单与退款流程"],
-  users: ["用户账户", "统一用户身份与账户状态"],
-  bindings: ["账号绑定", "应用侧身份与中枢账户关联"],
-  devices: ["设备资产", "可信设备、授权与活跃状态"],
-  members: ["会员权益", "会员有效期与产品权益管理"],
-  callbacks: ["回调记录", "接口回调投递结果与故障排查"],
-  launches: ["启动记录", "客户端版本、启动与环境数据"],
-  adapter: ["适配报告", "客户端能力适配与上报结果"],
-  logs: ["审计日志", "管理员操作与关键业务事件"],
-  admins: ["管理员", "后台账号、权限与访问安全"],
-  tools: ["诊断工具", "受控执行接口与通知链路验证"]
+  dashboard: "运行总览",
+  apps: "应用管理",
+  channels: "平台能力",
+  commerce: "交易中心",
+  users: "用户账户",
+  bindings: "账号绑定",
+  devices: "设备资产",
+  members: "会员权益",
+  callbacks: "回调记录",
+  launches: "启动记录",
+  adapter: "适配报告",
+  logs: "审计日志",
+  admins: "管理员",
+  tools: "诊断工具"
 };
 
 var displayLabels = {
@@ -134,12 +134,11 @@ var aiPlatformDefaults = {
     defaultModel: "gpt-4o-mini", authScheme: "bearer", billingMode: "provider_balance",
     supportsChatCompletions: true, supportsStreaming: false, supportsImages: true,
     supportsVideos: true, supportsAudio: true,
-    docs: "https://platform.acedata.cloud/documents/minimax-videos"
+    docs: "https://platform.acedata.cloud/documents/openai-chat-completions"
   },
   api2d: {
     displayName: "API2D",
     baseUrl: "https://openai.api2d.net",
-    consoleBaseUrl: "https://api2d.com",
     publicId: "official-1",
     publicName: "API2D",
     publicFamily: "OpenAI",
@@ -772,7 +771,8 @@ function renderPager(view, meta, reloadFn) {
 }
 
 function panel(title, body, extraClass) {
-  return '<div class="panel ' + (extraClass || "") + '"><div class="panel-title"><span>' + title + '</span></div>' + body + '</div>';
+  return '<div class="panel ' + (extraClass || "") + '">' +
+    (title ? '<div class="panel-title"><span>' + title + '</span></div>' : '') + body + '</div>';
 }
 
 function fieldClass(id, extraClass) {
@@ -1415,8 +1415,7 @@ function switchView(view) {
   state.view = view;
   localStorage.setItem("lph_view", view);
   window.scrollTo(0, 0);
-  $("pageTitle").textContent = titles[view][0];
-  $("subTitle").textContent = titles[view][1];
+  $("pageTitle").textContent = titles[view];
   Array.prototype.forEach.call(document.querySelectorAll(".nav"), function (btn) {
     var active = btn.dataset.view === view;
     btn.classList.toggle("active", active);
@@ -1533,7 +1532,8 @@ function setBusy(busy) {
   if (refreshBtn) refreshBtn.disabled = !!busy;
 }
 
-function openModal(title, body, footer) {
+function openModal(title, body, footer, extraClass) {
+  $("modalMask").classList.toggle("user-profile-modal", extraClass === "user-profile");
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = body;
   $("modalFooter").innerHTML = footer || "";
@@ -1548,6 +1548,8 @@ function openSubModal(title, body, footer) {
 }
 
 function closeSubModal() {
+  state.userPointHistory = null;
+  state.userProfileRecords = null;
   $("subModalMask").classList.add("hidden");
   $("subModalBody").innerHTML = "";
   $("subModalFooter").innerHTML = "";
@@ -1829,13 +1831,11 @@ function openAppCreate() {
     ], "STANDARD") +
     checkbox("needMobileLogin", "手机号登录", true) +
     checkbox("allowPasswordLogin", "密码登录", false) +
+    checkbox("singleAppAccount", "APP 单独账号", false) +
     checkbox("allowAvatarUpload", "头像上传", true) +
     input("accessTokenMinutes", "Access Token 时长(分钟)", "30", { required: false, type: "number" }) +
     input("refreshTokenMinutes", "Refresh Token 时长(分钟)", "43200", { required: false, type: "number" }) +
     checkbox("needDeviceVip", "设备会员", false) +
-    checkbox("enableUserAiKey", "启用用户AI Key", false) +
-    input("defaultAiQuotaUnits", "默认AI配额", "0", { required: false, type: "number" }) +
-    input("defaultAiProviderCode", "默认AI平台", "api2d", { required: false }) +
     "</div>",
     '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
     '<button type="button" onclick="createApp()">创建</button>');
@@ -1850,13 +1850,11 @@ function createApp() {
       appType: $("appType").value,
       needMobileLogin: $("needMobileLogin").checked,
       allowPasswordLogin: $("allowPasswordLogin").checked,
+      singleAppAccount: $("singleAppAccount").checked,
       allowAvatarUpload: $("allowAvatarUpload").checked,
       accessTokenMinutes: $("accessTokenMinutes").value ? Number($("accessTokenMinutes").value) : 30,
       refreshTokenMinutes: $("refreshTokenMinutes").value ? Number($("refreshTokenMinutes").value) : 43200,
       needDeviceVip: $("needDeviceVip").checked,
-      enableUserAiKey: $("enableUserAiKey").checked,
-      defaultAiQuotaUnits: $("defaultAiQuotaUnits").value ? Number($("defaultAiQuotaUnits").value) : 0,
-      defaultAiProviderCode: $("defaultAiProviderCode").value
     }
   }).then(function (data) {
     closeModal();
@@ -1876,13 +1874,11 @@ function openAppDetail(id) {
       "密钥版本": item.appSecretVersion,
       "手机号登录": item.needMobileLogin,
       "密码登录": item.allowPasswordLogin,
+      "APP 单独账号": item.singleAppAccount,
       "头像上传": item.allowAvatarUpload,
       "Access Token 时长": (item.accessTokenMinutes || 30) + " 分钟",
       "Refresh Token 时长": (item.refreshTokenMinutes || 43200) + " 分钟",
       "设备会员": item.needDeviceVip,
-      "启用用户AI Key": item.enableUserAiKey,
-      "默认AI配额": item.defaultAiQuotaUnits,
-      "默认AI平台": item.defaultAiProviderCode,
       "状态": item.status
     }) + sectionBlock("关键指标", statsGrid(data.stats)) +
       sectionBlock("套餐", compactTable([
@@ -1912,13 +1908,11 @@ function openAppEdit(id) {
       input("editAppName", "APP 名称", item.appName) +
       checkbox("editNeedMobileLogin", "手机号登录", !!item.needMobileLogin) +
       checkbox("editAllowPasswordLogin", "密码登录", !!item.allowPasswordLogin) +
+      checkbox("editSingleAppAccount", "APP 单独账号", !!item.singleAppAccount) +
       checkbox("editAllowAvatarUpload", "头像上传", item.allowAvatarUpload !== false) +
       input("editAccessTokenMinutes", "Access Token 时长(分钟)", item.accessTokenMinutes || 30, { required: false, type: "number" }) +
       input("editRefreshTokenMinutes", "Refresh Token 时长(分钟)", item.refreshTokenMinutes || 43200, { required: false, type: "number" }) +
       checkbox("editNeedDeviceVip", "设备会员", !!item.needDeviceVip) +
-      checkbox("editEnableUserAiKey", "启用用户AI Key", !!item.enableUserAiKey) +
-      input("editDefaultAiQuotaUnits", "默认AI配额", item.defaultAiQuotaUnits || 0, { required: false, type: "number" }) +
-      input("editDefaultAiProviderCode", "默认AI平台", item.defaultAiProviderCode || "api2d", { required: false }) +
       "</div>",
       '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
       '<button type="button" onclick="saveAppEdit(' + id + ')">保存</button>');
@@ -1926,25 +1920,86 @@ function openAppEdit(id) {
 }
 
 function saveAppEdit(id) {
-  api("/admin/apps/" + id, {
+  var save = function (singleAppAccount, current) { return api("/admin/apps/" + id, {
     method: "PUT",
     body: {
       appName: $("editAppName").value,
       needMobileLogin: $("editNeedMobileLogin").checked,
       allowPasswordLogin: $("editAllowPasswordLogin").checked,
+      singleAppAccount: singleAppAccount,
       allowAvatarUpload: $("editAllowAvatarUpload").checked,
       accessTokenMinutes: $("editAccessTokenMinutes").value ? Number($("editAccessTokenMinutes").value) : 30,
       refreshTokenMinutes: $("editRefreshTokenMinutes").value ? Number($("editRefreshTokenMinutes").value) : 43200,
       needDeviceVip: $("editNeedDeviceVip").checked,
-      enableUserAiKey: $("editEnableUserAiKey").checked,
-      defaultAiQuotaUnits: $("editDefaultAiQuotaUnits").value ? Number($("editDefaultAiQuotaUnits").value) : 0,
-      defaultAiProviderCode: $("editDefaultAiProviderCode").value
+      enableUserAiKey: !!(current && current.enableUserAiKey),
+      defaultAiQuotaUnits: current ? current.defaultAiQuotaUnits : 0,
+      defaultAiProviderCode: current ? current.defaultAiProviderCode : null
     }
-  }).then(function () {
+  }); };
+  api("/admin/apps").then(function (apps) {
+    var current = findById(apps, id);
+    var requestedSingle = $("editSingleAppAccount").checked;
+    if (current && current.singleAppAccount && !requestedSingle) {
+      save(true, current).then(function () {
+        return api("/admin/apps/" + id + "/account-scope/preview");
+      }).then(function (preview) {
+        showAccountScopeMergeDialog(id, preview, function (choices) {
+          api("/admin/apps/" + id + "/account-scope/merge", { method: "POST", body: choices }).then(function () {
+            toast("账号已合并并关闭 APP 单独账号"); closeModal(); renderApps();
+          }).catch(function (err) { toast(err.message); });
+        });
+      }).catch(function (err) { toast(err.message); });
+      return;
+    }
+    save(requestedSingle, current).then(function () {
     toast("APP 已更新");
     closeModal();
     renderApps();
+    }).catch(function (err) { toast(err.message); });
   }).catch(function (err) { toast(err.message); });
+}
+
+function showAccountScopeMergeDialog(appId, preview, onConfirm) {
+  var conflicts = preview.conflicts || [];
+  var usernameConflicts = preview.usernameConflicts || [];
+  if (!conflicts.length && !usernameConflicts.length) {
+    if (window.confirm("没有手机号冲突。独立账号将转为全局账号，继续？")) onConfirm([]);
+    return;
+  }
+  var rows = conflicts.map(function (item, index) {
+    return '<tr><td>' + escapeHtml(item.mobile) + '</td><td>' + escapeHtml(String(item.sourceUserId)) +
+      ' / ' + escapeHtml(item.sourceUsername || "未设置用户名") + '</td><td>' +
+      escapeHtml(String(item.globalUserId)) + ' / ' + escapeHtml(item.globalUsername || "未设置用户名") +
+      '</td><td><select id="accountMergePolicy' + index + '"><option value="GLOBAL_WINS">保留全局账号数据</option>' +
+      '<option value="APP_WINS">保留此 APP 账号数据</option></select></td></tr>';
+  }).join("") + usernameConflicts.map(function (item, index) {
+    return '<tr><td>' + escapeHtml(item.mobile) + '</td><td>' + escapeHtml(String(item.sourceUserId)) +
+      ' / ' + escapeHtml(item.sourceUsername) + '</td><td>' + escapeHtml(String(item.globalUserId)) +
+      ' / ' + escapeHtml(item.globalUsername) + '</td><td><input id="accountReplacementUsername' + index +
+      '" value="' + escapeHtml(item.sourceUsername + "_app") + '" placeholder="输入新的全局用户名" /></td></tr>';
+  }).join("");
+  openModal("合并 APP 独立账号", '<p>同手机号账号将合并到全局账号；用户名冲突账号不会合并身份，请为 APP 账号指定新的全局用户名。</p>' +
+    '<p>账号密码以全局账号为准；数据优先级用于配置和文件冲突。</p>' +
+    '<div class="table-wrap"><table><thead><tr><th>手机号</th><th>APP 账号</th><th>全局账号</th><th>数据优先级</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>',
+    '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
+    '<button type="button" onclick="confirmAccountScopeMerge(' + appId + ',' + (conflicts.length + usernameConflicts.length) + ')">确认合并</button>');
+  window.__accountScopeMergeConfirm = function () {
+    var choices = conflicts.map(function (item, index) { return {
+      sourceUserId: item.sourceUserId, targetUserId: item.globalUserId,
+      dataPolicy: $("accountMergePolicy" + index).value
+    }; });
+    usernameConflicts.forEach(function (item, index) { choices.push({
+      sourceUserId: item.sourceUserId,
+      replacementUsername: $("accountReplacementUsername" + index).value
+    }); });
+    onConfirm(choices);
+  };
+}
+
+function confirmAccountScopeMerge(appId, count) {
+  if (!window.confirm("将处理 " + count + " 个账号冲突，并迁移该 APP 的会员、订单、点数和配置数据。此操作不可自动撤销。继续？")) return;
+  if (window.__accountScopeMergeConfirm) window.__accountScopeMergeConfirm();
 }
 
 function toggleApp(id, status) {
@@ -2979,23 +3034,31 @@ function renderUsers(page) {
   if (typeof page === "number") setPage("users", page);
   page = currentPage("users");
   var filters = queryFilters("users");
-  setFilters("users", { keyword: filters.keyword || "", mobile: filters.mobile || "", username: filters.username || "" });
+  var sortBy = filters.sortBy || "id";
+  var sortDirection = filters.sortDirection || "desc";
   var qs = ["page=" + page, "size=20"];
   if (filters.keyword) qs.push("keyword=" + encodeURIComponent(filters.keyword));
-  if (filters.mobile) qs.push("mobile=" + encodeURIComponent(filters.mobile));
-  if (filters.username) qs.push("username=" + encodeURIComponent(filters.username));
+  qs.push("sortBy=" + encodeURIComponent(sortBy));
+  qs.push("sortDirection=" + encodeURIComponent(sortDirection));
   return api("/admin/users?" + qs.join("&")).then(function (data) {
     var rows = pageContent(data);
-    var filterBar = '<div class="toolbar">' +
-      input("userKeywordFilter", "关键词", filters.keyword || "") +
-      input("userMobileFilter", "手机号", filters.mobile || "") +
-      input("userUsernameFilter", "用户名", filters.username || "") +
-      '<button class="secondary" type="button" onclick="applyUserFilter()">筛选</button>' +
+    var filterBar = '<form class="toolbar user-search-bar" onsubmit="event.preventDefault(); applyUserFilter()">' +
+      '<input id="userKeywordFilter" type="search" aria-label="搜索手机号、用户名或昵称" value="' + escapeAttr(filters.keyword || "") + '" placeholder="手机号、用户名或昵称">' +
+      '<button class="secondary" type="submit">搜索</button>' +
       '<button class="secondary" type="button" onclick="exportUsers()">导出</button>' +
-      "</div>";
+      "</form>";
+    var sortBar = '<div class="user-list-sort">' +
+      '<select id="userSortBy" aria-label="排序字段" onchange="applyUserSort()">' +
+      [{ value: "id", label: "用户 ID" }, { value: "createdAt", label: "创建时间" },
+        { value: "lastLoginAt", label: "最近登录" }, { value: "mobile", label: "手机号" },
+        { value: "username", label: "用户名" }, { value: "nickname", label: "昵称" }].map(function (option) {
+        return '<option value="' + option.value + '"' + (sortBy === option.value ? ' selected' : '') + '>' + option.label + '</option>';
+      }).join("") + '</select>' +
+      '<button class="secondary small" type="button" title="切换正序或倒序" aria-label="当前' + (sortDirection === "asc" ? "正序" : "倒序") + '，点击切换" onclick="toggleUserSortDirection()">' +
+      (sortDirection === "asc" ? "正序 ↑" : "倒序 ↓") + '</button></div>';
     $("users").innerHTML =
-      panel("筛选", filterBar) + '<div style="height:12px"></div>' +
-      panel("用户列表", table([
+      filterBar +
+      '<div class="panel user-list-panel"><div class="panel-title user-list-heading"><span>用户列表</span>' + sortBar + '</div>' + table([
         { title: "ID", key: "id" },
         { title: "手机号", key: "mobile" },
         { title: "用户名", render: function (r) { return r.username || "-"; } },
@@ -3009,122 +3072,260 @@ function renderUsers(page) {
           render: function (r) {
             return '<div class="actions">' +
               '<button class="small" onclick="openUserDetail(' + r.id + ')">详情</button>' +
-              '<button class="small" onclick="openUserEdit(' + r.id + ')">编辑</button>' +
               '<button class="small" onclick="openUserPasswordReset(' + r.id + ')">重置密码</button>' +
               '<button class="small" onclick="toggleUser(' + r.id + ', \'' + r.status + '\')">启停</button>' +
               '</div>';
           }
         }
-      ], rows)) +
+      ], rows) + '</div>' +
       renderPager("users", pageMeta(data), "renderUsers");
   });
 }
 
 function applyUserFilter() {
-  setFilters("users", {
-    keyword: $("userKeywordFilter").value,
-    mobile: $("userMobileFilter").value,
-    username: $("userUsernameFilter").value
-  });
+  var filters = queryFilters("users");
+  setFilters("users", { keyword: $("userKeywordFilter").value.trim(), sortBy: filters.sortBy || "id",
+    sortDirection: filters.sortDirection || "desc" });
+  renderUsers(0);
+}
+
+function applyUserSort() {
+  var filters = queryFilters("users");
+  setFilters("users", { keyword: $("userKeywordFilter").value.trim(), sortBy: $("userSortBy").value,
+    sortDirection: filters.sortDirection || "desc" });
+  renderUsers(0);
+}
+
+function toggleUserSortDirection() {
+  var filters = queryFilters("users");
+  setFilters("users", { keyword: $("userKeywordFilter").value.trim(), sortBy: $("userSortBy").value,
+    sortDirection: filters.sortDirection === "asc" ? "desc" : "asc" });
   renderUsers(0);
 }
 
 function openUserDetail(id) {
-  Promise.all([api("/admin/users/" + id + "/profile"), api("/admin/user-ai/by-user/" + id)]).then(function (res) {
-    var profile = res[0];
-    var aiKeys = res[1] || [];
+  Promise.all([api("/admin/users/" + id + "/profile"), api("/admin/ai-points/users/" + id)]).then(function (result) {
+    var profile = result[0];
+    var points = result[1] || {};
     var user = profile.user || {};
     var stats = profile.stats || {};
-    openModal("用户画像",
-      detailList({
-        "ID": user.id,
-        "手机号": user.mobile,
-        "用户名": user.username || "-",
-        "昵称": user.nickname || "-",
-        "头像": user.avatarUrl ? '<a href="' + escapeHtml(user.avatarUrl) + '" target="_blank">查看</a>' : "-",
-        "类型": user.userType,
-        "状态": user.status,
-        "最近登录": user.lastLoginAt || "-",
-        "密码设置时间": user.passwordSetAt || "-",
-        "需改密": user.mustChangePassword ? "是" : "否",
-        "AI Key 数": aiKeys.length,
-        "创建时间": user.createdAt,
-        "更新时间": user.updatedAt
-      }) +
-      sectionBlock("画像统计", statsGrid({
-        "绑定 APP": stats.bindingCount || 0,
-        "设备数": stats.deviceCount || 0,
-        "登录数": stats.loginCount || 0,
-        "启动数": stats.launchCount || 0,
-        "订单数": stats.orderCount || 0,
-        "支付订单": stats.paidOrderCount || 0,
-        "支付金额": formatMoney(stats.paidAmountCents || 0),
-        "会员数": stats.memberCount || 0,
-        "文件数": stats.fileCount || 0,
-        "占用空间": formatBytes(stats.usedBytes || 0)
-      })) +
+    state.userEditContext = { id: id, user: user };
+    openModal("用户详情",
+      '<div class="user-profile-detail">' + sectionBlock("账户信息", userEditableFields(user, points) + userAccountFacts(user)) +
+      sectionBlock("画像统计", userProfileStats(id, stats)) +
       sectionBlock("绑定 APP", compactTable([
         { title: "APP", key: "appId" },
         { title: "绑定类型", key: "bindType" },
         { title: "状态", render: function (r) { return badge(r.status); } },
         { title: "绑定时间", key: "bindAt" }
-      ], profile.bindings || [])) +
-      sectionBlock("最近设备", compactTable([
-        { title: "ID", key: "id" },
-        { title: "APP", key: "appId" },
-        { title: "设备码", key: "deviceCode" },
-        { title: "状态", render: function (r) { return badge(r.bindStatus); } },
-        { title: "绑定时间", key: "bindAt" },
-        { title: "最近启动", key: "lastLaunchAt" }
-      ], profile.recentDevices || [])) +
-      sectionBlock("最近登录", compactTable([
-        { title: "时间", key: "createdAt" },
-        { title: "APP", key: "appId" },
-        { title: "手机号", key: "mobile" },
-        { title: "类型", key: "loginType" },
-        { title: "结果", render: function (r) { return badge(r.resultStatus); } }
-      ], profile.recentLogins || [])) +
-      sectionBlock("最近启动", compactTable([
-        { title: "时间", key: "createdAt" },
-        { title: "APP", key: "appId" },
-        { title: "设备", key: "deviceId" },
-        { title: "事件", key: "eventType" },
-        { title: "版本", key: "version" }
-      ], profile.recentLaunches || [])) +
-      sectionBlock("最近订单", compactTable([
-        { title: "ID", key: "id" },
-        { title: "APP", key: "appId" },
-        { title: "订单号", key: "orderNo" },
-        { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
-        { title: "状态", render: function (r) { return badge(r.payStatus); } }
-      ], profile.recentOrders || [])) +
-      sectionBlock("最近会员", compactTable([
-        { title: "ID", key: "id" },
-        { title: "APP", key: "appId" },
-        { title: "主体", key: "memberSubjectType" },
-        { title: "状态", render: function (r) { return badge(r.status); } },
-        { title: "到期", key: "expireAt" }
-      ], profile.recentMembers || [])) +
-      sectionBlock("最近文件", compactTable([
-        { title: "ID", key: "id" },
-        { title: "APP", key: "appId" },
-        { title: "路径", key: "virtualPath" },
-        { title: "大小", render: function (r) { return formatBytes(r.sizeBytes); } },
-        { title: "类型", key: "fileCategory" }
-      ], profile.recentFiles || [])) +
-      sectionBlock("AI Key / 配额", compactTable([
-        { title: "APP", key: "appId" },
-        { title: "平台", key: "providerCode" },
-        { title: "Key", render: function (r) { return r.apiKey ? "已配置" : "未配置"; } },
-        { title: "配额", key: "quotaUnits" }
-      ], aiKeys)),
+      ], profile.bindings || [])) + '</div>',
       '<button class="secondary" type="button" onclick="openUserLogs(' + user.id + ', \'' + (user.mobile || "") + '\')">查看登录日志</button>' +
-      '<button class="secondary" type="button" onclick="openUserAiUpsertForUser(' + user.id + ')">配置AI Key</button>' +
-      '<button type="button" onclick="openUserEdit(' + user.id + ')">编辑</button>' +
       '<button class="secondary" type="button" onclick="openUserPasswordReset(' + user.id + ')">重置密码</button>' +
-      '<button class="secondary" type="button" onclick="toggleUser(' + user.id + ', \'' + user.status + '\')">启停</button>' +
-      '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+      '<button class="secondary" type="button" onclick="toggleUser(' + user.id + ', \'' + user.status + '\')">' + (user.status === "ENABLED" ? "停用账户" : "启用账户") + '</button>' +
+      '<button class="secondary" type="button" onclick="closeModal()">关闭</button>', "user-profile");
   }).catch(function (err) { toast(err.message); });
+}
+
+function userEditableFields(user, points) {
+  return '<div class="detail-list user-editable-fields">' +
+    userEditableField(user.id, "手机号", "mobile", user.mobile) +
+    userEditableField(user.id, "用户名", "username", user.username) +
+    userEditableField(user.id, "昵称", "nickname", user.nickname) +
+    '<button class="detail-item detail-edit-value user-point-card" type="button" aria-label="查看 AI 点数，当前余额 ' + escapeAttr(points.balancePoints || 0) + ' 点" onclick="openUserPointAdjust(' + user.id + ')"><span class="k">AI 点数</span><span class="v">' + formatValue(points.balancePoints || 0) + ' 点</span></button>' +
+    '</div>';
+}
+
+function userAccountFacts(user) {
+  return '<div class="user-account-facts">' +
+    '<span><b>ID</b>' + formatValue(user.id) + '</span>' +
+    '<span><b>状态</b>' + formatValue(user.status) + '</span>' +
+    '<span><b>类型</b>' + formatValue(user.userType) + '</span>' +
+    '<span><b>最近登录</b>' + formatValue(user.lastLoginAt) + '</span>' +
+    '<span><b>创建时间</b>' + formatValue(user.createdAt) + '</span></div>' +
+    '<details class="user-account-more"><summary>更多账户信息</summary><div class="user-account-facts">' +
+    '<span><b>密码设置时间</b>' + formatValue(user.passwordSetAt) + '</span>' +
+    '<span><b>需改密</b>' + (user.mustChangePassword ? "是" : "否") + '</span>' +
+    '<span><b>更新时间</b>' + formatValue(user.updatedAt) + '</span>' +
+    (user.avatarUrl ? '<span><b>头像</b><a href="' + escapeAttr(user.avatarUrl) + '" target="_blank" rel="noopener">查看</a></span>' : '') +
+    '</div></details>';
+}
+
+function userProfileStats(userId, stats) {
+  var items = [
+    ["绑定 APP", "bindings", stats.bindingCount], ["设备", "devices", stats.deviceCount],
+    ["登录", "logins", stats.loginCount], ["启动", "launches", stats.launchCount],
+    ["订单", "orders", stats.orderCount], ["支付订单", "paidOrders", stats.paidOrderCount],
+    ["会员", "members", stats.memberCount], ["文件", "files", stats.fileCount],
+    ["占用空间", "files", formatBytes(stats.usedBytes || 0)]
+  ];
+  return '<div class="metric-grid compact user-profile-stats">' + items.map(function (item) {
+    return '<button class="metric profile-stat-button" type="button" onclick="openUserProfileRecords(' + userId + ',&#39;' + item[1] + '&#39;)"><span class="label">' +
+      escapeHtml(item[0]) + '</span><span class="value">' + formatValue(item[2] || 0) + '</span></button>';
+  }).join("") + '</div>';
+}
+
+function openUserProfileRecords(userId, kind, page) {
+  var labels = { bindings: "绑定 APP", devices: "设备记录", logins: "登录记录", launches: "启动记录", orders: "订单记录", paidOrders: "支付订单", members: "会员记录", files: "文件记录" };
+  var columns = {
+    bindings: [{ title: "APP", key: "appId" }, { title: "绑定类型", key: "bindType" }, { title: "状态", key: "status" }, { title: "绑定时间", key: "bindAt" }],
+    devices: [{ title: "APP", key: "appId" }, { title: "设备码", key: "deviceCode" }, { title: "状态", key: "bindStatus" }, { title: "最近启动", key: "lastLaunchAt" }],
+    logins: [{ title: "时间", key: "createdAt" }, { title: "APP", key: "appId" }, { title: "手机号", key: "mobile" }, { title: "类型", key: "loginType" }, { title: "结果", key: "resultStatus" }],
+    launches: [{ title: "时间", key: "createdAt" }, { title: "APP", key: "appId" }, { title: "设备", key: "deviceId" }, { title: "事件", key: "eventType" }, { title: "版本", key: "version" }],
+    orders: [{ title: "APP", key: "appId" }, { title: "订单号", key: "orderNo" }, { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } }, { title: "状态", key: "payStatus" }],
+    paidOrders: [{ title: "APP", key: "appId" }, { title: "订单号", key: "orderNo" }, { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } }, { title: "状态", key: "payStatus" }],
+    members: [{ title: "APP", key: "appId" }, { title: "主体", key: "memberSubjectType" }, { title: "状态", key: "status" }, { title: "到期", key: "expireAt" }],
+    files: [{ title: "APP", key: "appId" }, { title: "路径", key: "virtualPath" }, { title: "大小", render: function (r) { return formatBytes(r.sizeBytes); } }, { title: "类型", key: "fileCategory" }]
+  };
+  if (!labels[kind]) return;
+  page = page || 0;
+  var context = state.userProfileRecords;
+  if (!context || context.userId !== userId || context.kind !== kind) {
+    context = { userId: userId, kind: kind };
+    state.userProfileRecords = context;
+    state.userPointHistory = null;
+    openSubModal(labels[kind], '<div id="userProfileRecordsList">加载中...</div>',
+      '<button class="secondary" type="button" onclick="closeSubModal()">关闭</button>');
+  }
+  var request = context.request = (context.request || 0) + 1;
+  var list = $("userProfileRecordsList");
+  if (list) list.textContent = "加载中...";
+  api("/admin/users/" + userId + "/profile/records?kind=" + encodeURIComponent(kind) + "&page=" + page + "&size=50").then(function (data) {
+    if (state.userProfileRecords !== context || context.request !== request) return;
+    var list = $("userProfileRecordsList");
+    if (!list) return;
+    var pageButtons = '<div class="pager"><span class="meta">共 ' + data.totalElements + ' 条，第 ' + (data.number + 1) + ' / ' + Math.max(data.totalPages, 1) + ' 页</span>' +
+      '<button class="small" type="button" ' + (data.first ? 'disabled' : '') + ' onclick="openUserProfileRecords(' + userId + ',&#39;' + kind + '&#39;,' + (page - 1) + ')">上一页</button>' +
+      '<button class="small" type="button" ' + (data.last ? 'disabled' : '') + ' onclick="openUserProfileRecords(' + userId + ',&#39;' + kind + '&#39;,' + (page + 1) + ')">下一页</button></div>';
+    list.innerHTML = table(columns[kind], data.content || []) + pageButtons;
+  }).catch(function (err) {
+    if (state.userProfileRecords !== context || context.request !== request) return;
+    var list = $("userProfileRecordsList");
+    if (list) list.innerHTML = '<div class="muted">记录加载失败</div><button class="secondary small" type="button" onclick="openUserProfileRecords(' + userId + ',&#39;' + kind + '&#39;,' + page + ')">重试</button>';
+    toast(err.message);
+  });
+}
+
+function userEditableField(userId, label, field, value) {
+  return '<button class="detail-item detail-edit-value" type="button" onclick="openUserInlineEdit(' +
+    Number(userId) + ',&#39;' + field + '&#39;)"><span class="k">' + label + '</span><span class="v">' +
+    (value ? escapeHtml(value) : '<span class="muted">未设置</span>') +
+    '</span></button>';
+}
+
+function openUserInlineEdit(userId, field) {
+  var context = state.userEditContext;
+  if (!context || context.id !== userId || ["mobile", "username", "nickname"].indexOf(field) < 0) return;
+  var labels = { mobile: "手机号", username: "用户名", nickname: "昵称" };
+  var user = context.user;
+  openSubModal("编辑" + labels[field], '<div class="form-grid">' + input("inlineUserValue", labels[field], user[field] || "", { required: field !== "nickname" }) + '</div>',
+    '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="saveUserInlineEdit(' + userId + ',&#39;' + field + '&#39;)">保存</button>');
+}
+
+function saveUserInlineEdit(userId, field) {
+  var context = state.userEditContext;
+  if (!context || context.id !== userId) return;
+  var updated = Object.assign({}, context.user);
+  updated[field] = $("inlineUserValue").value;
+  api("/admin/users/" + userId + "/profile", { method: "PUT", body: {
+    mobile: updated.mobile,
+    username: updated.username,
+    nickname: updated.nickname
+  }}).then(function () {
+    toast("资料已更新");
+    closeSubModal();
+    renderUsers(currentPage("users"));
+    openUserDetail(userId);
+  }).catch(function (err) { toast(err.message); });
+}
+
+function openUserPointAdjust(userId) {
+  state.userProfileRecords = null;
+  state.userPointHistory = { userId: userId, page: 0 };
+  openSubModal("AI 点数", '<div class="user-point-detail">' +
+    '<form class="form-grid point-adjust-form" onsubmit="event.preventDefault(); saveUserPointAdjust(' + userId + ')">' +
+    select("pointAdjustDirection", "操作", [{ value: "1", label: "增加" }, { value: "-1", label: "扣减" }], "1") +
+    input("pointAdjustAmount", "点数", "100", { type: "number", required: true }) +
+    input("pointAdjustReason", "原因", "管理员调整", { required: true }) +
+    '<input id="pointAdjustRequestKey" type="hidden" value="' + escapeAttr(newUserPointRequestKey(userId)) + '">' +
+    '<div class="form-actions"><button id="pointAdjustSubmit" type="submit">确认调整</button></div></form>' +
+    '<div id="pointBalanceSummary" class="point-balance-summary"></div>' +
+    sectionBlock("点数流水", '<div id="pointTransactionList">加载中...</div>') + '</div>',
+    '<button class="secondary" type="button" onclick="closeSubModal()">关闭</button>');
+  refreshUserPointSummary(userId);
+  loadUserPointTransactions(userId, 0);
+}
+
+function newUserPointRequestKey(userId) {
+  return "admin-" + userId + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+
+function refreshUserPointSummary(userId) {
+  var context = state.userPointHistory;
+  if (!context || context.userId !== userId) return Promise.resolve();
+  var request = context.summaryRequest = (context.summaryRequest || 0) + 1;
+  return api("/admin/ai-points/users/" + userId).then(function (points) {
+    if (state.userPointHistory !== context || context.summaryRequest !== request) return;
+    var summary = $("pointBalanceSummary");
+    if (summary) summary.textContent = "当前余额 " + points.balancePoints + " 点 · 累计发放 " + points.totalGrantedPoints + " · 累计消费 " + points.totalSpentPoints;
+    var pointButton = document.querySelector(".user-profile-detail .user-point-card");
+    if (pointButton) {
+      pointButton.querySelector(".v").textContent = points.balancePoints + " 点";
+      pointButton.setAttribute("aria-label", "查看 AI 点数，当前余额 " + points.balancePoints + " 点");
+    }
+  }).catch(function (err) { if (state.userPointHistory === context) toast(err.message); });
+}
+
+function loadUserPointTransactions(userId, page) {
+  var context = state.userPointHistory;
+  if (!context || context.userId !== userId || page < 0) return;
+  context.page = page;
+  var request = context.request = (context.request || 0) + 1;
+  api("/admin/ai-points/users/" + userId + "/transactions?page=" + page + "&size=20").then(function (data) {
+    if (state.userPointHistory !== context || context.request !== request) return;
+    var list = $("pointTransactionList");
+    if (!list) return;
+    var rows = data.content || [];
+    var columns = [
+      { title: "时间", key: "createdAt" },
+      { title: "来源 APP", key: "appId" },
+      { title: "类型", render: function (r) { return r.deltaPoints > 0 ? "增加" : "扣减"; } },
+      { title: "事项", render: function (r) { return formatValue(r.featureName === "ADMIN_ADJUST" ? r.model : (r.model ? r.featureName + " · " + r.model : r.featureName)); } },
+      { title: "变动", render: function (r) { return (r.deltaPoints > 0 ? "+" : "") + formatValue(r.deltaPoints); } },
+      { title: "变动后", key: "balanceAfter" }
+    ];
+    list.innerHTML = table(columns, rows) + '<div class="pager"><span class="meta">共 ' + data.totalElements + ' 条，第 ' + (data.number + 1) + ' / ' + Math.max(1, data.totalPages) + ' 页</span>' +
+      '<button class="secondary small" type="button"' + (data.first ? ' disabled' : '') + ' onclick="loadUserPointTransactions(' + userId + ',' + (page - 1) + ')">上一页</button>' +
+      '<button class="secondary small" type="button"' + (data.last ? ' disabled' : '') + ' onclick="loadUserPointTransactions(' + userId + ',' + (page + 1) + ')">下一页</button></div>';
+  }).catch(function (err) {
+    if (state.userPointHistory !== context || context.request !== request) return;
+    var list = $("pointTransactionList");
+    if (list) list.innerHTML = '<div class="muted">流水加载失败</div><button class="secondary small" type="button" onclick="loadUserPointTransactions(' + userId + ',' + page + ')">重试</button>';
+    toast(err.message);
+  });
+}
+
+function saveUserPointAdjust(userId) {
+  var amount = Number($("pointAdjustAmount").value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) { toast("点数必须是大于 0 的整数"); return; }
+  var delta = amount * Number($("pointAdjustDirection").value);
+  if (!Number.isSafeInteger(delta)) { toast("点数超出允许范围"); return; }
+  var reason = $("pointAdjustReason").value.trim();
+  if (!reason) { toast("请填写调整原因"); return; }
+  var submit = $("pointAdjustSubmit");
+  submit.disabled = true;
+  api("/admin/ai-points/adjust", { method: "POST", body: {
+    userId: userId,
+    deltaPoints: delta,
+    reason: reason,
+    requestKey: $("pointAdjustRequestKey").value
+  }}).then(function (result) {
+    toast("点数已调整，当前余额 " + result.balancePoints);
+    var key = $("pointAdjustRequestKey");
+    if (!key) return;
+    key.value = newUserPointRequestKey(userId);
+    refreshUserPointSummary(userId);
+    loadUserPointTransactions(userId, 0);
+  }).catch(function (err) { toast(err.message); }).finally(function () { submit.disabled = false; });
 }
 
 function openUserLogs(userId, mobile) {
@@ -3133,33 +3334,6 @@ function openUserLogs(userId, mobile) {
   setFilters("logs", { appId: "", orderId: "", userId: userId, mobile: mobile || "", adminId: "" });
   closeModal();
   switchView("logs");
-}
-
-function openUserEdit(id) {
-  api("/admin/users/" + id).then(function (item) {
-    openModal("编辑用户", '<div class="form-grid">' +
-      input("editUserMobile", "手机号", item.mobile || "") +
-      input("editUserUsername", "用户名", item.username || "", { required: false }) +
-      input("editUserNickname", "昵称", item.nickname || "", { required: false }) +
-      "</div>",
-      '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-      '<button type="button" onclick="saveUserEdit(' + id + ')">保存</button>');
-  }).catch(function (err) { toast(err.message); });
-}
-
-function saveUserEdit(id) {
-  api("/admin/users/" + id + "/profile", {
-    method: "PUT",
-    body: {
-      mobile: $("editUserMobile").value,
-      username: $("editUserUsername").value,
-      nickname: $("editUserNickname").value
-    }
-  }).then(function () {
-    toast("用户已更新");
-    closeModal();
-    renderUsers(currentPage("users"));
-  }).catch(function (err) { toast(err.message); });
 }
 
 function openUserPasswordReset(id) {
@@ -3181,28 +3355,6 @@ function resetUserPassword(id) {
     }).catch(function (err) { toast(err.message); });
 }
 
-function openUserAiUpsertForUser(userId) {
-  loadApps().then(function (apps) {
-    openSubModal('配置用户AI Key', '<div class="form-grid">' +
-      input('userAiUserId', '用户 ID', userId) +
-      select('userAiAppId', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), apps[0] && apps[0].appId || '') +
-      input('userAiProviderCode', 'AI平台', 'api2d') +
-      input('userAiQuota', '转入配额', '0', 'number') +
-      textarea('userAiKey', '用户 Key', '', { required: false }) +
-      '</div>', '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="saveUserAiUpsertAndReturn(' + userId + ')">保存</button>');
-  });
-}
-
-function saveUserAiUpsertAndReturn(userId) {
-  api('/admin/user-ai', { method: 'POST', body: {
-    userId: $("userAiUserId").value ? Number($("userAiUserId").value) : null,
-    appId: $("userAiAppId").value,
-    providerCode: $("userAiProviderCode").value,
-    apiKey: $("userAiKey").value,
-    quotaUnits: $("userAiQuota").value ? Number($("userAiQuota").value) : 0
-  }}).then(function () { closeSubModal(); openUserDetail(userId); }).catch(function (err) { toast(err.message); });
-}
-
 function toggleUser(id, status) {
   api("/admin/users/" + id + "/status", {
     method: "PATCH",
@@ -3210,6 +3362,7 @@ function toggleUser(id, status) {
   }).then(function () {
     toast("用户状态已更新");
     renderUsers(currentPage("users"));
+    openUserDetail(id);
   }).catch(function (err) { toast(err.message); });
 }
 
@@ -3246,7 +3399,7 @@ function renderBindings(page) {
         '<button class="secondary" type="button" onclick="applyBindingFilter()">筛选</button>' +
         '</div>';
       $("bindings").innerHTML =
-        panel("筛选", filterBar) +
+        panel("", filterBar) +
         '<div style="height:12px"></div>' +
         panelTitleActions("绑定列表",
           '<button type="button" onclick="openBindingCreate()">新建绑定</button>' +
@@ -3369,7 +3522,7 @@ function renderDevices(page) {
         '<button class="secondary" type="button" onclick="applyDeviceFilter()">筛选</button>' +
         '<button class="secondary" type="button" onclick="exportDevices()">导出</button>' +
         "</div>";
-      $("devices").innerHTML = panel("筛选", filterBar) + '<div style="height:12px"></div>' +
+      $("devices").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
         panel("设备列表", table([
           { title: "ID", key: "id" },
           { title: "APP", key: "appId" },
@@ -3633,7 +3786,7 @@ function renderOrders(page) {
         '<button type="button" onclick="openOrderCreate()">创建订单</button>' +
         '<button class="secondary" type="button" onclick="exportOrders()">导出</button>' +
         "</div>";
-      $("orders").innerHTML = panel("筛选", filterBar) + '<div style="height:12px"></div>' +
+      $("orders").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
         panel("订单列表", table([
           { title: "ID", key: "id" },
           { title: "订单号", key: "orderNo" },
@@ -3953,7 +4106,7 @@ function renderCallbacks(page) {
         '<button class="secondary" type="button" onclick="applyCallbackFilter()">筛选</button>' +
         '<button class="secondary" type="button" onclick="exportCallbacks()">导出</button>' +
         "</div>";
-      $("callbacks").innerHTML = panel("筛选", filterBar) + '<div style="height:12px"></div>' +
+      $("callbacks").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
         panel("回调列表", table([
           { title: "ID", key: "id" },
           { title: "APP", key: "appId" },
@@ -4030,7 +4183,7 @@ function renderLaunches(page) {
         '<button class="secondary" type="button" onclick="applyLaunchFilter()">筛选</button>' +
         '<button class="secondary" type="button" onclick="exportLaunches()">导出</button>' +
         "</div>";
-      $("launches").innerHTML = panel("筛选", filterBar) + '<div style="height:12px"></div>' +
+      $("launches").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
         panel("启动记录", table([
           { title: "ID", key: "id" },
           { title: "APP", key: "appId" },
@@ -4124,7 +4277,7 @@ function renderAdapterReports(page) {
         '<button class="secondary" type="button" onclick="applyAdapterFilter()">筛选</button>' +
         '<button class="secondary" type="button" onclick="exportAdapterReports()">导出</button>' +
         "</div>";
-      $("adapter").innerHTML = panel("筛选", filterBar) + '<div style="height:12px"></div>' +
+      $("adapter").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
         panel("适配上报", table([
           { title: "ID", key: "id" },
           { title: "APP", key: "appId" },
@@ -4212,7 +4365,7 @@ function renderLogs(page) {
       '<button class="secondary" type="button" onclick="applyLogFilter()">筛选</button>' +
       '<button class="secondary" type="button" onclick="exportLogs()">导出</button>' +
       "</div>";
-    $("logs").innerHTML = panel("筛选", bar) + '<div style="height:12px"></div>' +
+    $("logs").innerHTML = panel("", bar) + '<div style="height:12px"></div>' +
       panel("日志列表", '<div id="logTable"></div>' + '<div id="logPager"></div>');
     return loadLogData(page);
   });
@@ -4518,7 +4671,7 @@ function renderAdmins(page) {
     $("admins").innerHTML =
       panel("修改当前密码", passwordBody) +
       '<div style="height:12px"></div>' +
-      panel("筛选", filterBar) +
+      panel("", filterBar) +
       '<div style="height:12px"></div>' +
       panelTitleActions("管理员列表",
         '<button type="button" onclick="openAdminCreate()">新建管理员</button>' +
@@ -4914,15 +5067,13 @@ function searchPlatformCredentialJson() {
 }
 
 function renderAiPlatforms() {
-  return Promise.all([api('/admin/ai-platforms'), api('/admin/user-ai?page=0&size=20'), loadApps()]).then(function (res) {
+  return Promise.all([api('/admin/ai-platforms'), loadApps()]).then(function (res) {
     var platforms = res[0] || [];
-    var keys = pageContent(res[1]);
-    var apps = res[2] || [];
+    var apps = res[1] || [];
     var currentApp = queryFilters('aiPlatforms').appId || (apps[0] && apps[0].appId) || '';
     setFilters('aiPlatforms', { appId: currentApp });
     $('aiConfigs').innerHTML = panelTitleActions('AI平台列表', '<button type="button" onclick="openAiPlatformCreate()">新建平台</button>') +
       table([
-        { title: '编码', key: 'providerCode' },
         { title: '名称', key: 'displayName' },
         { title: '余额', render: function (r) { return '<span id="aiBalance' + r.id + '">-</span>'; } },
         { title: '状态', render: function (r) { return badge(r.enabled ? 'ENABLED' : 'DISABLED'); } },
@@ -4930,7 +5081,10 @@ function renderAiPlatforms() {
           var buttons = '<button class="small" onclick="openAiPlatformDetail(' + r.id + ')">详情</button>';
           buttons += '<button class="small" onclick="openAiPlatformEdit(' + r.id + ')">配置</button>';
           buttons += '<button class="small" onclick="toggleAiPlatform(' + r.id + ', ' + (r.enabled ? "true" : "false") + ')">启停</button>';
-          if (r.providerCode === 'acedata') buttons += '<button class="small secondary" onclick="openAceDataWorkbench(' + r.id + ')">接口工作台</button>';
+          if (r.providerCode === 'acedata') {
+            buttons += '<button class="small secondary" onclick="openAcePricingCatalog(' + r.id + ')">ACE价格</button>';
+            buttons += '<button class="small secondary" onclick="openAceDataWorkbench(' + r.id + ')">接口工作台</button>';
+          }
           if (isMoacodeProviderCode(r.providerCode)) {
             buttons += '<button class="small secondary" onclick="openMoacodePricing(' + r.id + ')">价格</button>';
             buttons += '<button class="small secondary" onclick="openMoacodeUsage(' + r.id + ')">消耗</button>';
@@ -4940,21 +5094,44 @@ function renderAiPlatforms() {
         } }
       ], platforms) +
       '<div style="height:12px"></div>' +
-      panel('APP 平台参数', '<div class="toolbar">' +
+      panel('APP 可用平台', '<div class="toolbar">' +
         select('aiAppFilter', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), currentApp) +
-        '<button class="secondary" type="button" onclick="openAppAiProviderSetting()">配置APP平台参数</button>' +
-      '</div>') +
-      '<div style="height:12px"></div>' +
-      panelTitleActions('用户AI Key / 配额', '<button type="button" onclick="openUserAiUpsert()">配置用户Key</button>') +
-      table([
-        { title: '用户ID', key: 'userId' },
-        { title: 'APP', key: 'appId' },
-        { title: '平台', key: 'providerCode' },
-        { title: 'Key', render: function (r) { return r.apiKey ? '已配置' : '未配置'; } },
-        { title: '配额', key: 'quotaUnits' }
-      ], keys) + '</div>';
+        '<button class="secondary" type="button" onclick="openAppAiProviderSetting()">添加平台</button>' +
+      '</div><div id="appAiSettings"></div>') + '</div>';
+    $('aiAppFilter').addEventListener('change', function () {
+      var appId = this.value;
+      setFilters('aiPlatforms', { appId: appId });
+      renderAppAiSettings(appId, platforms);
+    });
+    renderAppAiSettings(currentApp, platforms);
     loadAiPlatformBalances(platforms);
   });
+}
+
+function renderAppAiSettings(appId, platforms) {
+  var target = $('appAiSettings');
+  if (!appId || !target) return;
+  api('/admin/app-ai-providers?appId=' + encodeURIComponent(appId)).then(function (settings) {
+    if ($('aiAppFilter') && $('aiAppFilter').value !== appId) return;
+    var byId = {};
+    (platforms || []).forEach(function (platform) { byId[platform.id] = platform; });
+    target.innerHTML = table([
+      { title: '平台', render: function (setting) {
+        var platform = byId[setting.aiProviderConfigId];
+        return escapeHtml(platform ? platform.displayName : aiProviderName(setting.providerCode));
+      } },
+      { title: '状态', render: function (setting) { return badge(setting.enabled ? 'ENABLED' : 'DISABLED'); } },
+      { title: '默认', render: function (setting) { return setting.defaultProvider ? '是' : '-'; } },
+      { title: '操作', render: function (setting) {
+        return setting.aiProviderConfigId ? '<button class="small" type="button" onclick="openAppAiProviderSetting(' + Number(setting.aiProviderConfigId) + ')">编辑</button>' : '-';
+      } }
+    ], settings || []);
+  }).catch(function (err) { if (target) target.textContent = err.message; });
+}
+
+function aiProviderName(providerCode) {
+  var defaults = aiPlatformDefaults[String(providerCode || '').toLowerCase()];
+  return defaults ? defaults.displayName : labelOf(providerCode || '');
 }
 
 function loadAiPlatformBalances(platforms) {
@@ -5025,17 +5202,17 @@ function aiPlatformForm(item) {
   var config = parseJsonObject(item.configJson || '{}');
   var credential = parseJsonObject(item.credentialJson || '{}');
   var isCreate = !item.id;
-  var defaultCode = item.providerCode || 'api2d';
-  var defaults = aiPlatformDefaults[defaultCode] || aiPlatformDefaults.api2d;
-  var isApi2d = defaultCode === "api2d";
+  var defaultCode = item.providerCode || 'acedata';
+  var defaults = aiPlatformDefaults[defaultCode] || aiPlatformDefaults.acedata;
   var isMoacode = isMoacodeProviderCode(defaultCode);
   var singleKey = aiProviderUsesSingleKey(defaultCode);
   var sharedApiKey = credential.adminApiKey || credential.modelApiKey || credential.apiKey || '';
   var pricing = config.tokenPricing || {};
+  var acePricing = config.acePointPricing || {};
   var defaultPricing = (pricing.models && pricing.models.default) || {};
   var sections = [];
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>基本信息</strong><span>后台识别和用户侧展示</span></div><div class="ai-config-section-grid">' +
-    (isCreate ? select('aiProviderCode', '支持的平台', Object.keys(aiPlatformDefaults).map(optionOf), defaultCode) : input('aiProviderCode', '平台编码', defaultCode)) +
+    (isCreate ? select('aiProviderCode', '支持的平台', Object.keys(aiPlatformDefaults).map(function (code) { return { value: code, label: aiProviderName(code) }; }), defaultCode) : '<input id="aiProviderCode" type="hidden" value="' + escapeAttr(defaultCode) + '"><div class="field"><span>AI平台</span><strong>' + escapeHtml(aiProviderName(defaultCode)) + '</strong></div>') +
     input('aiProviderName', '名称', item.displayName || defaults.displayName) +
     input('aiPublicSortOrder', '排序', config.publicSortOrder || 100, { required: false, type: 'number' }) +
     checkbox('aiPublicHidden', '用户侧隐藏', !!config.publicHidden) +
@@ -5045,11 +5222,11 @@ function aiPlatformForm(item) {
     input('aiDefaultModel', '默认模型', config.defaultModel || defaults.defaultModel || '') + '</div></section>');
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong><span>密钥和上游地址</span></div><div class="ai-config-section-grid">' +
     (defaultCode === 'acedata' ? '<div class="ai-config-note">ACE Data 使用官方固定地址，当前只需要配置一个 API Key。</div>' + input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl, { required: false, hint: '固定为官方地址' }) : input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl)) +
-    (defaultCode === 'acedata' ? '' : (isApi2d || isMoacode ? input('aiConsoleBaseUrl', isMoacode ? '余额/用量 Base URL' : '管理 API Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }) : input('aiConsoleBaseUrl', '管理 API Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }))) +
-    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? textarea('aiSharedApiKey', isMoacode ? 'MoaCode API Key' : '平台 API Key', sharedApiKey, { required: false }) : textarea('aiAdminApiKey', 'API2D 主账号管理 Token', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '大模型 API Key', credential.modelApiKey || '', { required: false }))) +
-    (defaultCode !== 'acedata' && (isApi2d || isMoacode) ? textarea('aiUsageCookie', isMoacode ? 'MoaCode Cookie' : 'API2D ForwardKey', credential.usageCookie || credential.forwardKey || credential.cookie || '', { required: false }) : '') + '</div></section>');
-  if (isApi2d) sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>Key 分配参数</strong><span>API2D 专用</span></div><div class="ai-config-section-grid">' + input('aiDefaultKeyTypeId', '默认 Key 分组 ID', config.defaultKeyTypeId || '', { required: false }) + input('aiQuotaTransferPath', '额度转入路径', config.quotaTransferPath || '', { required: false }) + select('aiQuotaTransferMethod', '额度转入方法', [{ value: 'POST', label: 'POST' }, { value: 'PUT', label: 'PUT' }], config.quotaTransferMethod || 'POST') + '</div></section>');
-  if (!isApi2d) sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>计费设置</strong><span>平台成本与用户计费价格</span></div><div class="ai-config-section-grid">' + input('aiPointValueCny', '1P折合人民币', pricing.pointValueCny || '0.01', { required: false, type: 'number' }) + input('aiBillingMultiplier', '计费倍率', pricing.billingMultiplier || '1.5', { required: false, type: 'number' }) + input('aiPromptPrice', '输入价/百万 token', defaultPricing.prompt || '1', { required: false, type: 'number' }) + input('aiCompletionPrice', '输出价/百万 token', defaultPricing.completion || '2', { required: false, type: 'number' }) + input('aiCacheHitPrice', '缓存读价/百万 token', defaultPricing.cacheHit || '0.1', { required: false, type: 'number' }) + input('aiCacheMissPrice', '缓存写价/百万 token', defaultPricing.cacheMiss || '1', { required: false, type: 'number' }) + '</div></section>');
+    (defaultCode === 'acedata' ? '' : (isMoacode ? input('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }) : '')) +
+    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : 'MoaCode API Key', sharedApiKey, { required: defaultCode === 'api2d' && !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
+    (defaultCode !== 'acedata' && isMoacode ? textarea('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', { required: false, type: 'password' }) : '') + '</div></section>');
+  if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong><span>按 ACE 模型目录中的 Credit 用量折算</span></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 ACE Credit 折算点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '最终点数 = ACE Credit 用量 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
+  else sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>内部点数计费</strong><span>按上游模型 token 用量记入用户流水</span></div><div class="ai-config-section-grid">' + input('aiPointValueCny', '每点折合人民币', pricing.pointValueCny || '0.01', { required: false, type: 'number' }) + input('aiBillingMultiplier', '点数倍率', pricing.billingMultiplier || '1.5', { required: false, type: 'number' }) + input('aiPromptPrice', '输入价/百万 token（元）', defaultPricing.prompt || '1', { required: false, type: 'number' }) + input('aiCompletionPrice', '输出价/百万 token（元）', defaultPricing.completion || '2', { required: false, type: 'number' }) + input('aiCacheHitPrice', '缓存读价/百万 token（元）', defaultPricing.cacheHit || '0.1', { required: false, type: 'number' }) + input('aiCacheMissPrice', '缓存写价/百万 token（元）', defaultPricing.cacheMiss || '1', { required: false, type: 'number' }) + '</div></section>');
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>能力与文档</strong><span>接口能力由平台适配器维护</span></div><div class="ai-config-section-grid">' + input('aiDocsUrl', '文档地址', config.docs || defaults.docs || '', { required: false }) + '<div class="ai-config-note">支持聊天、流式、图片、视频、音频等能力会按平台适配器生效。</div></div></section>');
   return '<div class="ai-platform-form">' + sections.join('') + '</div>';
 }
@@ -5062,9 +5239,9 @@ function aiPlatformBody() {
     providerCode: provider,
     displayName: $('aiProviderName').value,
     baseUrl: $('aiModelBaseUrl').value,
-    consoleBaseUrl: provider === 'acedata' ? null : $('aiConsoleBaseUrl').value,
+    consoleBaseUrl: $('aiConsoleBaseUrl') ? $('aiConsoleBaseUrl').value : null,
     configJson: aiPlatformConfigJson(),
-    credentialJson: provider === 'acedata' ? (($('aiSharedApiKey').value.trim()) ? JSON.stringify({ apiKey: $('aiSharedApiKey').value.trim() }) : null) : JSON.stringify(singleKey ? {
+    credentialJson: provider === 'acedata' ? (($('aiSharedApiKey').value.trim()) ? JSON.stringify({ apiKey: $('aiSharedApiKey').value.trim() }) : null) : (($('aiSharedApiKey').value.trim()) ? JSON.stringify(singleKey ? {
       adminApiKey: sharedApiKey,
       modelApiKey: sharedApiKey,
       apiKey: sharedApiKey,
@@ -5073,7 +5250,7 @@ function aiPlatformBody() {
       adminApiKey: $('aiAdminApiKey').value,
       modelApiKey: $('aiModelApiKey').value,
       usageCookie: $('aiUsageCookie') ? $('aiUsageCookie').value : ''
-    })
+    }) : null)
   };
 }
 
@@ -5082,8 +5259,15 @@ function bindAiPlatformDefault(mode) {
   if (!provider) return;
   provider.addEventListener("change", function () {
     if (mode === "create") {
-      openModal('AI平台配置', aiPlatformForm({ providerCode: provider.value }), '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="saveAiPlatformCreate()">保存</button>');
-      bindAiPlatformDefault("create");
+      var selectedCode = provider.value;
+      api('/admin/ai-platforms').then(function (platforms) {
+        var defaults = aiPlatformDefaults[selectedCode] || {};
+        var sameTypeCount = (platforms || []).filter(function (item) { return item.providerCode === selectedCode; }).length;
+        var baseName = defaults.displayName || labelOf(selectedCode);
+        var displayName = sameTypeCount ? baseName + ' ' + (sameTypeCount + 1) : baseName;
+        openModal('AI平台配置', aiPlatformForm({ providerCode: selectedCode, displayName: displayName }), '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="saveAiPlatformCreate()">保存</button>');
+        bindAiPlatformDefault("create");
+      }).catch(function (error) { toast(error.message); });
       return;
     }
     var d = aiPlatformDefaults[provider.value] || {};
@@ -5110,9 +5294,6 @@ function aiPlatformConfigJson() {
     publicHidden: $('aiPublicHidden').checked,
     authScheme: defaults.authScheme || 'bearer',
     billingMode: defaults.billingMode || 'provider_balance',
-    defaultKeyTypeId: $('aiDefaultKeyTypeId') ? $('aiDefaultKeyTypeId').value : '',
-    quotaTransferPath: $('aiQuotaTransferPath') ? $('aiQuotaTransferPath').value : '',
-    quotaTransferMethod: $('aiQuotaTransferMethod') ? $('aiQuotaTransferMethod').value : 'POST',
     supportsChatCompletions: defaults.supportsChatCompletions !== false,
     supportsStreaming: !!defaults.supportsStreaming,
     supportsImages: !!defaults.supportsImages,
@@ -5120,7 +5301,12 @@ function aiPlatformConfigJson() {
     supportsAudio: !!defaults.supportsAudio,
     docs: $('aiDocsUrl').value
   };
-  if (!aiProviderUsesApi2dPricing(provider)) {
+  if (provider === 'acedata') {
+    config.acePointPricing = {
+      creditToPoints: numberOrFallback($('aiAceCreditMultiplier') && $('aiAceCreditMultiplier').value, 1.5)
+    };
+    delete config.tokenPricing;
+  } else {
     var modelPricing = {
       prompt: numberOrFallback($('aiPromptPrice') && $('aiPromptPrice').value, 1),
       completion: numberOrFallback($('aiCompletionPrice') && $('aiCompletionPrice').value, 2),
@@ -5151,11 +5337,7 @@ function isMoacodeProviderCode(providerCode) {
 }
 
 function aiProviderUsesSingleKey(providerCode) {
-  return String(providerCode || "").toLowerCase() !== "api2d";
-}
-
-function aiProviderUsesApi2dPricing(providerCode) {
-  return String(providerCode || "").toLowerCase() === "api2d";
+  return String(providerCode || "").toLowerCase() === "api2d" || isMoacodeProviderCode(providerCode);
 }
 
 function numberOrFallback(value, fallback) {
@@ -5176,7 +5358,6 @@ function openAiPlatformDetail(id) {
   api('/admin/ai-platforms/' + id).then(function (item) {
     var config = parseJsonObject(item.configJson || '{}');
     var body = detailList({
-      '编码': item.providerCode,
       '名称': item.displayName,
       '默认模型': config.defaultModel,
       '模型 Base URL': item.baseUrl,
@@ -5350,52 +5531,39 @@ function openMoacodeUsage(id) {
   }).catch(function (err) { toast(err.message); });
 }
 
-function openUserAiUpsert() {
-  loadApps().then(function (apps) {
-    openModal('配置用户AI Key', '<div class="form-grid">' +
-      input('userAiUserId', '用户 ID', '') +
-      select('userAiAppId', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), apps[0] && apps[0].appId || '') +
-      input('userAiProviderCode', 'AI平台', 'api2d') +
-      input('userAiQuota', '转入配额', '0', 'number') +
-      textarea('userAiKey', '用户 Key', '', { required: false }) +
-      '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="saveUserAiUpsert()">保存</button>');
-  });
-}
-
-function saveUserAiUpsert() {
-  api('/admin/user-ai', { method: 'POST', body: {
-    userId: $('userAiUserId').value ? Number($('userAiUserId').value) : null,
-    appId: $('userAiAppId').value,
-    providerCode: $('userAiProviderCode').value,
-    apiKey: $('userAiKey').value,
-    quotaUnits: $('userAiQuota').value ? Number($('userAiQuota').value) : 0
-  }}).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
-}
-
-function openAppAiProviderSetting() {
-  loadApps().then(function (apps) {
+function openAppAiProviderSetting(selectedPlatformId) {
+  Promise.all([loadApps(), api('/admin/ai-platforms')]).then(function (result) {
+    var apps = result[0] || [];
+    var platforms = result[1] || [];
     var currentApp = $('aiAppFilter') ? $('aiAppFilter').value : (apps[0] && apps[0].appId) || '';
-    openModal('APP AI 平台参数', '<div class="form-grid">' +
+    if (!platforms.length) { toast('请先在 AI 平台列表添加平台配置'); return; }
+    var platformOptions = platforms.map(function (item) { return { value: String(item.id), label: item.displayName }; });
+    openModal('APP AI 平台接入配置', '<div class="form-grid app-ai-provider-form">' +
       select('appAiAppId', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), currentApp) +
-      input('appAiProviderCode', '平台编码', 'api2d') +
-      checkbox('appAiEnabled', '启用该平台', true) +
-      checkbox('appAiAutoProvision', '自动创建用户Key', true) +
-      input('appAiGroupId', 'Key分组ID', '', { required: false }) +
-      input('appAiDefaultQuota', '默认配额', '0', 'number') +
-      input('appAiDailyLimit', '每日上限', '0', 'number') +
-      '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="saveAppAiProviderSetting()">保存</button>');
-  });
+      select('appAiPlatformId', 'AI 平台配置', platformOptions, String(selectedPlatformId || platforms[0].id)) +
+      '<div class="field-section">接入状态</div>' + checkbox('appAiEnabled', '允许此 APP 使用该平台', true) +
+      checkbox('appAiDefaultProvider', '设为此 APP 的默认平台', false) +
+      '<div class="field-note app-ai-platform-note">可重复配置同一供应商。每条平台配置按名称区分；默认平台由本 APP 单独指定。</div>' +
+      '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" id="saveAppAiProviderSetting" onclick="saveAppAiProviderSetting()">保存</button>');
+    function loadSettings() {
+      api('/admin/app-ai-providers?appId=' + encodeURIComponent($('appAiAppId').value)).then(function (settings) {
+        var selected = (settings || []).find(function (item) { return String(item.aiProviderConfigId) === $('appAiPlatformId').value; });
+        $('appAiEnabled').checked = selected ? selected.enabled : true;
+        $('appAiDefaultProvider').checked = selected ? selected.defaultProvider : false;
+      }).catch(function (error) { toast(error.message); });
+    }
+    $('appAiAppId').addEventListener('change', loadSettings);
+    $('appAiPlatformId').addEventListener('change', loadSettings);
+    loadSettings();
+  }).catch(function (error) { toast(error.message); });
 }
 
 function saveAppAiProviderSetting() {
   api('/admin/app-ai-providers', { method: 'POST', body: {
     appId: $('appAiAppId').value,
-    providerCode: $('appAiProviderCode').value,
+    platformId: Number($('appAiPlatformId').value),
     enabled: $('appAiEnabled').checked,
-    autoProvisionUserKey: $('appAiAutoProvision').checked,
-    defaultQuotaUnits: $('appAiDefaultQuota').value ? Number($('appAiDefaultQuota').value) : 0,
-    dailyLimitUnits: $('appAiDailyLimit').value ? Number($('appAiDailyLimit').value) : 0,
-    keyGroupId: $('appAiGroupId').value
+    defaultProvider: $('appAiDefaultProvider').checked,
   }}).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
 }
 

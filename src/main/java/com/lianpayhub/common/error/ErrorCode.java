@@ -6,6 +6,11 @@ public enum ErrorCode {
     NOT_FOUND(404, "资源不存在"),
     CONFLICT(409, "资源状态冲突"),
     RATE_LIMITED(429, "请求过于频繁"),
+    SESSION_EXPIRED(1401, "会话已失效，请重新登录"),
+    AI_POINTS_INSUFFICIENT(1402, "AI 点数不足"),
+    AI_MODEL_UNAVAILABLE(1404, "模型不可用"),
+    AI_REQUEST_PENDING(1409, "AI 请求处理中或结果待确认"),
+    AI_RATE_LIMITED(1429, "AI 请求过于频繁，请稍后重试"),
     SERVER_ERROR(500, "服务器异常");
 
     private final int code;

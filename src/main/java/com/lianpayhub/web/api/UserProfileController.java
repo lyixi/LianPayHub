@@ -29,7 +29,7 @@ public class UserProfileController {
 
     @GetMapping("/profile")
     public ApiResponse<UserProfileResult> profile(@AuthenticationPrincipal AppUserPrincipal principal) {
-        return ApiResponse.ok(userProfileService.profile(principal.getUserId()));
+        return ApiResponse.ok(userProfileService.profile(principal.getUserId(), principal.getAppId()));
     }
 
     @PutMapping("/profile")

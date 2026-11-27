@@ -8,6 +8,7 @@ import com.lianpayhub.repository.*;
 import java.util.List;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -58,7 +59,6 @@ public class AdminUserProfileService {
         long launchCount = launchRecordRepository.countByUserId(userId);
         long orderCount = paymentOrderRepository.countByUserId(userId);
         long paidOrderCount = paymentOrderRepository.countByUserIdAndPayStatus(userId, PayStatus.PAID);
-        long paidAmountCents = paymentOrderRepository.sumAmountCentsByUserIdAndPayStatus(userId, PayStatus.PAID);
         long memberCount = memberInfoRepository.countByUserId(userId);
         long fileCount = userFileRepository.countByUserIdAndDeletedAtIsNull(userId);
         long usedBytes = userFileRepository.sumSizeBytesByUserId(userId);
@@ -66,7 +66,7 @@ public class AdminUserProfileService {
         return new AdminUserProfileResult(
                 user,
                 new AdminUserProfileResult.Stats(bindingCount, deviceCount, loginCount, launchCount,
-                        orderCount, paidOrderCount, paidAmountCents, memberCount, fileCount, usedBytes),
+                        orderCount, paidOrderCount, memberCount, fileCount, usedBytes),
                 bindings,
                 devices,
                 logins,
@@ -75,6 +75,22 @@ public class AdminUserProfileService {
                 members,
                 files
         );
+    }
+
+    public Page<?> records(Long userId, String kind, int page, int size) {
+        if (!userInfoRepository.existsById(userId)) throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
+        PageRequest request = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "id"));
+        switch (kind) {
+            case "bindings": return userAppBindingRepository.search(null, userId, null, request);
+            case "devices": return deviceInfoRepository.findByUserId(userId, request);
+            case "logins": return appLoginLogRepository.findByUserId(userId, request);
+            case "launches": return launchRecordRepository.findByUserId(userId, request);
+            case "orders": return paymentOrderRepository.findByUserId(userId, request);
+            case "paidOrders": return paymentOrderRepository.findByUserIdAndPayStatus(userId, PayStatus.PAID, request);
+            case "members": return memberInfoRepository.findByUserId(userId, request);
+            case "files": return userFileRepository.findByUserIdAndDeletedAtIsNull(userId, request);
+            default: throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的用户画像记录类型");
+        }
     }
 
     private PageRequest page(int size) {

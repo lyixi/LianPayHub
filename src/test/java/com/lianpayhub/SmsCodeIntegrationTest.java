@@ -2,11 +2,18 @@ package com.lianpayhub;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lianpayhub.service.auth.SmsCodeStore;
+import com.lianpayhub.common.error.BusinessException;
+import java.time.Duration;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -14,6 +21,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,6 +57,27 @@ public class SmsCodeIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired private SmsCodeStore codeStore;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    @Test
+    public void codesAndLimitsShouldBeSharedAcrossStoreInstances() {
+        SmsCodeStore anotherInstance = new SmsCodeStore(jdbcTemplate, passwordEncoder, transactionManager);
+        String appId = "store-" + UUID.randomUUID().toString().substring(0, 8);
+        codeStore.reserve(appId, MOBILE, "123456", 5, 0);
+        anotherInstance.verifyAndConsume(appId, MOBILE, "123456", 5);
+        assertThrows(BusinessException.class,
+                () -> codeStore.verifyAndConsume(appId, MOBILE, "123456", 5));
+
+        String key = "sms:test:" + UUID.randomUUID();
+        codeStore.requireWithinLimit(key, 2, Duration.ofMinutes(10));
+        anotherInstance.requireWithinLimit(key, 2, Duration.ofMinutes(10));
+        assertThrows(BusinessException.class,
+                () -> codeStore.requireWithinLimit(key, 2, Duration.ofMinutes(10)));
+    }
 
     @Test
     public void mobileLoginShouldVerifyAndConsumeSmsCode() throws Exception {

@@ -105,7 +105,10 @@ lianpayhub:
     jwt-secret: change-me-to-a-long-random-secret-for-production
     jwt-expire-minutes: 720
     admin-ip-whitelist: [] # 为空不限制；可填 127.0.0.1、192.168.1.*
+    trusted-proxy-ips: [] # 仅填直接连接应用的可信反向代理 IP；默认忽略客户端传入的转发 IP 头
 ```
+
+使用 Nginx 等反向代理时，将应用实际看到的代理连接 IP 配入 `trusted-proxy-ips`，并让代理追加 `X-Forwarded-For`。否则短信 IP 配额按代理 IP 共享。不要把普通客户端 IP 或整个公网网段列为可信代理。
 
 登录接口：
 

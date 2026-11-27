@@ -10,6 +10,7 @@
 |---|---|---|---|---|
 | 管理 API | `/admin/**` | 内部管理台、运营系统 | 管理员 JWT；生产应叠加 IP 白名单 | 已实现 |
 | 公司程序 API | `/api/**` | 公司 APP、桌面端、小程序、受控服务 | 按接口使用用户 JWT、App Secret 或签名；不作为第三方开放平台 | 已实现 |
+| AI 兼容模型发现 | `/v1/models` | 使用 OpenAI 模型列表格式的客户端 | 用户 JWT；开启 APP 鉴权时还需 APP Secret 或签名 | 已实现 |
 | 公开购买 API | `/public/**` | 已发布的购买落地页 | 公开；需按业务增加风控 | 已实现 |
 | 支付回调 | `/api/payment/notify/**` | 支付渠道 | 渠道验签，不使用用户 JWT | 已实现 |
 | 官网内容接口 | `/api/site/v1/**` | 公司官网页面 | 展示内容读取；线索提交受控开放 | 站点设置、产品、文章、线索已实现 |
@@ -42,6 +43,7 @@
 |---|---|---|
 | 管理后台 | `/admin/**` | [管理端架构](../architecture/admin.md) |
 | 客户端业务 | `/api/auth`、`/api/device`、`/api/member`、`/api/payment`、`/api/sync` 等 | [客户端 API 架构](../architecture/app-api.md)；现有完整接入说明：[integration-api.md](../integration-api.md) |
+| 账号和 AI | `/api/user/profile`、`/api/ai/**`、`/v1/models` | [客户端 API 接入说明](../integration-api.md)；机器可读契约：`/v3/api-docs` |
 | 购买落地页 | `/p/{slug}`、`/public/purchase-pages/**`、`/public/purchase-orders` | [官网与公开接口架构](../architecture/public-web.md) |
 | 官网展示内容 | `/api/site/v1/**` | [官网与 Web 接口架构](../architecture/public-web.md) |
 | 核心领域 | 不直接对外暴露 | [核心业务架构](../architecture/core-domain.md) |

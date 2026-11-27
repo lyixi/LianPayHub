@@ -9,35 +9,29 @@ import com.lianpayhub.domain.platform.AppPlatformPolicy;
 import com.lianpayhub.domain.platform.PlatformConfigCategory;
 import com.lianpayhub.service.app.AppService;
 import com.lianpayhub.service.platform.AppPlatformPolicyService;
-import com.lianpayhub.service.rate.RateLimitService;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SmsCodeService {
 
-    private final Map<String, SmsCodeEntry> codes = new ConcurrentHashMap<>();
     private final SecureRandom random = new SecureRandom();
     private final AppService appService;
-    private final RateLimitService rateLimitService;
     private final SecurityProperties securityProperties;
     private final SmsSender smsSender;
     private final AppPlatformPolicyService appPlatformPolicyService;
+    private final SmsCodeStore codeStore;
 
-    public SmsCodeService(AppService appService, RateLimitService rateLimitService,
+    public SmsCodeService(AppService appService,
                           SecurityProperties securityProperties, SmsSender smsSender,
-                          AppPlatformPolicyService appPlatformPolicyService) {
+                          AppPlatformPolicyService appPlatformPolicyService, SmsCodeStore codeStore) {
         this.appService = appService;
-        this.rateLimitService = rateLimitService;
         this.securityProperties = securityProperties;
         this.smsSender = smsSender;
         this.appPlatformPolicyService = appPlatformPolicyService;
+        this.codeStore = codeStore;
     }
 
     public SendSmsCodeResult sendCode(String appId, String mobile, String ipAddress) {
@@ -47,23 +41,13 @@ public class SmsCodeService {
         AppPlatformPolicy captchaPolicy = requireEnabledPolicy(appId, PlatformConfigCategory.CAPTCHA, "APP 验证码策略已停用");
         JsonNode smsPolicyJson = appPlatformPolicyService.policyJson(smsPolicy);
         JsonNode captchaPolicyJson = appPlatformPolicyService.policyJson(captchaPolicy);
-        cleanupExpiredCodes();
-
-        Instant now = Instant.now();
-        String key = key(appId, mobile);
-        SmsCodeEntry current = codes.get(key);
-        int cooldownSeconds = positiveOrDefault(
+        int cooldownSeconds = nonNegativeOrDefault(
                 appPlatformPolicyService.intValue(smsPolicyJson, "cooldownSeconds",
                         securityProperties.getSmsCodeCooldownSeconds() == null ? 60 : securityProperties.getSmsCodeCooldownSeconds()),
                 60);
-        if (current != null && current.lastSentAt.plusSeconds(cooldownSeconds).isAfter(now)) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED,
-                    "验证码发送过于频繁，请稍后再试");
-        }
-
-        rateLimitService.requireWithinLimit("sms:mobile:" + key, 5, Duration.ofMinutes(10));
+        codeStore.requireWithinLimit("sms:mobile:" + appId + ":" + mobile, 5, Duration.ofMinutes(10));
         if (ipAddress != null && !ipAddress.trim().isEmpty()) {
-            rateLimitService.requireWithinLimit("sms:ip:" + ipAddress.trim(), 30, Duration.ofMinutes(10));
+            codeStore.requireWithinLimit("sms:ip:" + ipAddress.trim(), 30, Duration.ofMinutes(10));
         }
 
         int expireMinutes = positiveOrDefault(
@@ -72,45 +56,38 @@ public class SmsCodeService {
                                 securityProperties.getSmsCodeExpireMinutes() == null ? 5 : securityProperties.getSmsCodeExpireMinutes())),
                 5);
         String code = generateCode();
-        codes.put(key, new SmsCodeEntry(code, now.plus(Duration.ofMinutes(expireMinutes)), now));
-        smsSender.send(appId, mobile, code, expireMinutes);
+        String nonce = codeStore.reserve(appId, mobile, code, expireMinutes, cooldownSeconds);
+        try {
+            smsSender.send(appId, mobile, code, expireMinutes);
+        } catch (RuntimeException ex) {
+            codeStore.removeIfCurrent(appId, mobile, nonce);
+            throw ex;
+        }
         return new SendSmsCodeResult(true, expireMinutes * 60,
                 Boolean.TRUE.equals(securityProperties.getSmsDebugReturnCode()) ? code : null);
     }
 
     public void verifyAndConsume(String appId, String mobile, String code) {
-        if (isBlank(code)) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不能为空");
-        }
+        requireCode(code);
+        codeStore.verifyAndConsume(appId, mobile, code, maxAttempts(appId));
+    }
 
-        String key = key(appId, mobile);
-        SmsCodeEntry entry = codes.get(key);
-        Instant now = Instant.now();
-        if (entry == null || !entry.expireAt.isAfter(now)) {
-            codes.remove(key);
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不存在或已过期");
-        }
+    public void verifyPairAndConsume(String appId, String oldMobile, String oldCode,
+                                     String newMobile, String newCode) {
+        requireCode(oldCode);
+        requireCode(newCode);
+        codeStore.verifyPairAndConsume(appId, oldMobile, oldCode, newMobile, newCode, maxAttempts(appId));
+    }
 
+    private int maxAttempts(String appId) {
         AppPlatformPolicy captchaPolicy = appPlatformPolicyService.find(appId, PlatformConfigCategory.CAPTCHA).orElse(null);
         JsonNode captchaPolicyJson = appPlatformPolicyService.policyJson(captchaPolicy);
-        int maxAttempts = positiveOrDefault(
-                appPlatformPolicyService.intValue(captchaPolicyJson, "maxAttempts",
-                        securityProperties.getSmsCodeMaxAttempts() == null ? 5 : securityProperties.getSmsCodeMaxAttempts()),
-                5);
-        if (entry.attempts >= maxAttempts) {
-            codes.remove(key);
-            throw new BusinessException(ErrorCode.RATE_LIMITED, "验证码错误次数过多，请重新获取");
-        }
+        return positiveOrDefault(appPlatformPolicyService.intValue(captchaPolicyJson, "maxAttempts",
+                securityProperties.getSmsCodeMaxAttempts() == null ? 5 : securityProperties.getSmsCodeMaxAttempts()), 5);
+    }
 
-        if (!entry.code.equals(code.trim())) {
-            entry.attempts++;
-            if (entry.attempts >= maxAttempts) {
-                codes.remove(key);
-            }
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不正确");
-        }
-
-        codes.remove(key);
+    private void requireCode(String code) {
+        if (isBlank(code)) throw new BusinessException(ErrorCode.BAD_REQUEST, "验证码不能为空");
     }
 
     private void requireMobileLoginSupported(AppInfo appInfo) {
@@ -119,28 +96,17 @@ public class SmsCodeService {
         }
     }
 
-    private void cleanupExpiredCodes() {
-        Instant now = Instant.now();
-        Iterator<Map.Entry<String, SmsCodeEntry>> iterator = codes.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<String, SmsCodeEntry> item = iterator.next();
-            if (!item.getValue().expireAt.isAfter(now)) {
-                iterator.remove();
-            }
-        }
-    }
-
     private String generateCode() {
         int value = random.nextInt(1000000);
         return String.format("%06d", value);
     }
 
-    private String key(String appId, String mobile) {
-        return appId.trim() + ":" + mobile.trim();
-    }
-
     private int positiveOrDefault(Integer value, int defaultValue) {
         return value == null || value <= 0 ? defaultValue : value;
+    }
+
+    private int nonNegativeOrDefault(Integer value, int defaultValue) {
+        return value == null || value < 0 ? defaultValue : value;
     }
 
     private AppPlatformPolicy requireEnabledPolicy(String appId, PlatformConfigCategory category, String disabledMessage) {
@@ -155,16 +121,4 @@ public class SmsCodeService {
         return value == null || value.trim().isEmpty();
     }
 
-    private static class SmsCodeEntry {
-        private final String code;
-        private final Instant expireAt;
-        private final Instant lastSentAt;
-        private int attempts;
-
-        private SmsCodeEntry(String code, Instant expireAt, Instant lastSentAt) {
-            this.code = code;
-            this.expireAt = expireAt;
-            this.lastSentAt = lastSentAt;
-        }
-    }
 }

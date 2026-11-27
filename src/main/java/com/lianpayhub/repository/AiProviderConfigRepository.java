@@ -5,5 +5,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AiProviderConfigRepository extends JpaRepository<AiProviderConfig, Long> {
-    Optional<AiProviderConfig> findByProviderCode(String providerCode);
+    Optional<AiProviderConfig> findFirstByProviderCodeOrderByIdAsc(String providerCode);
+    java.util.List<AiProviderConfig> findAllByProviderCodeOrderByIdAsc(String providerCode);
 }

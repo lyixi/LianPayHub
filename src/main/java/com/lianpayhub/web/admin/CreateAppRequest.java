@@ -14,6 +14,7 @@ public class CreateAppRequest {
     private boolean needMobileLogin;
     private boolean needDeviceVip;
     private boolean allowPasswordLogin;
+    private boolean singleAppAccount;
     private boolean allowAvatarUpload = true;
     private Integer accessTokenMinutes;
     private Integer refreshTokenMinutes;
@@ -27,6 +28,7 @@ public class CreateAppRequest {
     public boolean needMobileLogin() { return needMobileLogin; }
     public boolean needDeviceVip() { return needDeviceVip; }
     public boolean allowPasswordLogin() { return allowPasswordLogin; }
+    public boolean singleAppAccount() { return singleAppAccount; }
     public boolean allowAvatarUpload() { return allowAvatarUpload; }
     public Integer accessTokenMinutes() { return accessTokenMinutes; }
     public Integer refreshTokenMinutes() { return refreshTokenMinutes; }

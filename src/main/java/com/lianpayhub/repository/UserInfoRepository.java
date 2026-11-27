@@ -12,6 +12,9 @@ import org.springframework.data.repository.query.Param;
 public interface UserInfoRepository extends JpaRepository<UserInfo, Long> {
     Optional<UserInfo> findByMobile(String mobile);
     Optional<UserInfo> findByUsername(String username);
+    Optional<UserInfo> findByAccountScopeAndMobile(String accountScope, String mobile);
+    Optional<UserInfo> findByAccountScopeAndUsername(String accountScope, String username);
+    java.util.List<UserInfo> findByAccountScopeOrderByIdAsc(String accountScope);
     Page<UserInfo> findByMobile(String mobile, Pageable pageable);
     boolean existsByMobile(String mobile);
     boolean existsByUsername(String username);

@@ -20,6 +20,7 @@ import com.lianpayhub.repository.PaymentRefundRepository;
 import com.lianpayhub.service.app.AppService;
 import com.lianpayhub.service.member.ActivateMemberCommand;
 import com.lianpayhub.service.member.MemberService;
+import com.lianpayhub.service.ai.AiPointService;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +45,7 @@ public class PaymentService {
     private final AppService appService;
     private final MemberService memberService;
     private final PaymentProperties paymentProperties;
+    private final AiPointService aiPointService;
 
     public PaymentService(PaymentOrderRepository paymentOrderRepository,
                           PaymentCallbackLogRepository callbackLogRepository,
@@ -54,7 +56,7 @@ public class PaymentService {
                           PaymentChannelConfigService paymentChannelConfigService,
                           AppService appService,
                           MemberService memberService,
-                          PaymentProperties paymentProperties) {
+                          PaymentProperties paymentProperties, AiPointService aiPointService) {
         this.paymentOrderRepository = paymentOrderRepository;
         this.callbackLogRepository = callbackLogRepository;
         this.paymentEventLogRepository = paymentEventLogRepository;
@@ -65,10 +67,16 @@ public class PaymentService {
         this.appService = appService;
         this.memberService = memberService;
         this.paymentProperties = paymentProperties;
+        this.aiPointService = aiPointService;
     }
 
     @Transactional
     public CreateOrderResult createOrder(CreateOrderCommand command) {
+        return createOrder(command, null);
+    }
+
+    @Transactional
+    public CreateOrderResult createOrder(CreateOrderCommand command, Integer aiCreditAmount) {
         AppInfo app = appService.requireEnabledApp(command.appId());
         PackageInfo packageInfo = packageInfoRepository.findById(command.packageId())
                 .filter(item -> item.getAppId().equals(command.appId()))
@@ -103,7 +111,8 @@ public class PaymentService {
                 packageInfo.getPriceCents(),
                 provider.payChannel(),
                 payProvider,
-                LocalDateTime.now().plusMinutes(orderExpireMinutes())
+                LocalDateTime.now().plusMinutes(orderExpireMinutes()),
+                aiCreditAmount
         ));
         paymentEventLogRepository.save(new PaymentEventLog(
                 order.getAppId(), order.getId(), PaymentEventType.ORDER_CREATED, provider.payChannel(),
@@ -237,15 +246,10 @@ public class PaymentService {
                 "manual", order.getAmountCents(), tradeNo, PaymentEventOperatorType.ADMIN,
                 operatorId, "{\"manual\":true}"
         ));
-        memberService.activateOrExtend(new ActivateMemberCommand(
-                order.getAppId(),
-                order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
-                order.getUserId(),
-                order.getDeviceId(),
-                order.getPackageId(),
-                packageInfo.getDurationDays(),
-                order.getId()
-        ));
+        if (hasAiCredits(order)) grantAiCredits(order);
+        else memberService.activateOrExtend(new ActivateMemberCommand(
+                    order.getAppId(), order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
+                    order.getUserId(), order.getDeviceId(), order.getPackageId(), packageInfo.getDurationDays(), order.getId()));
         callbackLogRepository.save(new PaymentCallbackLog(
                 order.getAppId(), order.getId(), PayChannel.OTHER, "manual", tradeNo, "{}",
                 CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.SUCCESS, null
@@ -305,15 +309,10 @@ public class PaymentService {
                 provider.providerCode(), order.getAmountCents(), callback.tradeNo(),
                 PaymentEventOperatorType.SYSTEM, null, callback.rawPayload()
         ));
-        memberService.activateOrExtend(new ActivateMemberCommand(
-                order.getAppId(),
-                order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
-                order.getUserId(),
-                order.getDeviceId(),
-                order.getPackageId(),
-                packageInfo.getDurationDays(),
-                order.getId()
-        ));
+        if (hasAiCredits(order)) grantAiCredits(order);
+        else memberService.activateOrExtend(new ActivateMemberCommand(
+                    order.getAppId(), order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
+                    order.getUserId(), order.getDeviceId(), order.getPackageId(), packageInfo.getDurationDays(), order.getId()));
         callbackLogRepository.save(new PaymentCallbackLog(
                 order.getAppId(), order.getId(), payChannel, provider.providerCode(), callback.tradeNo(),
                 callback.rawPayload(), CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.SUCCESS, null
@@ -342,6 +341,9 @@ public class PaymentService {
     public RefundResult requestRefund(RefundCommand command) {
         PaymentOrder order = paymentOrderRepository.findById(command.orderId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.getAiCreditAmount() != null && order.getAiCreditAmount() > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "算力点数订单暂不支持退款");
+        }
         Long pendingAmount = paymentRefundRepository.sumAmountCentsByOrderIdAndStatus(
                 order.getId(), RefundStatus.PENDING);
         int reservedAmount = pendingAmount == null ? 0 : pendingAmount.intValue();
@@ -367,6 +369,17 @@ public class PaymentService {
                 "{\"refundNo\":\"" + refund.getRefundNo() + "\"}"
         ));
         return new RefundResult(refund.getId(), refund.getRefundNo(), refund.getAmountCents(), refund.getStatus());
+    }
+
+    private void grantAiCredits(PaymentOrder order) {
+        if (order.getAiCreditAmount() == null || order.getAiCreditAmount() <= 0) return;
+        if (order.getUserId() == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "算力点数订单必须绑定用户");
+        aiPointService.grant(order.getUserId(), order.getAppId(), order.getAiCreditAmount(),
+                "payment-order:" + order.getId() + ":ai-credits", "AI_CREDITS_ORDER");
+    }
+
+    private boolean hasAiCredits(PaymentOrder order) {
+        return order.getAiCreditAmount() != null && order.getAiCreditAmount() > 0;
     }
 
     @Transactional(readOnly = true)

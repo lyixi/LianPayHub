@@ -9,16 +9,17 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public class AdminIpWhitelistFilter extends OncePerRequestFilter {
 
     private final SecurityProperties securityProperties;
+    private final ClientIpResolver clientIpResolver;
 
-    public AdminIpWhitelistFilter(SecurityProperties securityProperties) {
+    public AdminIpWhitelistFilter(SecurityProperties securityProperties, ClientIpResolver clientIpResolver) {
         this.securityProperties = securityProperties;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -29,7 +30,7 @@ public class AdminIpWhitelistFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        String clientIp = clientIp(request);
+        String clientIp = clientIpResolver.resolve(request);
         if (!allowed(clientIp, securityProperties.getAdminIpWhitelist())) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -56,15 +57,4 @@ public class AdminIpWhitelistFilter extends OncePerRequestFilter {
         return false;
     }
 
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwarded)) {
-            return forwarded.split(",")[0].trim();
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (StringUtils.hasText(realIp)) {
-            return realIp.trim();
-        }
-        return request.getRemoteAddr();
-    }
 }

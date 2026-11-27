@@ -5,14 +5,14 @@ import javax.persistence.*;
 
 @Entity
 @Table(name = "ai_provider_config", indexes = {
-        @Index(name = "uk_ai_provider_code", columnList = "provider_code", unique = true)
+        @Index(name = "idx_ai_provider_code", columnList = "provider_code")
 })
 public class AiProviderConfig extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "provider_code", nullable = false, length = 64, unique = true)
+    @Column(name = "provider_code", nullable = false, length = 64)
     private String providerCode;
 
     @Column(name = "display_name", nullable = false, length = 128)

@@ -21,6 +21,7 @@ public class SecurityProperties {
     private String apiAuthMode = "secret";
     private Integer apiSignatureTimeWindowSeconds = 300;
     private List<String> adminIpWhitelist = new ArrayList<>();
+    private List<String> trustedProxyIps = new ArrayList<>();
 
     public String getJwtSecret() {
         return jwtSecret;
@@ -116,5 +117,13 @@ public class SecurityProperties {
 
     public void setAdminIpWhitelist(List<String> adminIpWhitelist) {
         this.adminIpWhitelist = adminIpWhitelist == null ? new ArrayList<>() : adminIpWhitelist;
+    }
+
+    public List<String> getTrustedProxyIps() {
+        return trustedProxyIps;
+    }
+
+    public void setTrustedProxyIps(List<String> trustedProxyIps) {
+        this.trustedProxyIps = trustedProxyIps == null ? new ArrayList<>() : trustedProxyIps;
     }
 }

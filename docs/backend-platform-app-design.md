@@ -60,7 +60,7 @@ APP 层只负责“业务策略”和“覆盖关系”：
 
 - 支付下单：读取 `PAYMENT.policyJson.defaultPayChannel`，请求未传 `payChannel` 时按 APP 默认渠道下单。
 - AI 网关：读取 `AI.enabled/providerCode`，支持 APP 级禁用 AI 或指定默认供应商。
-- 用户 AI Key 自动发放：读取 `AI.enabled/providerCode`。
+- 用户自带 AI Key 由客户端自行保存并直连供应商；后台不再因登录或 APP 绑定自动分配用户 Key。后台托管 AI 使用 AI 平台配置中的凭据。
 - 短信验证码：读取 `SMS.enabled/providerCode/policyJson.cooldownSeconds/expireMinutes`。
 - 独立验证码：`POST /api/captcha/challenge`、`POST /api/captcha/verify`，读取 `CAPTCHA.policyJson.ttlSeconds/length/maxAttempts/debugReturnCode`。
 - 搜索平台：`search_platform_config`，用于博查等第三方检索服务的统一配置。
@@ -82,8 +82,8 @@ APP 层覆盖：
 - 默认 provider
 - 默认 quota
 - daily limit
-- 是否允许用户单独配置 key
-- key group / route
+- 托管模型是否对该 APP 开放
+- 默认平台路由
 
 ### 3.2 支付
 
@@ -269,7 +269,7 @@ APP 层覆盖：
 
 - `payment_channel_config` 兼容为支付平台层 provider 的 APP 级实例化视图
 - `notification_channel_config` 兼容为短信/邮件平台层 provider 的单表视图
-- `ai_provider_config`、`app_ai_provider_setting`、`user_ai_credential` 继续保留，但要收敛到统一配置解释层
+- `ai_provider_config`、`app_ai_provider_setting` 用于后台托管 AI；用户自带 Key 由客户端管理并直连供应商
 - `package_info`、`product_info`、`product_plan`、`member_info` 作为会员与权益主模型
 
 ## 8. 文档同步原则

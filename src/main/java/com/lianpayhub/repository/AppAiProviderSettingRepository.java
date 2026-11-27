@@ -7,5 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AppAiProviderSettingRepository extends JpaRepository<AppAiProviderSetting, Long> {
     List<AppAiProviderSetting> findByAppIdOrderByIdAsc(String appId);
-    Optional<AppAiProviderSetting> findByAppIdAndProviderCode(String appId, String providerCode);
+    Optional<AppAiProviderSetting> findByAppIdAndAiProviderConfigId(String appId, Long aiProviderConfigId);
 }

@@ -24,15 +24,18 @@ public class AdminAppAiProviderSettingController {
 
     @PostMapping
     public ApiResponse<AppAiProviderSetting> upsert(@Valid @RequestBody UpsertRequest request) {
-        return ApiResponse.ok(service.upsert(request.appId, request.providerCode, request.enabled,
-                request.autoProvisionUserKey, request.defaultQuotaUnits, request.dailyLimitUnits, request.keyGroupId));
+        return ApiResponse.ok(service.upsert(request.appId, request.platformId, request.providerCode, request.enabled,
+                request.autoProvisionUserKey, request.defaultProvider, request.defaultQuotaUnits,
+                request.dailyLimitUnits, request.keyGroupId));
     }
 
     public static class UpsertRequest {
         @NotBlank public String appId;
-        @NotBlank public String providerCode;
+        public String providerCode;
+        public Long platformId;
         public boolean enabled;
         public boolean autoProvisionUserKey;
+        public boolean defaultProvider;
         public Long defaultQuotaUnits;
         public Long dailyLimitUnits;
         public String keyGroupId;

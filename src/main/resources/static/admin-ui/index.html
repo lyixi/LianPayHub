@@ -13,18 +13,14 @@
   <div id="loginView" class="login-shell">
     <section class="login-context">
       <a class="login-brand" href="/"><span class="console-mark"><i></i><i></i><i></i></span><span><b>懒一夕</b><small>LYIXI INTELLIGENCE</small></span></a>
-      <div class="login-statement"><span class="system-kicker">LYIXI / BUSINESS CONSOLE</span><h1>让每一项业务能力，<br>都处于可控状态。</h1><p>统一管理应用、交易、用户与平台能力。关键操作留痕，运行状态随时可见。</p></div>
-      <div class="login-system"><div><span class="live-dot"></span><b>核心服务运行正常</b></div><span>LOCAL NODE · 0.0.0.0:8888</span></div>
+      <div class="login-statement"><h1>业务控制台</h1></div>
     </section>
     <form id="loginForm" class="login-panel">
-      <span class="auth-sequence">SECURE ACCESS / 01</span>
-      <h2>进入业务控制中心</h2>
-      <p class="auth-copy">仅限授权管理员访问。登录行为与关键操作将写入审计日志。</p>
+      <h2>管理员登录</h2>
       <label>管理员账号<input id="username" autocomplete="username" value="admin"></label>
       <label>登录密码<input id="password" type="password" autocomplete="current-password" value="admin123456"></label>
-      <button class="login-submit" type="submit">验证并进入 <span>→</span></button>
+      <button class="login-submit" type="submit">登录 <span>→</span></button>
       <p id="loginError" class="error" aria-live="polite"></p>
-      <div class="auth-foot"><span>AES-256</span><span>JWT SESSION</span><span>AUDIT ENABLED</span></div>
     </form>
   </div>
 
@@ -58,9 +54,7 @@
       <header class="topbar">
         <button class="menu-trigger" id="menuTrigger" type="button" aria-label="打开导航"><i></i><i></i><i></i></button>
         <div class="topbar-copy">
-          <span class="eyebrow">LYIXI / OPERATIONS</span>
           <h1 id="pageTitle">总览</h1>
-          <span id="subTitle"></span>
         </div>
         <div class="top-actions">
           <select id="accentSelect" class="theme-select" aria-label="主题色">

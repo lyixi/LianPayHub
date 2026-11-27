@@ -24,7 +24,7 @@
 - 统一 APP 覆盖策略表 `app_platform_policy`，覆盖 `AI/PAYMENT/SMS/EMAIL/CAPTCHA`。
 - 管理台“平台配置 -> APP覆盖”可维护 APP 级策略。
 - 管理台“平台配置 -> 搜索平台”可维护博查等第三方搜索平台。
-- 支付、AI、用户 AI Key 自动发放、短信验证码、独立验证码已接入 APP 策略解析。
+- 支付、后台托管 AI、短信验证码、独立验证码已接入 APP 策略解析。用户自带 AI Key 由客户端直连供应商，不在后台分配或代理。
 - `AppPlatformPolicyIntegrationTest` 覆盖策略写入、启停和运行时生效。
 
 ## P1：运营效率

@@ -1,0 +1,59 @@
+package com.lianpayhub.domain.ai;
+
+import com.lianpayhub.domain.BaseEntity;
+import javax.persistence.*;
+
+@Entity
+@Table(name = "ai_point_ledger", indexes = {
+        @Index(name = "uk_ai_point_ledger_request", columnList = "request_key", unique = true),
+        @Index(name = "idx_ai_point_ledger_user_app", columnList = "user_id,app_id,created_at")
+})
+public class AiPointLedgerEntry extends BaseEntity {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
+    @Column(name = "app_id", nullable = false, length = 64)
+    private String appId;
+    @Column(name = "platform_id")
+    private Long platformId;
+    @Column(name = "request_key", nullable = false, length = 128)
+    private String requestKey;
+    @Column(name = "operation_id", length = 128)
+    private String operationId;
+    @Column(name = "model_name", length = 191)
+    private String modelName;
+    @Column(name = "ace_credits", precision = 18, scale = 8)
+    private java.math.BigDecimal aceCredits;
+    @Column(name = "multiplier", precision = 12, scale = 6)
+    private java.math.BigDecimal multiplier;
+    @Column(name = "delta_points", nullable = false)
+    private long deltaPoints;
+    @Column(name = "balance_after", nullable = false)
+    private long balanceAfter;
+    @Column(name = "entry_type", nullable = false, length = 24)
+    private String entryType;
+
+    protected AiPointLedgerEntry() {}
+    public AiPointLedgerEntry(Long userId, String appId, Long platformId, String requestKey,
+                              String operationId, String modelName, java.math.BigDecimal aceCredits,
+                              java.math.BigDecimal multiplier, long deltaPoints, long balanceAfter,
+                              String entryType) {
+        this.userId = userId; this.appId = appId; this.platformId = platformId;
+        this.requestKey = requestKey; this.operationId = operationId; this.modelName = modelName;
+        this.aceCredits = aceCredits; this.multiplier = multiplier;
+        this.deltaPoints = deltaPoints; this.balanceAfter = balanceAfter; this.entryType = entryType;
+    }
+    public Long getId() { return id; }
+    public Long getUserId() { return userId; }
+    public String getAppId() { return appId; }
+    public Long getPlatformId() { return platformId; }
+    public String getRequestKey() { return requestKey; }
+    public String getOperationId() { return operationId; }
+    public String getModelName() { return modelName; }
+    public java.math.BigDecimal getAceCredits() { return aceCredits; }
+    public java.math.BigDecimal getMultiplier() { return multiplier; }
+    public long getDeltaPoints() { return deltaPoints; }
+    public long getBalanceAfter() { return balanceAfter; }
+    public String getEntryType() { return entryType; }
+}

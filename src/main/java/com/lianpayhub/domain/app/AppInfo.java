@@ -38,6 +38,9 @@ public class AppInfo extends BaseEntity {
     @Column(name = "allow_password_login", nullable = false)
     private boolean allowPasswordLogin;
 
+    @Column(name = "single_app_account", nullable = false)
+    private boolean singleAppAccount;
+
     @Column(name = "allow_avatar_upload", nullable = false)
     private boolean allowAvatarUpload = true;
 
@@ -88,6 +91,17 @@ public class AppInfo extends BaseEntity {
                    Integer accessTokenMinutes, Integer refreshTokenMinutes,
                    boolean enableUserAiKey, Long defaultAiQuotaUnits, String defaultAiProviderCode,
                    String defaultAiGroupId, Long defaultAiDailyLimit) {
+        this(appId, appName, appSecretHash, appType, needMobileLogin, needDeviceVip, allowPasswordLogin,
+                false, allowAvatarUpload, accessTokenMinutes, refreshTokenMinutes, enableUserAiKey,
+                defaultAiQuotaUnits, defaultAiProviderCode, defaultAiGroupId, defaultAiDailyLimit);
+    }
+
+    public AppInfo(String appId, String appName, String appSecretHash, AppType appType,
+                   boolean needMobileLogin, boolean needDeviceVip,
+                   boolean allowPasswordLogin, boolean singleAppAccount, boolean allowAvatarUpload,
+                   Integer accessTokenMinutes, Integer refreshTokenMinutes,
+                   boolean enableUserAiKey, Long defaultAiQuotaUnits, String defaultAiProviderCode,
+                   String defaultAiGroupId, Long defaultAiDailyLimit) {
         this.appId = appId;
         this.appName = appName;
         this.appSecretHash = appSecretHash;
@@ -95,6 +109,7 @@ public class AppInfo extends BaseEntity {
         this.needMobileLogin = needMobileLogin;
         this.needDeviceVip = needDeviceVip;
         this.allowPasswordLogin = allowPasswordLogin;
+        this.singleAppAccount = singleAppAccount;
         this.allowAvatarUpload = allowAvatarUpload;
         this.accessTokenMinutes = normalizeTokenMinutes(accessTokenMinutes, 30);
         this.refreshTokenMinutes = normalizeTokenMinutes(refreshTokenMinutes, 43200);
@@ -132,6 +147,9 @@ public class AppInfo extends BaseEntity {
     public boolean isAllowPasswordLogin() {
         return allowPasswordLogin;
     }
+
+    public boolean isSingleAppAccount() { return singleAppAccount; }
+    public void setSingleAppAccount(boolean value) { this.singleAppAccount = value; }
 
     public boolean isAllowAvatarUpload() {
         return allowAvatarUpload;

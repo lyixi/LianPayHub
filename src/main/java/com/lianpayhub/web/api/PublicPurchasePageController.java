@@ -8,6 +8,7 @@ import com.lianpayhub.domain.device.DeviceInfo;
 import com.lianpayhub.domain.payment.PayChannel;
 import com.lianpayhub.domain.product.ProductInfo;
 import com.lianpayhub.domain.product.ProductPlan;
+import com.lianpayhub.domain.product.ProductType;
 import com.lianpayhub.domain.purchase.PurchasePageConfig;
 import com.lianpayhub.repository.ProductInfoRepository;
 import com.lianpayhub.repository.ProductPlanRepository;
@@ -79,9 +80,13 @@ public class PublicPurchasePageController {
         if (packageId == null) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "当前方案尚未绑定旧套餐，暂不能真实下单");
         }
+        Integer aiCredits = product.getProductType() == ProductType.AI_CREDITS ? plan.getCreditAmount() : null;
+        if (aiCredits != null && request.userId() == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "购买算力点数必须提供用户账号");
+        }
         return ApiResponse.ok(paymentService.createOrder(new CreateOrderCommand(
                 page.getAppId(), request.userId(), deviceId, packageId, payChannel
-        )));
+        ), aiCredits));
     }
 
     private ProductInfo resolveProduct(String appId, CreatePublicPurchaseOrderRequest request) {

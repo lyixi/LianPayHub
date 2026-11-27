@@ -9,7 +9,7 @@
 | 项目 | 说明 |
 |---|---|
 | 服务定位 | 多 APP 支付、会员、设备、云同步、适配上报统一后端 |
-| 默认服务地址 | `http://localhost:8888` |
+| 默认服务地址 | 本地 `http://localhost:8888`；测试 HTTP `http://claw.iwxyi.com:8888` |
 | OpenAPI JSON | `/v3/api-docs` |
 | Swagger UI | `/swagger`、`/docs`、`/swagger-ui/index.html` |
 | 管理后台 | `/console/` |
@@ -34,8 +34,10 @@
 | 环境 | 示例 |
 |---|---|
 | 本地 | `http://localhost:8888` |
-| 测试 | `https://your-test-host` |
+| 测试 | `http://claw.iwxyi.com:8888`（当前 API 入口；仅供联调） |
 | 生产 | `https://your-prod-host` |
+
+部署状态说明：`claw.iwxyi.com:8888` 当前提供明文 HTTP，不能使用 HTTPS。域名 443 目前未确认代理到 API，正式 HTTPS API 地址需由部署侧配置 TLS 反向代理后再公布；不要将测试 HTTP 地址用于生产凭据或用户数据。
 
 ### 3.2 统一响应结构
 
@@ -142,6 +144,7 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | 认证 | POST | `/api/auth/send-code` | 发送短信验证码 |
 | 认证 | POST | `/api/auth/login` | 用户登录并获取 JWT |
 | 认证 | POST | `/api/auth/password-login` | 账号密码登录并获取 JWT |
+| 认证 | POST | `/api/auth/password/reset` | 短信验证码找回密码 |
 | 认证 | POST | `/api/auth/refresh` | 使用 refresh token 续期 |
 | 认证 | POST | `/api/auth/logout` | 撤销当前 refresh token |
 | 认证 | POST | `/api/auth/logout-all` | 当前账号退出所有设备 |
@@ -156,13 +159,21 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | 云同步 | GET | `/api/sync/{fileId}/url` | 获取下载链接 |
 | 云同步 | DELETE | `/api/sync/{fileId}` | 删除文件 |
 | 云同步 | GET | `/api/sync/changes` | 增量同步 |
-| 账号 | GET | `/api/user/profile` | 获取当前用户资料 |
+| 账号 | GET | `/api/user/profile` | 获取当前用户总览（资料、会员、AI 点数） |
 | 账号 | PUT | `/api/user/profile` | 修改用户名 / 昵称 |
 | 账号 | POST | `/api/user/password/set` | 首次设置密码 |
 | 账号 | POST | `/api/user/password/change` | 修改密码 |
 | 账号 | POST | `/api/user/mobile/change` | 修改手机号 |
 | 账号 | POST | `/api/user/avatar` | 上传头像 |
 | 账号 | GET | `/api/user/login-logs` | 查询自己的登录记录 |
+| AI | GET | `/api/ai/models?appId=...` | 查询当前 APP 启用的模型与点数价格 |
+| AI | GET | `/v1/models?appId=...` | OpenAI 格式模型列表 |
+| AI | GET | `/api/ai/points?appId=...` | 查询 AI 点数余额及累计收支 |
+| AI | GET | `/api/ai/points/transactions?appId=...` | 分页查询 AI 点数流水 |
+| 后台 AI 点数 | GET | `/admin/ai-points/users/{userId}/transactions?page=0&size=20` | 管理员分页查看指定账号的跨 APP 点数流水 |
+| AI | POST | `/api/ai/acedata/invoke` | 调用 ACE 模型 |
+| 后台 APP 账号 | GET | `/admin/apps/{id}/account-scope/preview` | 预检关闭单独账号时的手机号冲突 |
+| 后台 APP 账号 | POST | `/admin/apps/{id}/account-scope/merge` | 按管理员确认迁移 APP 数据并关闭单独账号 |
 | 配置同步 | GET | `/api/configs` | 拉取当前用户配置 |
 | 配置同步 | GET | `/api/configs/changes` | 拉取配置增量 |
 | 配置同步 | PUT | `/api/configs/{key}` | 新建或更新配置 |
@@ -292,6 +303,10 @@ Content-Type: application/json
 | `accessTokenExpiresInMinutes` | number | Access Token 有效期，来自 APP 设置 |
 | `refreshTokenExpiresInMinutes` | number | Refresh Token 有效期，来自 APP 设置 |
 
+登录请求 Schema：`/api/auth/login` 必须提供 `appId`、`mobile`，`mobile` 为 `^1\d{10}$`；`code` 和 `deviceCode` 可选（验证码是否必需由服务端配置决定）。`/api/auth/password-login` 必须提供 `appId`、`account`、`password`，`deviceCode` 可选。`/api/auth/refresh` 必须提供 `refreshToken`。字段定义以对应请求 DTO 为准。
+
+认证错误：`code=1401` 表示 refresh token 无效、过期或会话已失效，客户端应清除本地会话并重新登录；登录凭据错误仍可能返回 `code=400`，其他权限错误可能返回 `code=403`。错误响应使用统一结构 `{"code": number, "message": string, "data": null}`。
+
 ### 5.3 账号密码登录
 
 | 项目 | 内容 |
@@ -322,7 +337,20 @@ Content-Type: application/json
 - 登录失败会累计失败次数，超过阈值后账号会临时锁定
 - 密码重置后旧 token 会失效，登录结果可能返回 `mustChangePassword=true`
 
-### 5.3.1 自动续期与退出
+### 5.3.1 找回密码
+
+先调用 `POST /api/auth/send-code` 向已绑定的手机号发送验证码，再调用：
+
+```http
+POST /api/auth/password/reset
+Content-Type: application/json
+
+{"appId":"demo-app","mobile":"13800138000","code":"123456","newPassword":"new-password-123"}
+```
+
+该 APP 必须启用手机号和密码登录。成功后所有旧 access token 和 refresh token 失效，客户端重新登录；密码长度 8–64 位。验证码当前由服务进程内存保存，部署多个后端实例时必须先改为共享存储或配置会话粘性。
+
+### 5.3.2 自动续期与退出
 
 | 方法 | 路径 | 鉴权 | 用途 |
 |---|---|---|---|
@@ -369,7 +397,9 @@ Content-Type: application/json
 
 - Refresh token 只以 SHA-256 哈希落库，明文只返回给客户端一次
 - Refresh token 刷新时会轮换，旧 refresh token 立即失效
+- 如果轮换后的旧 refresh token 再次被使用，服务端会按重放处理，撤销该用户在当前 APP 的 refresh token，并推进用户令牌版本；当前 APP 的 access token 也随之失效，客户端必须重新登录
 - `/api/auth/refresh` 和 `/api/auth/logout` 以 refresh token 自身作为凭证，即使开启 APP 接口鉴权，也不需要额外携带 APP Secret
+- `POST /api/auth/logout` 只撤销请求体中指定的一个 refresh token；已签发 access token 不会因此立即失效，直到过期或用户令牌版本改变。全部设备退出使用 `/api/auth/logout-all`，它会撤销该用户所有 refresh token 并使旧 access token 失效
 - APP 后台设置中可以分别调整 Access Token 和 Refresh Token 的分钟数
 - 如果设备进入黑名单，带该 `deviceCode` 的 access token 会被拒绝，关联 refresh token 会被撤销
 
@@ -379,7 +409,7 @@ Content-Type: application/json
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/api/user/profile` | 获取当前用户资料 |
+| GET | `/api/user/profile` | 获取当前 APP 下的用户总览 |
 | PUT | `/api/user/profile` | 修改用户名和昵称 |
 | POST | `/api/user/password/set` | 首次设置密码 |
 | POST | `/api/user/password/change` | 使用旧密码修改新密码 |
@@ -400,6 +430,12 @@ Content-Type: application/json
 | `lastLoginAt` | string/null | 最近登录时间 |
 | `passwordSetAt` | string/null | 密码设置时间 |
 | `mustChangePassword` | boolean | 是否必须修改密码 |
+| `passwordEnabled` | boolean | 是否已设置密码 |
+| `userType` | string | 用户类型 |
+| `createdAt` | string/null | 账号创建时间 |
+| `appId` | string | 当前登录 APP |
+| `membership` | object | `active`、`status`、`expireAt` |
+| `aiPoints` | object | `balancePoints`、`totalGrantedPoints`、`totalSpentPoints` |
 
 说明：
 
@@ -407,7 +443,45 @@ Content-Type: application/json
 - 头像上传使用 `multipart/form-data`，字段名为 `file`
 - 头像上传后服务端会自动裁剪压缩为 256px JPEG 并删除旧头像
 - 修改手机号需要同时校验旧手机号验证码和新手机号验证码
+- 验证码按 APP 和手机号隔离，有有效期、发送冷却和错误次数限制；成功使用后立即失效。换绑时两个验证码同时校验，任一错误不会消耗正确的另一个验证码
+- `PUT /api/user/profile` 可只提交 `username` 或 `nickname`；未提交的字段保持原值。昵称最长 128 个字符
 - `GET /api/user/login-logs` 只返回当前 JWT 对应 `userId + appId` 的记录，不会跨 APP 暴露
+- `GET /api/user/profile` 使用 JWT 中的 APP，不接收客户端传来的 userId 或 appId；会员权益按当前 APP 返回，AI 点数余额按账号汇总并跨 APP 共用
+- 修改或设置密码会推进令牌版本，旧 access token 随即失效；客户端随后应重新登录
+
+### 5.4.1 AI 模型与点数
+
+客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两者均需用户 JWT；服务启用 APP 鉴权时，还需 `X-App-Id` 加 APP Secret 或签名。
+
+模型项含 `id`、`name`、`type`、`provider`、`platformId` 与 `pricing`。同名模型可能由多个平台提供，客户端应保存所选的 `platformId` 并在调用时传回；不指定时服务端按 APP 默认平台选择。ACE 的 `pricing` 按平台倍率展示：文字模型使用 `inputPointsPerMillion`、`outputPointsPerMillion`，其他模型使用 `minPoints`、`maxPoints` 和 `unit`。最终扣点会按调用参数和 ACE 返回用量计算，展示价格不是固定总价。`pricing.available=false` 表示尚无可靠报价。
+
+`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为整数点数；点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
+
+`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。聊天请求体为 `appId`、`model`、`message`（必填），以及可选的 `providerCode`、`platformId`、`stream`、`imageUrl`。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
+
+超时后用 `GET /api/ai/chat/requests?appId=...` 携带原 `Idempotency-Key` 查询；已拿到 `requestId` 时也可用 `GET /api/ai/chat/requests/{requestId}?appId=...`。状态为 `SUCCEEDED` 时 `data.result` 是原响应，`FAILED` 时查看 `errorCode`，`IN_PROGRESS` 或 `UNKNOWN` 时不得更换幂等键重发。`UNKNOWN` 表示上游或本地提交结果待人工核对，以避免重复扣费。聊天请求失败不会写扣点流水；`/api/ai/acedata/invoke` 仍无幂等保证，超时后不要自动重试。
+
+客户端可按业务码处理：`1401` 重新登录，`1402` 点数不足，`1404` 模型不可用或无可靠报价，`1409` 聊天请求处理中或结果待确认，`1429` AI 限流。通用 `400`、`403`、`404`、`409`、`500` 仍可能出现；上游错误在未能确认执行结果时会保持 `UNKNOWN`。
+
+用户自行配置的 AI 供应商和 API Key 属于客户端侧配置：客户端直接按供应商提供的 API 地址和格式调用，不经过本后台，也不受 APP 的 AI 平台选择或后台 AI 点数机制影响。后台的 `/api/ai/models` 和 `/v1/models` 只列出管理员为 APP 启用的托管平台模型。
+
+P0 部署缺口：`claw.iwxyi.com` 的 API HTTPS 反向代理尚未就绪；生产环境须配置 TLS 及受控 CORS 来源。ACE 通用调用入口仍须补幂等机制。
+
+典型顺序：登录并保存 token → 读取 `/api/user/profile` → 读取 `/api/ai/models` → 用户选模型与平台 → 调用 AI → 用 `_billing.pointsRemaining` 更新余额，或重新读取 `/api/ai/points`。
+
+### 5.4.2 APP 账号作用域
+
+APP 配置项 `singleAppAccount` 默认为 `false`。关闭时账号按全局手机号/用户名查找，同一用户可以绑定多个 APP。开启时，新账号使用 APP 独立作用域；开启动作会为当前 APP 已绑定的全局用户创建独立副本、迁移该 APP 的订单/会员/配置/文件关联，并撤销此 APP 的旧会话。AI 点数绑定用户账号，不会随 APP 账号拆分复制。旧的全局账号只有在仍绑定该 APP 时才兼容登录。
+
+关闭单独账号必须先由管理员调用预检。每个同手机号冲突需要显式指定 APP 用户、全局目标用户和数据优先级：
+
+```json
+[
+  {"sourceUserId": 123, "targetUserId": 45, "dataPolicy": "APP_WINS"}
+]
+```
+
+`dataPolicy` 可为 `GLOBAL_WINS` 或 `APP_WINS`，用于配置和文件的同键冲突。用户资料、密码凭据以全局账号为准；AI 点数余额相加，流水和订单等历史关联迁移到全局账号。预检后出现的新冲突会使整个合并事务失败；成功后同手机号登录继续返回全局用户 ID。管理员操作属于后台 API，不应由普通客户端调用。
 
 ### 5.5 用户配置同步
 

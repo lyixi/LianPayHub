@@ -73,11 +73,11 @@ public class UserRefreshTokenService {
                 safeMinutes(appInfo.getAccessTokenMinutes(), 720), safeMinutes(appInfo.getRefreshTokenMinutes(), 43200));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public IssuedTokens refresh(String refreshToken) {
         String tokenHash = appSecretService.hashSecret(normalize(refreshToken));
         UserRefreshToken record = refreshTokenRepository.findByTokenHash(tokenHash)
-                .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN, "refresh token 无效或已过期"));
+                .orElseThrow(() -> new BusinessException(ErrorCode.SESSION_EXPIRED));
         if (!record.isActive()) {
             if ("rotated".equalsIgnoreCase(record.getRevokeReason())) {
                 revokeByUserAndApp(record.getUserId(), record.getAppId(), "refresh_token_reuse_detected");
@@ -87,13 +87,13 @@ public class UserRefreshTokenService {
                 userInfo.bumpTokenVersion();
                 userInfoRepository.save(userInfo);
             }
-            throw new BusinessException(ErrorCode.FORBIDDEN, "refresh token 无效或已过期");
+            throw new BusinessException(ErrorCode.SESSION_EXPIRED);
         }
         UserInfo userInfo = userInfoRepository.findById(record.getUserId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN, "用户不存在"));
         if (!userInfo.isEnabled() || userInfo.getTokenVersion() == null || !userInfo.getTokenVersion().equals(record.getTokenVersion())) {
             revoke(record, "token_version_mismatch");
-            throw new BusinessException(ErrorCode.FORBIDDEN, "refresh token 已失效");
+            throw new BusinessException(ErrorCode.SESSION_EXPIRED);
         }
         AppInfo appInfo = appInfoRepository.findByAppId(record.getAppId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN, "APP 不存在"));

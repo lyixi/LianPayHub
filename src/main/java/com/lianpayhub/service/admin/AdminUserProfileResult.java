@@ -57,13 +57,12 @@ public class AdminUserProfileResult {
         private final long launchCount;
         private final long orderCount;
         private final long paidOrderCount;
-        private final long paidAmountCents;
         private final long memberCount;
         private final long fileCount;
         private final long usedBytes;
 
         public Stats(long bindingCount, long deviceCount, long loginCount, long launchCount,
-                     long orderCount, long paidOrderCount, long paidAmountCents, long memberCount,
+                     long orderCount, long paidOrderCount, long memberCount,
                      long fileCount, long usedBytes) {
             this.bindingCount = bindingCount;
             this.deviceCount = deviceCount;
@@ -71,7 +70,6 @@ public class AdminUserProfileResult {
             this.launchCount = launchCount;
             this.orderCount = orderCount;
             this.paidOrderCount = paidOrderCount;
-            this.paidAmountCents = paidAmountCents;
             this.memberCount = memberCount;
             this.fileCount = fileCount;
             this.usedBytes = usedBytes;
@@ -83,7 +81,6 @@ public class AdminUserProfileResult {
         public long getLaunchCount() { return launchCount; }
         public long getOrderCount() { return orderCount; }
         public long getPaidOrderCount() { return paidOrderCount; }
-        public long getPaidAmountCents() { return paidAmountCents; }
         public long getMemberCount() { return memberCount; }
         public long getFileCount() { return fileCount; }
         public long getUsedBytes() { return usedBytes; }

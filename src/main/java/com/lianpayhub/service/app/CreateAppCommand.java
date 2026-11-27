@@ -9,6 +9,7 @@ public class CreateAppCommand {
     private final boolean needMobileLogin;
     private final boolean needDeviceVip;
     private final boolean allowPasswordLogin;
+    private final boolean singleAppAccount;
     private final boolean allowAvatarUpload;
     private final Integer accessTokenMinutes;
     private final Integer refreshTokenMinutes;
@@ -19,13 +20,13 @@ public class CreateAppCommand {
     public CreateAppCommand(String appId, String appName, AppType appType,
                             boolean needMobileLogin, boolean needDeviceVip,
                             boolean enableUserAiKey, Long defaultAiQuotaUnits, String defaultAiProviderCode) {
-        this(appId, appName, appType, needMobileLogin, needDeviceVip, false, true, 30, 43200,
+        this(appId, appName, appType, needMobileLogin, needDeviceVip, false, false, true, 30, 43200,
                 enableUserAiKey, defaultAiQuotaUnits, defaultAiProviderCode);
     }
 
     public CreateAppCommand(String appId, String appName, AppType appType,
                             boolean needMobileLogin, boolean needDeviceVip,
-                            boolean allowPasswordLogin, boolean allowAvatarUpload,
+                            boolean allowPasswordLogin, boolean singleAppAccount, boolean allowAvatarUpload,
                             Integer accessTokenMinutes, Integer refreshTokenMinutes,
                             boolean enableUserAiKey, Long defaultAiQuotaUnits, String defaultAiProviderCode) {
         this.appId = appId;
@@ -34,6 +35,7 @@ public class CreateAppCommand {
         this.needMobileLogin = needMobileLogin;
         this.needDeviceVip = needDeviceVip;
         this.allowPasswordLogin = allowPasswordLogin;
+        this.singleAppAccount = singleAppAccount;
         this.allowAvatarUpload = allowAvatarUpload;
         this.accessTokenMinutes = accessTokenMinutes;
         this.refreshTokenMinutes = refreshTokenMinutes;
@@ -48,6 +50,7 @@ public class CreateAppCommand {
     public boolean needMobileLogin() { return needMobileLogin; }
     public boolean needDeviceVip() { return needDeviceVip; }
     public boolean allowPasswordLogin() { return allowPasswordLogin; }
+    public boolean singleAppAccount() { return singleAppAccount; }
     public boolean allowAvatarUpload() { return allowAvatarUpload; }
     public Integer accessTokenMinutes() { return accessTokenMinutes; }
     public Integer refreshTokenMinutes() { return refreshTokenMinutes; }

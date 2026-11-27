@@ -14,7 +14,6 @@ import com.lianpayhub.domain.user.UserInfo;
 import com.lianpayhub.repository.AppLoginLogRepository;
 import com.lianpayhub.repository.UserAppBindingRepository;
 import com.lianpayhub.repository.UserInfoRepository;
-import com.lianpayhub.service.ai.UserAiProvisionService;
 import com.lianpayhub.service.app.AppService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,26 +33,26 @@ public class AppAuthService {
     private final AppLoginLogRepository loginLogRepository;
     private final SecurityProperties securityProperties;
     private final SmsCodeService smsCodeService;
-    private final UserAiProvisionService userAiProvisionService;
     private final PasswordEncoder passwordEncoder;
     private final UserRefreshTokenService refreshTokenService;
+    private final PasswordFailureRecorder passwordFailureRecorder;
 
     public AppAuthService(AppService appService, UserInfoRepository userInfoRepository,
                           UserAppBindingRepository bindingRepository, AppLoginLogRepository loginLogRepository,
                           SecurityProperties securityProperties,
                           SmsCodeService smsCodeService,
-                          UserAiProvisionService userAiProvisionService,
                           PasswordEncoder passwordEncoder,
-                          UserRefreshTokenService refreshTokenService) {
+                          UserRefreshTokenService refreshTokenService,
+                          PasswordFailureRecorder passwordFailureRecorder) {
         this.appService = appService;
         this.userInfoRepository = userInfoRepository;
         this.bindingRepository = bindingRepository;
         this.loginLogRepository = loginLogRepository;
         this.securityProperties = securityProperties;
         this.smsCodeService = smsCodeService;
-        this.userAiProvisionService = userAiProvisionService;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokenService = refreshTokenService;
+        this.passwordFailureRecorder = passwordFailureRecorder;
     }
 
     @Transactional
@@ -68,8 +67,9 @@ public class AppAuthService {
                 smsCodeService.verifyAndConsume(command.appId(), command.mobile(), command.code());
             }
 
-            UserInfo userInfo = userInfoRepository.findByMobile(command.mobile())
-                    .orElseGet(() -> userInfoRepository.save(new UserInfo(command.mobile())));
+            String scope = accountScope(appInfo);
+            UserInfo userInfo = findForApp(appInfo, command.mobile(), false)
+                    .orElseGet(() -> userInfoRepository.save(new UserInfo(command.mobile(), scope)));
             userId = userInfo.getId();
             if (userInfo.isLoginBlocked() || userInfo.isTemporarilyLocked()) {
                 throw new BusinessException(ErrorCode.CONFLICT, "用户已被禁用或已锁定");
@@ -78,7 +78,6 @@ public class AppAuthService {
             if (!bindingRepository.existsByUserIdAndAppId(userInfo.getId(), command.appId())) {
                 bindingRepository.save(new UserAppBinding(userInfo.getId(), command.appId(), BindType.MOBILE_LOGIN));
             }
-            userAiProvisionService.ensureCredentialForBoundUser(userInfo.getId(), command.appId());
             userInfo.markLogin();
 
             UserRefreshTokenService.IssuedTokens tokens = refreshTokenService.issue(
@@ -107,10 +106,7 @@ public class AppAuthService {
             }
 
             String account = normalize(command.account());
-            Optional<UserInfo> found = userInfoRepository.findByUsername(account);
-            if (!found.isPresent()) {
-                found = userInfoRepository.findByMobile(account);
-            }
+            Optional<UserInfo> found = findForApp(appInfo, account, true);
             UserInfo userInfo = found
                     .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "账号或密码错误"));
             userId = userInfo.getId();
@@ -119,15 +115,14 @@ public class AppAuthService {
                 throw new BusinessException(ErrorCode.CONFLICT, "用户已被禁用或已锁定");
             }
             if (userInfo.getPasswordHash() == null || !passwordEncoder.matches(command.password(), userInfo.getPasswordHash())) {
-                userInfo.recordFailedPasswordAttempt(MAX_PASSWORD_FAILURES, PASSWORD_LOCK_DURATION);
-                userInfoRepository.save(userInfo);
+                passwordFailureRecorder.record(userInfo.getId(), MAX_PASSWORD_FAILURES,
+                        (int) PASSWORD_LOCK_DURATION.toMinutes());
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "账号或密码错误");
             }
 
             if (!bindingRepository.existsByUserIdAndAppId(userInfo.getId(), command.appId())) {
                 bindingRepository.save(new UserAppBinding(userInfo.getId(), command.appId(), BindType.MOBILE_LOGIN));
             }
-            userAiProvisionService.ensureCredentialForBoundUser(userInfo.getId(), command.appId());
             userInfo.markLogin();
             userInfo.resetPasswordFailures();
 
@@ -144,6 +139,30 @@ public class AppAuthService {
                     LogResultStatus.FAILED, ex.getMessage()));
             throw ex;
         }
+    }
+
+    @Transactional
+    public void resetPassword(String appId, String mobile, String code, String newPassword) {
+        AppInfo appInfo = appService.requireEnabledApp(appId);
+        if (!appInfo.isNeedMobileLogin() || !appInfo.isAllowPasswordLogin()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前 APP 不支持密码找回");
+        }
+        smsCodeService.verifyAndConsume(appId, mobile, code);
+        UserInfo userInfo = findForApp(appInfo, mobile, false)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "账号不存在或验证码无效"));
+        if (!bindingRepository.existsByUserIdAndAppId(userInfo.getId(), appId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "账号不存在或验证码无效");
+        }
+        if (userInfo.isLoginBlocked()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "用户已被禁用或已锁定");
+        }
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 64) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "密码长度需为 8-64 位");
+        }
+        userInfo.setPasswordHash(passwordEncoder.encode(newPassword));
+        userInfo.resetPasswordFailures();
+        userInfoRepository.save(userInfo);
+        refreshTokenService.revokeByUser(userInfo.getId(), "password_reset");
     }
 
     @Transactional
@@ -188,5 +207,26 @@ public class AppAuthService {
 
     private String normalize(String value) {
         return value == null ? null : value.trim();
+    }
+
+    private String accountScope(AppInfo appInfo) {
+        return appInfo.isSingleAppAccount() ? UserInfo.appScope(appInfo.getAppId()) : UserInfo.GLOBAL_SCOPE;
+    }
+
+    private Optional<UserInfo> findForApp(AppInfo appInfo, String account, boolean usernameAllowed) {
+        String scope = accountScope(appInfo);
+        Optional<UserInfo> found = usernameAllowed
+                ? userInfoRepository.findByAccountScopeAndUsername(scope, account)
+                : Optional.empty();
+        if (!found.isPresent()) found = userInfoRepository.findByAccountScopeAndMobile(scope, account);
+        if (found.isPresent()) return found;
+        if (!appInfo.isSingleAppAccount()) {
+            return userInfoRepository.findByAccountScopeAndMobile("", account);
+        }
+        Optional<UserInfo> legacyGlobal = usernameAllowed
+                ? userInfoRepository.findByAccountScopeAndUsername(UserInfo.GLOBAL_SCOPE, account)
+                : Optional.empty();
+        if (!legacyGlobal.isPresent()) legacyGlobal = userInfoRepository.findByAccountScopeAndMobile(UserInfo.GLOBAL_SCOPE, account);
+        return legacyGlobal.filter(user -> bindingRepository.existsByUserIdAndAppId(user.getId(), appInfo.getAppId()));
     }
 }

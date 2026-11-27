@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS app_info (
   app_secret_hash VARCHAR(128) NOT NULL,
   app_secret_version INT NOT NULL DEFAULT 1,
   app_type VARCHAR(32) NOT NULL,
+  single_app_account BIT NOT NULL DEFAULT b'0',
   need_mobile_login BIT NOT NULL,
   need_device_vip BIT NOT NULL,
   allow_password_login BIT NOT NULL DEFAULT 0,
@@ -105,6 +106,7 @@ CREATE TABLE IF NOT EXISTS admin_user (
 
 CREATE TABLE IF NOT EXISTS user_info (
   id BIGINT NOT NULL AUTO_INCREMENT,
+  account_scope VARCHAR(80) NOT NULL DEFAULT '*',
   mobile VARCHAR(32) NOT NULL,
   username VARCHAR(64) NULL,
   password_hash VARCHAR(128) NULL,
@@ -125,8 +127,8 @@ CREATE TABLE IF NOT EXISTS user_info (
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_user_info_mobile (mobile),
-  UNIQUE KEY uk_user_info_username (username)
+  UNIQUE KEY uk_user_info_scope_mobile (account_scope, mobile),
+  UNIQUE KEY uk_user_info_scope_username (account_scope, username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS user_app_binding (
@@ -200,6 +202,7 @@ CREATE TABLE IF NOT EXISTS payment_order (
   user_id BIGINT NULL,
   device_id BIGINT NULL,
   package_id BIGINT NOT NULL,
+  ai_credit_amount INT NULL,
   order_no VARCHAR(64) NOT NULL,
   amount_cents INT NOT NULL,
   pay_channel VARCHAR(32) NOT NULL,
@@ -384,6 +387,23 @@ CREATE TABLE IF NOT EXISTS user_refresh_token (
   KEY idx_user_refresh_device (app_id, user_id, device_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS sms_verification_code (
+  code_key VARCHAR(128) NOT NULL PRIMARY KEY,
+  code_hash VARCHAR(128) NOT NULL,
+  nonce VARCHAR(36) NOT NULL,
+  expire_at DATETIME NOT NULL,
+  last_sent_at DATETIME NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  KEY idx_sms_verification_expire (expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sms_rate_limit (
+  rate_key VARCHAR(128) NOT NULL PRIMARY KEY,
+  request_count INT NOT NULL DEFAULT 0,
+  expire_at DATETIME NOT NULL,
+  KEY idx_sms_rate_limit_expire (expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS adapter_report (
   id BIGINT NOT NULL AUTO_INCREMENT,
   app_id VARCHAR(64) NOT NULL,
@@ -395,6 +415,37 @@ CREATE TABLE IF NOT EXISTS adapter_report (
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (id),
   KEY idx_adapter_report_app_source (app_id, source_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_point_account (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  app_id VARCHAR(64) NOT NULL,
+  balance_points BIGINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_point_account_user_app (user_id, app_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_point_ledger (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  app_id VARCHAR(64) NOT NULL,
+  platform_id BIGINT NULL,
+  request_key VARCHAR(128) NOT NULL,
+  operation_id VARCHAR(128) NULL,
+  model_name VARCHAR(191) NULL,
+  ace_credits DECIMAL(18,8) NULL,
+  multiplier DECIMAL(12,6) NULL,
+  delta_points BIGINT NOT NULL,
+  balance_after BIGINT NOT NULL,
+  entry_type VARCHAR(24) NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_point_ledger_request (request_key),
+  KEY idx_ai_point_ledger_user_app (user_id, app_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================

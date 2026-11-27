@@ -18,6 +18,7 @@ public class JsonAuthenticationEntryPoint implements AuthenticationEntryPoint {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        response.getWriter().write("{\"code\":401,\"message\":\"未登录或登录已过期\",\"data\":null}");
+        int code = request.getRequestURI().startsWith("/api/ai/") ? 1401 : 401;
+        response.getWriter().write("{\"code\":" + code + ",\"message\":\"未登录或登录已过期\",\"data\":null}");
     }
 }

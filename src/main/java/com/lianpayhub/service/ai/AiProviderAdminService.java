@@ -49,9 +49,7 @@ public class AiProviderAdminService {
         String safeProviderCode = normalizeProviderCode(providerCode);
         registry.require(safeProviderCode);
         if ("acedata".equals(safeProviderCode)) { baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null; validateAceKey(credentialJson); }
-        if (repository.findByProviderCode(safeProviderCode).isPresent()) {
-            throw new BusinessException(ErrorCode.CONFLICT, "AI平台编码已存在");
-        }
+        if ("api2d".equals(safeProviderCode)) validateApi2dKey(credentialJson);
         return repository.save(new AiProviderConfig(safeProviderCode, displayName, baseUrl, consoleBaseUrl, configJson, credentialJson));
     }
 
@@ -62,6 +60,8 @@ public class AiProviderAdminService {
             baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null;
             if (credentialJson != null && !credentialJson.trim().isEmpty()) validateAceKey(credentialJson);
         }
+        if ("api2d".equalsIgnoreCase(config.getProviderCode()) && credentialJson != null && !credentialJson.trim().isEmpty())
+            validateApi2dKey(credentialJson);
         config.update(displayName, baseUrl, consoleBaseUrl, configJson, credentialJson);
         return repository.save(config);
     }
@@ -191,6 +191,16 @@ public class AiProviderAdminService {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 ACE Data API Key");
         } catch (java.io.IOException ex) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 凭据 JSON 格式错误");
+        }
+    }
+
+    private void validateApi2dKey(String credentialJson) {
+        try {
+            JsonNode root = objectMapper.readTree(credentialJson == null ? "{}" : credentialJson);
+            String key = root.path("apiKey").asText(root.path("modelApiKey").asText("")).trim();
+            if (key.isEmpty()) throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 API2D 主账号模型 API Key");
+        } catch (java.io.IOException ex) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "API2D 凭据格式错误");
         }
     }
 

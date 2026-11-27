@@ -8,19 +8,24 @@ import javax.persistence.*;
 
 @Entity
 @Table(name = "user_info", indexes = {
-        @Index(name = "idx_user_info_mobile", columnList = "mobile", unique = true),
-        @Index(name = "idx_user_info_username", columnList = "username", unique = true)
+        @Index(name = "uk_user_info_scope_mobile", columnList = "account_scope,mobile", unique = true),
+        @Index(name = "uk_user_info_scope_username", columnList = "account_scope,username", unique = true)
 })
 public class UserInfo extends BaseEntity {
+    public static final String GLOBAL_SCOPE = "*";
+    public static String appScope(String appId) { return "app:" + appId; }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 32, unique = true)
+    @Column(nullable = false, length = 32)
     private String mobile;
 
-    @Column(length = 64, unique = true)
+    @Column(name = "account_scope", nullable = false, length = 80)
+    private String accountScope = GLOBAL_SCOPE;
+
+    @Column(length = 64)
     private String username;
 
     @JsonIgnore
@@ -76,6 +81,31 @@ public class UserInfo extends BaseEntity {
 
     public UserInfo(String mobile) {
         this.mobile = mobile;
+    }
+
+    public UserInfo(String mobile, String accountScope) {
+        this.mobile = mobile;
+        this.accountScope = accountScope;
+    }
+
+    public String getAccountScope() { return accountScope; }
+    public void changeAccountScope(String value) { this.accountScope = value; }
+
+    public UserInfo copyForScope(String scope) {
+        UserInfo copy = new UserInfo(mobile, scope);
+        copy.username = username;
+        copy.passwordHash = passwordHash;
+        copy.nickname = nickname;
+        copy.passwordSetAt = passwordSetAt;
+        copy.lastLoginAt = lastLoginAt;
+        copy.failedPasswordAttempts = failedPasswordAttempts;
+        copy.lockedUntil = lockedUntil;
+        copy.tokenVersion = tokenVersion == null ? 1L : tokenVersion + 1L;
+        copy.mustChangePassword = mustChangePassword;
+        copy.userType = userType;
+        copy.openId = openId;
+        copy.status = status;
+        return copy;
     }
 
     public Long getId() {
