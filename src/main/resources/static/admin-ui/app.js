@@ -5247,25 +5247,41 @@ function aiPlatformForm(item) {
 }
 
 function aiPlatformBody() {
-  var provider = $('aiProviderCode').value;
+  var providerField = $('aiProviderCode');
+  if (!providerField) throw new Error("AI 平台类型未选择");
+  var provider = providerField.value;
   var singleKey = aiProviderUsesSingleKey(provider);
-  var sharedApiKey = singleKey && $('aiSharedApiKey') ? $('aiSharedApiKey').value : '';
+  var sharedKeyField = $('aiSharedApiKey');
+  var adminKeyField = $('aiAdminApiKey');
+  var modelKeyField = $('aiModelApiKey');
+  var usageCookieField = $('aiUsageCookie');
+  var sharedApiKey = sharedKeyField ? sharedKeyField.value.trim() : '';
+  var adminApiKey = adminKeyField ? adminKeyField.value.trim() : '';
+  var modelApiKey = modelKeyField ? modelKeyField.value.trim() : '';
+  var credentials = null;
+  if (provider === 'acedata' && sharedApiKey) {
+    credentials = { apiKey: sharedApiKey };
+  } else if (singleKey && sharedApiKey) {
+    credentials = {
+      adminApiKey: sharedApiKey,
+      modelApiKey: sharedApiKey,
+      apiKey: sharedApiKey,
+      usageCookie: usageCookieField ? usageCookieField.value : ''
+    };
+  } else if (!singleKey && (adminApiKey || modelApiKey)) {
+    credentials = {
+      adminApiKey: adminApiKey,
+      modelApiKey: modelApiKey,
+      usageCookie: usageCookieField ? usageCookieField.value : ''
+    };
+  }
   return {
     providerCode: provider,
     displayName: $('aiProviderName').value,
     baseUrl: $('aiModelBaseUrl').value,
     consoleBaseUrl: $('aiConsoleBaseUrl') ? $('aiConsoleBaseUrl').value : null,
     configJson: aiPlatformConfigJson(),
-    credentialJson: provider === 'acedata' ? (($('aiSharedApiKey').value.trim()) ? JSON.stringify({ apiKey: $('aiSharedApiKey').value.trim() }) : null) : (($('aiSharedApiKey').value.trim()) ? JSON.stringify(singleKey ? {
-      adminApiKey: sharedApiKey,
-      modelApiKey: sharedApiKey,
-      apiKey: sharedApiKey,
-      usageCookie: $('aiUsageCookie') ? $('aiUsageCookie').value : ''
-    } : {
-      adminApiKey: $('aiAdminApiKey').value,
-      modelApiKey: $('aiModelApiKey').value,
-      usageCookie: $('aiUsageCookie') ? $('aiUsageCookie').value : ''
-    }) : null)
+    credentialJson: credentials ? JSON.stringify(credentials) : null
   };
 }
 

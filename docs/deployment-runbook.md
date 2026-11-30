@@ -6,6 +6,7 @@
 
 - 生产使用独立 MySQL、Redis（集群部署时验证码、nonce、限流必须从本地内存迁移至 Redis）和对象存储；不可使用开发机目录或 H2。
 - 生产以 `prod` profile 启动。该 profile 已启用 Flyway 和 `ddl-auto=validate`；全新库会从 V1 自动迁移，已由 Flyway 管理的旧库会自动执行后续版本。未登记 Flyway 历史的非空旧库不会自动猜测基线版本，需先核对结构和数据并一次性登记基线。
+- AI 点数小数升级由 `V23__decimal_ai_points.sql` 自动执行，将 `ai_point_account.balance_points`、`ai_point_ledger.delta_points` 和 `ai_point_ledger.balance_after` 改为 `DECIMAL(24,6)`。部署验收须确认这三列的 `DATA_TYPE=decimal`、`NUMERIC_SCALE=6`，以及 Flyway 历史中 V23 已成功；不要只依赖 Hibernate `ddl-auto=update`，它不会可靠地修改旧列类型。
 - 所有数据库、JWT、支付、AI、短信、邮件和对象存储凭据由部署平台环境变量或密钥服务注入。仓库 `application.yml` 的本地示例值不得作为生产值使用。
 - 生产必须设置随机且足够长的 JWT secret；关闭 `payment.dev-tools-enabled`、短信调试码；开启客户端 API 签名鉴权；限制 CORS 与后台 IP 白名单。
 - 备份数据库并验证可以恢复；支付回调域名、HTTPS 证书、健康检查和日志采集均已验证。
