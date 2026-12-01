@@ -46,7 +46,7 @@ public class FileValidator {
 
         String ext = extractExtension(file.getOriginalFilename());
         AllowedFileType type = findByExtension(ext);
-        if (type.category == FileCategory.DOWNLOAD && !allowDownloads) {
+        if ((type.category == FileCategory.DOWNLOAD || type.category == FileCategory.VIDEO) && !allowDownloads) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的文件类型：" + ext);
         }
 
@@ -55,10 +55,13 @@ public class FileValidator {
         if (type.magicBytes != null) {
             checkMagicBytes(header, type);
         }
+        if (type == AllowedFileType.MP4 && (header.length < 8 || header[4] != 'f' || header[5] != 't' || header[6] != 'y' || header[7] != 'p')) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "视频文件头校验失败");
+        }
 
         long maxBytes = type.category == FileCategory.IMAGE
                 ? props.getMaxImageFileBytes()
-                : type.category == FileCategory.DOWNLOAD
+                : type.category == FileCategory.DOWNLOAD || type.category == FileCategory.VIDEO
                 ? props.getMaxDownloadFileBytes()
                 : props.getMaxConfigFileBytes();
         if (file.getSize() > maxBytes) {

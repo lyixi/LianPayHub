@@ -22,7 +22,8 @@ function enforceSafeLinks(html: string) {
 export function RichTextContent({ content, className = "" }: { content?: string; className?: string }) {
   const safeHtml = useMemo(() => DOMPurify.sanitize(normalizeContent(content || ""), {
     USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "rel"],
+    ADD_TAGS: ["video", "source"],
+    ADD_ATTR: ["target", "rel", "controls", "preload", "playsinline", "poster", "src", "type"],
     FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form"],
     FORBID_ATTR: ["style"],
   }), [content]);

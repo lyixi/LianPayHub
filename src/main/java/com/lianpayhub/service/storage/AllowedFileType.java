@@ -21,6 +21,8 @@ public enum AllowedFileType {
     EXE(FileCategory.DOWNLOAD, new byte[]{0x4D, 0x5A}, "application/vnd.microsoft.portable-executable", ".exe"),
     APK(FileCategory.DOWNLOAD, new byte[]{0x50, 0x4B, 0x03, 0x04}, "application/vnd.android.package-archive", ".apk"),
     GZ(FileCategory.DOWNLOAD, new byte[]{0x1F, (byte) 0x8B}, "application/gzip", ".gz"),
+    MP4(FileCategory.VIDEO, null, "video/mp4", ".mp4"),
+    WEBM(FileCategory.VIDEO, new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3}, "video/webm", ".webm"),
 
     // 图片：校验 Magic Bytes + ImageIO 解码
     JPEG(FileCategory.IMAGE,

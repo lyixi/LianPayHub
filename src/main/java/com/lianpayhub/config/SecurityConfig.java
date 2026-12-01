@@ -84,6 +84,7 @@ public class SecurityConfig {
                         "/admin-ui/**"
                 ).permitAll()
                 .antMatchers("/admin/**").hasRole("ADMIN")
+                .antMatchers("/automation/website/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/ai/models", "/v1/models").permitAll()
                 .antMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
                         "/api/auth/logout-all", "/api/auth/logout-device",

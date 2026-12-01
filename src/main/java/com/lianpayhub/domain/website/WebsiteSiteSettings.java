@@ -50,10 +50,35 @@ public class WebsiteSiteSettings extends BaseEntity {
     @Column(name="company_principles_json",columnDefinition="TEXT") private String companyPrinciplesJson;
     @Column(name="footer_copyright",length=160) private String footerCopyright;
     @Column(name="icp_number",length=80) private String icpNumber;
+    @Column(name="theme_key",length=32) private String themeKey = "graphite";
+    @Column(name="markdown_theme",length=32,nullable=false) private String markdownTheme = "classic";
 
     protected WebsiteSiteSettings() {}
 
     public WebsiteSiteSettings(Long id) { this.id = id; }
+
+    public void applyAutomationPatch(java.util.Map<String,Object> patch) {
+        for (java.util.Map.Entry<String,Object> entry : patch.entrySet()) {
+            if (entry.getValue() != null && !(entry.getValue() instanceof String))
+                throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "站点字段必须是文本");
+            String value = (String) entry.getValue();
+            switch (entry.getKey()) {
+                case "heroTitle": heroTitle = value; break;
+                case "heroDescription": heroDescription = value; break;
+                case "productsHeading": productsHeading = value; break;
+                case "productsIntro": productsIntro = value; break;
+                case "journalHeading": journalHeading = value; break;
+                case "companyHeading": companyHeading = value; break;
+                case "companyDescription": companyDescription = value; break;
+                case "contactHeading": contactHeading = value; break;
+                case "contactDescription": contactDescription = value; break;
+                case "heroCarouselJson": heroCarouselJson = value; break;
+                case "companyPrinciplesJson": companyPrinciplesJson = value; break;
+                case "markdownTheme": markdownTheme = normalizeMarkdownTheme(value); break;
+                default: throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "不支持修改站点字段：" + entry.getKey());
+            }
+        }
+    }
 
     public void update(String name,String englishName,String heroEyebrow,String heroTitle,String heroAccentTitle,
                        String heroDescription,String productsHeading,String productsIntro,String systemHeading,
@@ -65,7 +90,7 @@ public class WebsiteSiteSettings extends BaseEntity {
                        String systemNodeTwoMeta,String systemNodeThreeTitle,String systemNodeThreeMeta,
                        String principleOneTitle,String principleOneDescription,String principleTwoTitle,
                        String principleTwoDescription,String principleThreeTitle,String principleThreeDescription,
-                       String contactEyebrow,String footerCopyright,String icpNumber) {
+                       String contactEyebrow,String footerCopyright,String icpNumber,String themeKey) {
         this.name=name;this.englishName=englishName;this.heroEyebrow=heroEyebrow;this.heroTitle=heroTitle;
         this.heroAccentTitle=heroAccentTitle;this.heroDescription=heroDescription;this.productsHeading=productsHeading;
         this.productsIntro=productsIntro;this.systemHeading=systemHeading;this.systemIntro=systemIntro;
@@ -81,6 +106,13 @@ public class WebsiteSiteSettings extends BaseEntity {
         this.principleTwoTitle=principleTwoTitle;this.principleTwoDescription=principleTwoDescription;
         this.principleThreeTitle=principleThreeTitle;this.principleThreeDescription=principleThreeDescription;
         this.contactEyebrow=contactEyebrow;this.footerCopyright=footerCopyright;this.icpNumber=icpNumber;
+        this.themeKey = "forest".equals(themeKey) ? "forest" : "graphite";
+    }
+
+    private static String normalizeMarkdownTheme(String value) {
+        if (value == null || value.trim().isEmpty() || "classic".equals(value)) return "classic";
+        if ("compact".equals(value) || "editorial".equals(value)) return value;
+        throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "Markdown 主题仅支持 classic、compact、editorial");
     }
 
     public Long getId(){return id;} public String getName(){return name;} public String getEnglishName(){return englishName;}
@@ -108,4 +140,7 @@ public class WebsiteSiteSettings extends BaseEntity {
     public String getPrincipleTwoDescription(){return principleTwoDescription;} public String getPrincipleThreeTitle(){return principleThreeTitle;}
     public String getPrincipleThreeDescription(){return principleThreeDescription;} public String getContactEyebrow(){return contactEyebrow;}
     public String getFooterCopyright(){return footerCopyright;} public String getIcpNumber(){return icpNumber;}
+    public String getThemeKey(){return themeKey;}
+    public String getMarkdownTheme(){return markdownTheme;}
+    public void setMarkdownTheme(String value){this.markdownTheme=normalizeMarkdownTheme(value);}
 }
