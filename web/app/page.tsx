@@ -13,13 +13,15 @@ const RichTextContent = dynamic(() => import("@/components/rich-text-content").t
 
 const defaultSite = { name: "杭州懒一夕智能科技有限公司", heroEyebrow: "杭州软件产品团队", heroTitle: "让复杂留在系统里｜把效率还给每一个人", heroDescription: "为创作、直播与高效工作打造更自然的软件工具，让技术融入工作，而不是打断工作。", heroLocation: "杭州余杭 · 2020 至今", productsIntro: "围绕真实工作流持续迭代。" } as SiteContent;
 const defaultProduct: Product = { id: 0, slug: "writing-world", name: "写作天下", tagline: "AI 写作辅助软件", summary: "把灵感、素材、章节和智能辅助放进同一条工作流。", previewProject: "北境来信 · 长篇项目", previewChapter: "没有寄出的信", previewExcerpt: "雨是在傍晚停的。积水沿着屋檐落下，像一段迟迟不肯结束的省略号。", previewInsight: "这一段与前文的旧邮戳形成呼应，可以继续保持克制。" };
+const fallbackProducts: Product[] = [defaultProduct, { id: -1, slug: "floating-universe", name: "悬浮宇宙", tagline: "桌面悬浮效率工具", summary: "把文件、网址与文字放在随时可呼出的桌面画布上。" }];
+const fallbackArticles: Article[] = [{ id: -1, slug: "welcome-to-new-lyixi", category: "动态", title: "新的官网，新的产品入口", excerpt: "我们正在把散落的产品、资源和服务整理为更清晰的体验。" }];
 
 function ArticleView({ article, site, products }: { article: Article; site: SiteContent; products: Product[] }) {
-  return <><main className="article-page"><a href="/news" className="back-link"><ArrowLeft size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1>{article.title}</h1><p>{article.excerpt}</p><small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><article>{(article.content || "内容正在整理中。").split("\n").map((text, index) => <p key={index}>{text}</p>)}</article></main><SiteFooter site={site} products={products} /></>;
+  return <><main className="article-page"><a href="/news" className="back-link"><ArrowLeft size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1>{article.title}</h1><p>{article.excerpt}</p><small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><RichTextContent content={article.content || "内容正在整理中。"}/></main><SiteFooter site={site} products={products} /></>;
 }
 
 function NewsDirectory({ articles, site, products }: { articles: Article[]; site: SiteContent; products: Product[] }) {
-  return <><main className="news-page"><a href="/" className="back-link"><ArrowLeft size={16} /> 返回首页</a><header><span>JOURNAL</span><h1>产品如何生长，<br />我们如何判断。</h1></header><div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2><p>{article.excerpt}</p><ArrowRight size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
+  return <><main className={`news-page ${articles.length === 1 ? "is-single" : ""}`}><a href="/" className="back-link"><ArrowLeft size={16} /> 返回首页</a><header><span>JOURNAL</span><h1>产品如何生长，<br />我们如何判断。</h1></header><div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2><p>{article.excerpt}</p><ArrowRight size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
 }
 
 function PageView({ page, site, products }: { page: ContentPage; site: SiteContent; products: Product[] }) {
@@ -28,8 +30,8 @@ function PageView({ page, site, products }: { page: ContentPage; site: SiteConte
 
 export default function Home() {
   const [site, setSite] = useState(defaultSite);
-  const [products, setProducts] = useState<Product[]>([defaultProduct]);
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [products, setProducts] = useState<Product[]>(fallbackProducts);
+  const [articles, setArticles] = useState<Article[]>(fallbackArticles);
   const [pages, setPages] = useState<ContentPage[]>([]);
   const [ready, setReady] = useState(false);
   const [pathname, setPathname] = useState("");
@@ -38,9 +40,8 @@ export default function Home() {
     let active = true;
     const route = location.pathname.split("/").filter(Boolean);
     setPathname(location.pathname);
-    setProducts([]);
     // Optional site settings must not block the current page.
-    api<SiteContent>("/api/site/v1/site").then(data => { if (active) setSite({ ...defaultSite, ...data }); }).catch(() => {});
+    api<SiteContent>("/api/site/v1/site").then(data => { if (active) { const next = { ...defaultSite, ...data }; setSite(next); document.documentElement.dataset.siteTheme = next.themeKey === "forest" ? "forest" : "graphite"; document.documentElement.dataset.markdownTheme = ["compact", "editorial"].includes(next.markdownTheme || "") ? next.markdownTheme : "classic"; } }).catch(() => {});
     async function loadPage() {
       if (route[0] === "product" && route[1]) {
         const product = await api<Product>(`/api/site/v1/products/${encodeURIComponent(route[1])}`);
@@ -66,7 +67,7 @@ export default function Home() {
     }
     if (!route.length) api<Article[]>("/api/site/v1/articles").then(data => { if (active) setArticles(data); }).catch(() => {});
     loadPage().catch(() => {
-      if (active) document.documentElement.setAttribute("data-site-failed", "true");
+      if (active) { setReady(true); document.documentElement.setAttribute("data-site-failed", "true"); }
     });
     return () => {
       active = false;
@@ -84,7 +85,7 @@ export default function Home() {
   if (selectedProduct) return <><SiteHeader name={site.name} /><ProductDetail product={selectedProduct} site={site} products={products} /></>;
   if (selectedArticle) return <><SiteHeader name={site.name} /><ArticleView article={selectedArticle} site={site} products={products} /></>;
   if (selectedPage) return <><SiteHeader name={site.name}/><PageView page={selectedPage} site={site} products={products}/></>;
-  if (path[0] === "product") return <><SiteHeader name={site.name}/><main><ProductBento products={products} site={site}/></main><SiteFooter site={site} products={products}/></>;
+  if (path[0] === "product") return <><SiteHeader name={site.name}/><main className="official-home product-directory"><ProductBento products={products} site={site}/></main><SiteFooter site={site} products={products}/></>;
   if (path[0] === "news") return <><SiteHeader name={site.name} /><NewsDirectory articles={articles} site={site} products={products} /></>;
   let heroSlides: HeroSlide[] = [];
   try {
@@ -95,5 +96,5 @@ export default function Home() {
       return slide;
     }).filter((slide: HeroSlide) => slide.title);
   } catch { heroSlides = []; }
-  return <><SiteHeader name={site.name} /><main><HeroSection content={site} slides={heroSlides} /><ProductBento products={products} site={site} /><CompanyStory site={site} /><Journal articles={articles} site={site} /></main><SiteFooter site={site} products={products} /></>;
+  return <><SiteHeader name={site.name} /><main className="official-home"><HeroSection content={site} slides={heroSlides} products={products} /><ProductBento products={products} site={site} /><CompanyStory site={site} /><Journal articles={articles} site={site} /></main><SiteFooter site={site} products={products} /></>;
 }

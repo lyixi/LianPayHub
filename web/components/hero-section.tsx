@@ -1,58 +1,34 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowDown, ArrowUpRight, Image as ImageIcon } from "lucide-react";
-import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
-import { Glass } from "./glass";
-import { useEnhancedEffects } from "./effects-provider";
+import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
+import { useState } from "react";
+import type { Product } from "@/lib/site-api";
 
 export type HeroContent = { name: string; heroTitle: string; heroDescription: string; heroLocation: string; heroEyebrow?: string };
 export type HeroSlide = { type?: "product" | "article" | "custom"; display?: "card" | "banner" | "tag"; title: string; eyebrow?: string; description?: string; imageUrl?: string; href?: string };
 
-const line = { hidden: { opacity: 0, y: 44 }, show: { opacity: 1, y: 0 } };
+export function HeroSection({ content, slides = [], products = [] }: { content: HeroContent; slides?: HeroSlide[]; products?: Product[] }) {
+  const featured = products[0];
+  const [activeSlide, setActiveSlide] = useState(0);
+  const slide = slides[activeSlide % Math.max(slides.length, 1)];
+  const title = slide?.title || featured?.name || "持续构建有用的产品";
+  const description = slide?.description || featured?.tagline || "围绕真实需求，持续打磨软件体验。";
+  const href = slide?.href || (featured ? `/product/${featured.slug}` : "/#products");
+  const image = slide ? slide.imageUrl : featured?.coverUrl;
 
-function titleLines(title: string) {
-  const normalized = (title || "为创作者打造的工具").trim();
-  const parts = normalized.split(/[｜|\n]/).filter(Boolean);
-  if (parts.length > 1) return parts.slice(0, 3);
-  const size = Math.ceil(normalized.length / 3);
-  return [normalized.slice(0, size), normalized.slice(size, size * 2), normalized.slice(size * 2)].filter(Boolean);
-}
-
-function HeroPreview({ slides }: { slides: HeroSlide[] }) {
-  const enhanced = useEnhancedEffects();
-  const [active, setActive] = useState(0);
-  const slide = slides[active];
-  useEffect(() => { if (slides.length < 2 || !enhanced) return; const timer = window.setInterval(() => { if (!document.hidden) setActive(value => (value + 1) % slides.length); }, 5200); return () => window.clearInterval(timer); }, [slides.length, enhanced]);
-  if (!slide) return null;
-  const media = slide.imageUrl;
-  return <div className="hero-liquid-stage">
-    <div className="hero-prism hero-prism-a" aria-hidden="true" />
-    <div className="hero-prism hero-prism-b" aria-hidden="true" />
-    <Glass variant="hero" liquid className={`hero-preview hero-product-stage hero-slide-${slide.display || "card"}`}>
-      <div className="hero-product-bar"><span>{slide.eyebrow || (slide.type === "article" ? "最新动态" : "首页精选")}</span>{slides.length > 1 && <span className="hero-slide-count">{String(active + 1).padStart(2, "0")} / {String(slides.length).padStart(2, "0")}</span>}</div>
-      <div className={`hero-product-media ${media ? "has-media" : "is-placeholder"}`}>
-        {media ? <img src={media} alt={slide.title} /> : <><div className="media-placeholder-mark">{slide.title.slice(0, 1)}</div><div><ImageIcon size={18}/><span>首页视觉预留位</span><small>在后台为这张幻灯片上传图片</small></div></>}
+  return <section className="showcase-hero" id="top">
+    <div className="showcase-hero-inner">
+      <div className="showcase-intro">
+        <h1>懒一夕<span>。</span></h1>
+        <div className="showcase-intro-bottom"><p><strong>让想法拥有更好的工具。</strong><span>{content.heroDescription || "为创作、直播与高效工作打造更自然的软件工具。"}</span></p><a href="#products" className="showcase-round-link" aria-label="查看产品"><ArrowDown size={23} /></a></div>
       </div>
-      <div className="hero-product-caption"><div><span>{slide.description || "为访客优先展示重要内容。"}</span><h2>{slide.title}</h2></div>{slide.href && <a href={slide.href} aria-label={`查看${slide.title}`}><ArrowUpRight size={20}/></a>}</div>
-      {slides.length > 1 && <div className="hero-slide-controls"><button type="button" onClick={() => setActive(value => (value - 1 + slides.length) % slides.length)} aria-label="上一张"><ArrowLeft size={14}/></button><div>{slides.map((item, index) => <button type="button" key={`${item.title}-${index}`} className={index === active ? "is-active" : ""} onClick={() => setActive(index)} aria-label={`第 ${index + 1} 张`} />)}</div><button type="button" onClick={() => setActive(value => (value + 1) % slides.length)} aria-label="下一张"><ArrowRight size={14}/></button></div>}
-    </Glass>
-  </div>;
-}
-
-export function HeroSection({ content, slides }: { content: HeroContent; slides?: HeroSlide[] }) {
-  const enhanced = useEnhancedEffects();
-  return <section className={`hero ${slides?.length ? "has-hero-slides" : "without-hero-slides"}`} id="top">
-    <div className="hero-copy">
-      <motion.h1 initial={false} animate="show" transition={{ staggerChildren: .09, delayChildren: .12 }}>
-        {titleLines(content.heroTitle).map((part, index, lines) => <motion.span variants={line} key={`${part}-${index}`}>{part}{index === lines.length - 1 && <span className="accent-dot">。</span>}</motion.span>)}
-      </motion.h1>
-      <motion.p initial={false} animate={{ opacity: 1, y: 0 }} transition={{ duration: enhanced ? .6 : 0 }}>{content.heroDescription || "写作天下、神奇弹幕，两款为真实工作而生的产品。轻量、快速，不打断思路。"}</motion.p>
-      <motion.div className="hero-actions" initial={false} animate={{ opacity: 1, y: 0 }}>
-        <Glass variant="control" interactive className="hero-button hero-button-primary"><a href="#products">探索产品 <ArrowDown size={16} /></a></Glass>
-        <Glass variant="control" interactive className="hero-button"><a href="#company">了解我们 <ArrowUpRight size={16} /></a></Glass>
-      </motion.div>
+      <div className={`showcase-feature ${image ? "has-feature-image" : ""}`} id="preview">
+        <div className={`showcase-feature-art ${image ? "has-image" : ""}`}>
+          {image ? <img src={image} alt={`${title} 产品展示`} /> : slide || !featured || featured.slug !== "writing-world" ? <div className="showcase-slide-poster"><span>{slide?.eyebrow || "懒一夕"}</span><strong>{title}</strong></div> : <div className="showcase-editor" aria-label="写作工具界面示意"><div className="showcase-editor-top"><span>写作天下</span><span>创作工作区</span><span>● ● ●</span></div><div className="showcase-editor-body"><aside><span>作品</span><b>北境来信</b><small>卷一 · 风从海上来</small><i>没有寄出的信</i><i>旧站台</i><i>漫长的回声</i></aside><article><small>CHAPTER 01</small><h2>没有寄出的信</h2><p>雨是在傍晚停的。<br />积水沿着屋檐落下，<br />像一段迟迟不肯结束的省略号。</p><div className="showcase-editor-caret" /></article></div></div>}
+        </div>
+        <div className="showcase-feature-copy"><span>产品聚焦</span><h2>{title}</h2><p>{description}</p><a href={href}>走近这款产品 <ArrowUpRight size={19} /></a></div>
+        <div className="showcase-feature-index"><span>{String(slides.length ? activeSlide + 1 : 1).padStart(2, "0")} / {String(Math.max(slides.length, products.length, 1)).padStart(2, "0")}</span>{slides.length > 1 ? <button type="button" title="下一张" aria-label="下一张" onClick={() => setActiveSlide((activeSlide + 1) % slides.length)}><ArrowRight size={20} /></button> : <a href="#products" aria-label="浏览全部产品"><ArrowRight size={20} /></a>}</div>
+      </div>
     </div>
-    {slides?.length ? <motion.div id="preview" className="hero-preview-shell" initial={enhanced ? { opacity: 0, scale: .94, y: 30 } : false} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ duration: enhanced ? .8 : 0 }}><HeroPreview slides={slides}/></motion.div> : null}
   </section>;
 }
