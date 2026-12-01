@@ -28,12 +28,17 @@ function PageView({ page, site, products }: { page: ContentPage; site: SiteConte
   return <><main className="content-page"><a href="/" className="back-link"><ArrowLeft size={16}/> 返回首页</a><header><span>LYIXI / {page.slug.toUpperCase()}</span><h1>{page.title}</h1><p>{page.excerpt}</p></header>{page.coverUrl && <figure><img src={page.coverUrl} alt={page.title}/></figure>}<RichTextContent content={page.content || page.excerpt}/></main><SiteFooter site={site} products={products}/></>;
 }
 
+function RouteFailure({ site }: { site: SiteContent }) {
+  return <><main className="content-page content-failure"><a href="/" className="back-link"><ArrowLeft size={16}/> 返回首页</a><header><h1>内容暂时无法打开。</h1><p>请检查网络后重试，或先浏览其他内容。</p></header><div className="content-failure-actions"><button type="button" onClick={() => location.reload()}>重新加载</button><a href="/#products">浏览产品</a></div></main><SiteFooter site={site} products={fallbackProducts}/></>;
+}
+
 export default function Home() {
   const [site, setSite] = useState(defaultSite);
   const [products, setProducts] = useState<Product[]>(fallbackProducts);
   const [articles, setArticles] = useState<Article[]>(fallbackArticles);
   const [pages, setPages] = useState<ContentPage[]>([]);
   const [ready, setReady] = useState(false);
+  const [routeFailed, setRouteFailed] = useState(false);
   const [pathname, setPathname] = useState("");
   const path = pathname.split("/").filter(Boolean);
   useEffect(() => {
@@ -67,7 +72,7 @@ export default function Home() {
     }
     if (!route.length) api<Article[]>("/api/site/v1/articles").then(data => { if (active) setArticles(data); }).catch(() => {});
     loadPage().catch(() => {
-      if (active) { setReady(true); document.documentElement.setAttribute("data-site-failed", "true"); }
+      if (active) { setReady(true); if (route.length) setRouteFailed(true); document.documentElement.setAttribute("data-site-failed", "true"); }
     });
     return () => {
       active = false;
@@ -81,7 +86,8 @@ export default function Home() {
   const selectedProduct = path[0] === "product" && path[1] ? products.find(item => item.slug === path[1]) : undefined;
   const selectedArticle = path[0] === "news" && path[1] ? articles.find(item => item.slug === path[1]) : undefined;
   const selectedPage = pages.find(item => item.slug === (path[0] === "page" ? path[1] : path[0]));
-  if (!ready && path.length) return <div className="route-loading">正在打开内容…</div>;
+  if (!ready && path.length) return <div className="route-loading" role="status" aria-live="polite">正在打开内容…</div>;
+  if (routeFailed) return <><SiteHeader name={site.name}/><RouteFailure site={site}/></>;
   if (selectedProduct) return <><SiteHeader name={site.name} /><ProductDetail product={selectedProduct} site={site} products={products} /></>;
   if (selectedArticle) return <><SiteHeader name={site.name} /><ArticleView article={selectedArticle} site={site} products={products} /></>;
   if (selectedPage) return <><SiteHeader name={site.name}/><PageView page={selectedPage} site={site} products={products}/></>;

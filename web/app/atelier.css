@@ -216,6 +216,12 @@ body:has(:is(.product-page,.article-page,.news-page,.content-page)) .mobile-site
 .content-page{width:min(1040px,calc(100% - 64px))}
 .content-page>header{border-color:#d4ddd7}
 .content-page>figure img{border-radius:8px}
+.content-failure>header{max-width:680px;padding-bottom:26px}
+.content-failure>header h1{margin-bottom:16px}
+.content-failure-actions{display:flex;align-items:center;gap:24px}
+.content-failure-actions :is(button,a){min-height:44px;display:inline-flex;align-items:center;padding:0;border:0;border-bottom:1px solid #74867c;background:transparent;color:#263c35;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;transition:color .2s ease,border-color .2s ease}
+.content-failure-actions :is(button,a):hover{border-color:#a64034;color:#a64034}
+.content-failure-actions :is(button,a):focus-visible{outline:2px solid #a64034;outline-offset:4px}
 .article-page header small{color:#50615c;font-family:inherit;font-size:12px}
 html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)){
   scrollbar-color:#688474 #e6ece6;
@@ -242,6 +248,7 @@ html[data-site-theme="graphite"] :is(.product-page,.article-page,.news-page,.con
 html[data-site-theme="graphite"] :is(.product-page,.article-page,.news-page,.content-page) :is(p,.back-link,header small){color:var(--theme-muted)}
 html[data-site-theme="graphite"] :is(.product-story,.news-page>div,.news-page>div>a,.article-page>article,.content-page>header){border-color:var(--theme-line)}
 html[data-site-theme="graphite"] :is(.product-story .section-label,.news-page header>span,.article-page header>span,.content-page>header>span){color:#557b78}
+html[data-site-theme="graphite"] .content-failure-actions :is(button,a){color:var(--theme-ink)}
 html[data-site-theme="graphite"] .footer,html[data-site-theme="graphite"] body:has(.official-home) .footer{background:var(--theme-footer);color:var(--theme-footer-text)}
 html[data-site-theme="graphite"] .showcase-feature{background:#202725}
 html[data-site-theme="graphite"] .showcase-feature:before{background:linear-gradient(90deg,rgba(32,39,37,.96) 0%,rgba(32,39,37,.88) 28%,rgba(32,39,37,.3) 64%,rgba(32,39,37,0) 100%)}
