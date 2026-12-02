@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { HeroSection, type HeroSlide } from "@/components/hero-section";
 import { CompanyStory, Journal, ProductBento, SiteFooter } from "@/components/home-sections";
 import { SiteHeader } from "@/components/site-header";
-import { api, type Article, type ContentPage, type Product, type SiteContent } from "@/lib/site-api";
+import { api, getProductCoverUrl, type Article, type ContentPage, type Product, type SiteContent } from "@/lib/site-api";
 
 const ProductDetail = dynamic(() => import("@/components/product-detail").then(module => module.ProductDetail));
 const RichTextContent = dynamic(() => import("@/components/rich-text-content").then(module => module.RichTextContent));
@@ -97,7 +97,7 @@ export default function Home() {
   try {
     const raw = JSON.parse(site.heroCarouselJson || "[]");
     if (Array.isArray(raw)) heroSlides = raw.map((slide: HeroSlide & { productSlug?: string; articleSlug?: string }) => {
-      if (slide.type === "product" && slide.productSlug) { const product = products.find(item => item.slug === slide.productSlug); if (product) return { ...slide, title: slide.title || product.name, description: slide.description || product.tagline, imageUrl: slide.imageUrl || product.coverUrl, href: slide.href || `/product/${product.slug}` }; }
+      if (slide.type === "product" && slide.productSlug) { const product = products.find(item => item.slug === slide.productSlug); if (product) return { ...slide, title: slide.title || product.name, description: slide.description || product.tagline, imageUrl: slide.imageUrl || getProductCoverUrl(product), href: slide.href || `/product/${product.slug}` }; }
       if (slide.type === "article" && slide.articleSlug) { const article = articles.find(item => item.slug === slide.articleSlug); if (article) return { ...slide, title: slide.title || article.title, description: slide.description || article.excerpt, imageUrl: slide.imageUrl || article.coverUrl, href: slide.href || `/news/${article.slug}` }; }
       return slide;
     }).filter((slide: HeroSlide) => slide.title);

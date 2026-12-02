@@ -3,13 +3,12 @@
 import { ArrowRight, ArrowUpRight, FileText, Link2, Sparkles, StickyNote } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Glass } from "./glass";
-import type { Article, Product, SiteContent } from "@/lib/site-api";
+import { getProductCoverUrl, type Article, type Product, type SiteContent } from "@/lib/site-api";
 
 const subtleReveal = { initial: { opacity: .92, y: 10 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: "-8%" }, transition: { duration: .5, ease: [.16, 1, .3, 1] as const } };
 
 function ProductVisual({ product, compact = false }: { product: Product; compact?: boolean }) {
-  let media = product.coverUrl;
-  if (!media) try { const parsed = JSON.parse(product.mediaJson || "[]"); media = Array.isArray(parsed) ? parsed.find(item => item?.url)?.url : undefined; } catch { media = undefined; }
+  const media = getProductCoverUrl(product);
   const floating = /悬浮|桌面/.test(`${product.name} ${product.tagline}`);
   const writing = product.slug === "writing-world";
   return <div data-product-name={product.name} className={`product-visual ${writing ? "visual-writing" : media ? "has-product-media" : floating ? "visual-floating" : "visual-generic"} ${compact ? "is-compact" : ""}`}>
@@ -20,7 +19,7 @@ function ProductVisual({ product, compact = false }: { product: Product; compact
 export function ProductBento({ products, site }: { products: Product[]; site: SiteContent }) {
   const reveal = useReducedMotion() ? { initial: false as const } : subtleReveal;
   return <section className="products-section" id="products"><motion.header {...reveal}><h2>{site.productsHeading || "让工具融入工作，而不是打断工作。"}</h2><p>{site.productsIntro || "围绕真实工作流持续迭代。"}</p></motion.header><div className={`product-catalog ${products.length === 2 ? "has-two" : ""}`}>
-    {products.map((product, index) => index === 0 ? <motion.a href={`/product/${product.slug}`} className="product-feature" key={product.id} {...reveal}><Glass variant="hero" interactive className="product-glass"><div className="product-copy"><span>代表作品 / {String(index + 1).padStart(2,"0")}</span><div><h3>{product.name}</h3><p>{product.summary || product.tagline}</p></div><b>探索这款产品 <ArrowRight size={17} /></b></div><ProductVisual product={product} /></Glass></motion.a> : <motion.a href={`/product/${product.slug}`} className="product-item" key={product.id} {...reveal}><Glass variant="card" interactive className="product-item-glass"><div className="product-item-copy"><span>{String(index + 1).padStart(2,"0")} / {product.tagline}</span><h3>{product.name}</h3><p>{product.summary || product.tagline}</p><b>了解产品 <ArrowRight size={16} /></b></div><ProductVisual product={product} compact /></Glass></motion.a>)}
+    {products.map((product, index) => index === 0 ? <motion.a href={`/product/${product.slug}`} className="product-feature" key={product.id} {...reveal}><Glass variant="hero" interactive className="product-glass"><div className="product-copy"><span>{String(index + 1).padStart(2,"0")} / {product.tagline}</span><div><h3>{product.name}</h3><p>{product.summary || product.tagline}</p></div><b>探索这款产品 <ArrowRight size={17} /></b></div><ProductVisual product={product} /></Glass></motion.a> : <motion.a href={`/product/${product.slug}`} className="product-item" key={product.id} {...reveal}><Glass variant="card" interactive className="product-item-glass"><div className="product-item-copy"><span>{String(index + 1).padStart(2,"0")} / {product.tagline}</span><h3>{product.name}</h3><p>{product.summary || product.tagline}</p><b>了解产品 <ArrowRight size={16} /></b></div><ProductVisual product={product} compact /></Glass></motion.a>)}
   </div>{products.length === 0 && <div className="product-empty"><p>产品正在整理中。</p><a href="/about">了解懒一夕 <ArrowRight size={16}/></a></div>}</section>;
 }
 

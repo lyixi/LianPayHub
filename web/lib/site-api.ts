@@ -4,6 +4,15 @@ export type Product = { id: number; appId?: string; slug: string; name: string; 
 export type Article = { id: number; slug: string; category: string; title: string; excerpt?: string; content?: string; contentSource?: string; contentFormat?: string; coverUrl?: string; seoTitle?: string; seoDescription?: string; publishedAt?: string; updatedAt?: string; status?: string };
 export type ContentPage = { id: number; slug: string; title: string; excerpt?: string; content?: string; contentSource?: string; contentFormat?: string; coverUrl?: string; seoTitle?: string; seoDescription?: string; sortOrder?: number; status?: string; updatedAt?: string };
 
+export function getProductCoverUrl(product: Pick<Product, "coverUrl" | "mediaJson">): string | undefined {
+  if (product.coverUrl?.trim()) return product.coverUrl;
+  try {
+    const gallery: unknown = JSON.parse(product.mediaJson || "[]");
+    if (Array.isArray(gallery)) return gallery.find((asset): asset is ProductAsset => typeof asset?.url === "string" && !!asset.url.trim())?.url;
+  } catch { /* An invalid gallery has no fallback image. */ }
+  return undefined;
+}
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
   const body = await response.json();
