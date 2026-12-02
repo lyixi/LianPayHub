@@ -12,6 +12,7 @@
 | `site_read`、`site_update` | 读取与局部修改站点设置、主题及首页内容 |
 | `leads_list`、`leads_get`、`leads_update` | 查询咨询；状态 NEW、PROCESSING、CLOSED |
 | `media_list/get/update/delete/references` | 资源元数据、SHA-256、引用检查和删除保护 |
+| `media_formats` | 获取当前下载文件、图片、视频扩展名目录；只读，无需幂等键 |
 | `media_upload` | 单次最多 20,000,000 字节的 Base64 上传 |
 | `media_upload_start/chunk/status/finish/cancel` | 顺序分块上传，分块最多 8 MiB，文件最多 2 GiB，状态含当前偏移和到期时间 |
 | `releases_list/get/create/activate/deactivate/delete` | 版本与渠道记录、校验、切换、回退、撤下、删除非活跃记录 |
@@ -28,14 +29,46 @@
 
 读取对象的 `revision` 是版本标记，修改、发布、删除时用 `expectedRevision` 传回。版本不符返回 409，重新读取并决定变更。MCP 与官网后台写入共用数据库锁，避免修改和资源删除同时发生。资源成功响应保留现有字段并附加 revision。
 
-## 安装包发布与回退
+## 产品图标
+
+产品入口使用 `actions` 有序数组（不是 JSON 字符串）。每项包含 `label`（1–80 字符）、`url`（HTTP(S) 或站内相对路径，最长 2048 字符）；不需要选择下载或跳转类型。已有发布渠道 `channel` 元数据应在修改时保留；`type` 仅作为可选兼容字段。最多 20 项，全部在新窗口打开；URL 留空隐藏该按钮，传 `[]` 清空全部按钮，局部更新省略则保留。修改单个按钮时先读取，提交完整的新数组并保留其余项及渠道信息。后台新建默认显示“下载安装包”“前往官网”两个空链接。旧的 `downloadUrl`、`downloadJson`、`purchaseUrl` 自动兼容读取，新调用应使用 `actions`。只有网址的旧产品按跳转链接展示，不再一律标为下载。
+
+```json
+{"slug":"my-product","actions":[{"label":"下载 Windows 版","url":"/media/website/app.zip"},{"label":"前往官网","url":"https://example.com"},{"label":"购买授权","url":""}],"expectedRevision":"读取结果中的 revision","idempotencyKey":"my-product-buttons-v1"}
+```
+
+安装包先通过媒体上传工具获得相对 URL，再写入对应按钮；按钮引用的资源受删除保护。`products_get`、`products_list` 和公开产品接口均返回 `actions`。后台以标题、链接、删除三列编辑，行首手柄支持拖拽排序，链接旁的文件图标可上传或选择媒体；前台保持相同顺序。字段结构可直接通过当前 Key 的 `tools/list` 发现。
+
+产品的 `iconUrl` 为可选项，与 `coverUrl` 和画廊独立。上传图片后，将返回的媒体 URL 传入 `products_create` 或 `products_update`；`products_get`、`products_list` 和公开产品接口返回此字段。只接受媒体库中已有的图片。局部修改时省略 `iconUrl` 保留当前图标，传空字符串移除。替换时先上传新图片，再更新 `iconUrl`；旧图标无其他引用后才可删除。
+
+例如，先调用 `products_get` 获得 `revision`，再调用 `products_update`：
+
+```json
+{"slug":"my-product","iconUrl":"/media/website/uploaded-logo.png","expectedRevision":"读取结果中的 revision","idempotencyKey":"my-product-icon-v1"}
+```
+
+示例 URL 应替换为实际上传返回的 `url`。上传需要 `media.upload`，修改需要 `products.update`；已发布产品还需要 `products.publish`。产品范围受限的 Key 只能选择该范围内的媒体。`media_references` 和删除保护包含图标引用。
+
+## 支持的安装包格式
+
+调用 `media_formats` 获取 `downloadExtensions`、`imageExtensions`、`videoExtensions`。后台选择文件、拖拽校验、MCP 上传/分块完成校验和版本发布共用服务端目录，无需 Agent 写死格式。后台内部接口为 `GET /admin/website/media/formats`。
+
+- Windows：EXE、MSI、MSP、APPX、APPXBundle、MSIX、MSIXBundle。
+- Android / iOS：APK、APKX、XAPK、APKS、APKM、AAB、IPA。
+- macOS：DMG、PKG、MPKG。
+- Linux：DEB、UDEB、RPM、AppImage、Flatpak、FlatpakRef、FlatpakRepo、Snap、RUN、BIN、SH，以及 Alpine APK。
+- 压缩与镜像：ZIP、RAR、7Z、TAR、TAR.GZ/TGZ、TAR.BZ2/TBZ2、TAR.XZ/TXZ、TAR.ZST、LZIP、LZ4、Z、ISO、IMG 等，实际以 `media_formats` 为准。
+
+扩展名不区分大小写；`.tar.gz`、`.tar.xz` 等复合扩展名会保留在资源 URL 中。已知容器进行文件头匹配；APK 同时识别 Android ZIP 和 Alpine gzip。包上传后仅保存供下载，不解压或执行。原有大小限制、SHA-256、权限、幂等和资源引用保护保持有效。
+
+## 安装包发布与回退流程
 
 1. 上传包并核对返回的 SHA-256 与本地文件一致。
 2. `releases_create` 提交产品 slug、渠道 channel、版本 version、mediaId、sha256，只记录版本，不切换链接。同产品、渠道、版本不可重复。
-3. 读取产品并将产品 revision 传给 `releases_activate`。启用会在同一数据库事务里更新渠道下载项、主下载地址和活跃版本。
+3. 读取产品并将产品 revision 传给 `releases_activate`。启用会在同一数据库事务里更新对应渠道的按钮、兼容下载字段和活跃版本，保留自定义文字、顺序和官网等其他按钮。没有匹配渠道时复用空的默认“下载安装包”按钮，否则追加。
 4. 读取产品核对版本、下载 URL 与校验值。回退时启用此前的 release ID。
 
-启用和撤下需要 `releases.activate`、`products.update`；已发布产品还需 `products.publish`。`releases_deactivate` 删除该渠道的下载项；历史记录仍保留。`releases_delete` 只能删除非活跃记录，使用发布记录 revision。被内容或任意发布记录引用的媒体不能删除。文件上传与产品启用分两步，启用失败时当前下载链接不变，新文件可保留用于重试。
+启用和撤下需要 `releases.activate`、`products.update`；已发布产品还需 `products.publish`。`releases_deactivate` 清空该渠道按钮的 URL（保留文字、顺序、渠道，便于再次启用），移除兼容下载项；历史记录仍保留。`releases_delete` 只能删除非活跃记录，使用发布记录 revision。被内容、按钮或任意发布记录引用的媒体不能删除。文件上传与产品启用分两步，启用失败时当前下载链接不变，新文件可保留用于重试。
 
 ## 结果与审计
 

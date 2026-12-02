@@ -12,6 +12,8 @@ public class WebsiteAutomationSchemaMigration implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     public WebsiteAutomationSchemaMigration(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     @Override public void run(ApplicationArguments args) {
+        addColumnIfMissing("website_product", "icon_url", "VARCHAR(512) NULL");
+        addColumnIfMissing("website_product", "actions_json", "TEXT NULL");
         jdbc.execute("CREATE TABLE IF NOT EXISTS website_automation_key (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100) NOT NULL, key_prefix VARCHAR(24) NOT NULL, secret_hash CHAR(64) NOT NULL, permissions VARCHAR(1000) NOT NULL, product_slugs VARCHAR(2000) NULL, expires_at DATETIME NULL, enabled BIT NOT NULL DEFAULT b'1', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE KEY uk_website_automation_key_prefix (key_prefix)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         addColumnIfMissing("website_automation_key", "product_slugs", "VARCHAR(2000) NULL");
         addColumnIfMissing("website_automation_key", "enabled", "BIT NOT NULL DEFAULT b'1'");

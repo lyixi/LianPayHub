@@ -20,6 +20,18 @@ public class WebsiteContentService {
     @Transactional public WebsiteProduct updateProduct(Long id,String appId,String name,String tagline,String summary,String accent,String cover,String download,String downloadJson,String purchase,String content,String mediaJson,Integer sort,String previewProject,String previewVolume,String previewChapter,String previewExcerpt,String previewInsight,String previewChapterTwo,String previewExcerptTwo,String previewChapterThree,String previewExcerptThree,String previewBody,String previewDraft){ WebsiteProduct p=product(id);p.update(appId,name,tagline,summary,accent,cover,download,downloadJson,purchase,content,mediaJson,sort);p.updatePreview(previewProject,previewVolume,previewChapter,previewExcerpt,previewInsight);p.updatePreviewDetails(previewChapterTwo,previewExcerptTwo,previewChapterThree,previewExcerptThree,previewBody,previewDraft);return products.save(p);}
     @Transactional public WebsiteProduct productStatus(Long id,ContentStatus status){WebsiteProduct p=product(id);p.changeStatus(status);return products.save(p);}
     @Transactional public void deleteProduct(Long id){products.delete(product(id));}
+    @Transactional public WebsiteProduct setProductIcon(Long id,String iconUrl){
+        WebsiteProduct target=product(id);
+        String url=iconUrl==null?null:iconUrl.trim();
+        if(url!=null&&!url.isEmpty()){
+            if(url.length()>512)throw new BusinessException(ErrorCode.BAD_REQUEST,"产品图标地址过长");
+            List<Map<String,Object>> assets=jdbc.queryForList("SELECT content_type FROM website_media WHERE url=?",url);
+            if(assets.isEmpty()||assets.stream().noneMatch(asset->String.valueOf(asset.get("content_type")).startsWith("image/")))
+                throw new BusinessException(ErrorCode.BAD_REQUEST,"产品图标请选择已上传的图片资源");
+        }
+        target.setIconUrl(url==null||url.isEmpty()?null:url);
+        return products.save(target);
+    }
     @Transactional public WebsiteArticle createArticle(String slug,String category,String title,String excerpt,String cover,String content,String seoTitle,String seoDescription){requireNewArticleSlug(slug);return articles.save(new WebsiteArticle(slug,category,title,excerpt,cover,content,seoTitle,seoDescription));}
     @Transactional public WebsiteArticle updateArticle(Long id,String category,String title,String excerpt,String cover,String content,String seoTitle,String seoDescription){WebsiteArticle a=article(id);a.update(category,title,excerpt,cover,content,seoTitle,seoDescription);return articles.save(a);}
     @Transactional public WebsiteArticle articleStatus(Long id,ContentStatus status){WebsiteArticle a=article(id);a.changeStatus(status);return articles.save(a);}

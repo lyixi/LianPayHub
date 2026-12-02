@@ -1,0 +1,33 @@
+.product-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: var(--product-icon-size, 48px);
+  height: var(--product-icon-size, 48px);
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.product-name {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.product-name > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.product-hero .product-icon { --product-icon-size: clamp(56px, 8vw, 96px); }
+.showcase-feature-copy .product-icon { --product-icon-size: 52px; }
+.admin-shell .product-avatar .product-icon { --product-icon-size: 36px; border-radius: 8px; }
+.product-icon-field .asset-chip img { width: 64px; height: 64px; object-fit: contain; }
+.product-icon-field .asset-grid img { object-fit: contain; }
+.product-icon-field .field-help { display: block; margin-top: 8px; }
+
+@media (max-width: 620px) {
+  .product-name { gap: 12px; }
+  .product-name .product-icon { --product-icon-size: 40px; }
+  .product-hero .product-icon { --product-icon-size: 52px; }
+}

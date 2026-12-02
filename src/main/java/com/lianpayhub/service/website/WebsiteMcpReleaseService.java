@@ -33,7 +33,8 @@ public class WebsiteMcpReleaseService {
         operations.product(slug);
         WebsiteMedia file=media.findById(mediaId).orElseThrow(()->new BusinessException(ErrorCode.NOT_FOUND,"媒体不存在"));
         if(!key.productSlugs.isEmpty()&&!slug.equals(file.getProductSlug()))throw new BusinessException(ErrorCode.FORBIDDEN,"限定产品的 Key 只能使用上传至该产品的文件");
-        if(!file.getFileName().toLowerCase(Locale.ROOT).matches(".*\\.(zip|dmg|exe|apk|gz)$"))throw bad("发布记录需要安装包或下载文件");
+        com.lianpayhub.service.storage.AllowedFileType type=com.lianpayhub.service.storage.AllowedFileType.forFilename(file.getFileName());
+        if(type==null||type.getCategory()!=com.lianpayhub.service.storage.FileCategory.DOWNLOAD)throw bad("发布记录需要安装包或下载文件");
         if(file.getSha256()==null||!file.getSha256().equalsIgnoreCase(sha256))throw bad("SHA-256 不匹配，旧文件需重新上传后发布");
         if(!jdbc.queryForList("SELECT id FROM website_product_release WHERE product_slug=? AND channel=? AND version=?",slug,channel,version).isEmpty())throw new BusinessException(ErrorCode.CONFLICT,"该渠道版本已存在");
         KeyHolder holder=new GeneratedKeyHolder();
@@ -59,6 +60,13 @@ public class WebsiteMcpReleaseService {
         Map<String,Object> patch=new LinkedHashMap<String,Object>();
         try{patch.put("downloadJson",mapper.writeValueAsString(files));}catch(Exception ex){throw new IllegalStateException(ex);}
         patch.put("downloadUrl",files.get(0).get("url"));
+        List<ProductAction> actions=mapper.convertValue(product.get("actions"),new TypeReference<List<ProductAction>>(){});
+        ProductAction button=null;
+        for(ProductAction action:actions)if(channel.equals(action.channel)){button=action;break;}
+        if(button==null)for(ProductAction action:actions)if(("DOWNLOAD".equals(action.type)||"下载安装包".equals(action.label))&&(action.url==null||action.url.trim().isEmpty())&&action.channel==null){button=action;break;}
+        if(button==null){button=new ProductAction("下载安装包 · "+channel,"","DOWNLOAD",channel);actions.add(button);}
+        button.url=file.getUrl();button.channel=channel;button.type="DOWNLOAD";
+        patch.put("actions",actions);
         Map<String,Object> updated=operations.updateProduct(request,slug,patch).getData();
         jdbc.update("UPDATE website_product_release SET active=b'0' WHERE product_slug=? AND channel=?",slug,channel);
         jdbc.update("UPDATE website_product_release SET active=b'1' WHERE id=?",id);
@@ -74,6 +82,9 @@ public class WebsiteMcpReleaseService {
         files.removeIf(file->Objects.equals(file.get("channel"),release.get("channel")));
         Map<String,Object> patch=new LinkedHashMap<String,Object>();try{patch.put("downloadJson",mapper.writeValueAsString(files));}catch(Exception ex){throw new IllegalStateException(ex);}
         patch.put("downloadUrl",files.isEmpty()?"":files.get(0).get("url"));
+        List<ProductAction> actions=mapper.convertValue(product.get("actions"),new TypeReference<List<ProductAction>>(){});
+        for(ProductAction action:actions)if(Objects.equals(action.channel,release.get("channel")))action.url="";
+        patch.put("actions",actions);
         Map<String,Object> updated=operations.updateProduct(request,slug,patch).getData();
         jdbc.update("UPDATE website_product_release SET active=b'0' WHERE product_slug=? AND channel=?",slug,release.get("channel"));return updated;
     }

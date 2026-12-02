@@ -45,12 +45,15 @@ public class FileValidator {
         }
 
         String ext = extractExtension(file.getOriginalFilename());
-        AllowedFileType type = findByExtension(ext);
+        AllowedFileType type = AllowedFileType.forFilename(file.getOriginalFilename());
+        if(type==null)throw new BusinessException(ErrorCode.BAD_REQUEST,"不支持的文件类型："+ext);
         if ((type.category == FileCategory.DOWNLOAD || type.category == FileCategory.VIDEO) && !allowDownloads) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的文件类型：" + ext);
         }
 
         byte[] header = readHeader(file);
+        // Alpine Linux also uses .apk, with a gzip container instead of Android's ZIP.
+        if(type==AllowedFileType.APK&&header.length>=2&&header[0]==0x1F&&header[1]==(byte)0x8B)type=AllowedFileType.ALPINE_APK;
 
         if (type.magicBytes != null) {
             checkMagicBytes(header, type);
@@ -106,17 +109,6 @@ public class FileValidator {
         return normalized;
     }
 
-    private AllowedFileType findByExtension(String ext) {
-        for (AllowedFileType type : AllowedFileType.values()) {
-            for (String allowed : type.extensions) {
-                if (allowed.equals(ext)) {
-                    return type;
-                }
-            }
-        }
-        throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的文件类型：" + ext);
-    }
-
     private String extractExtension(String filename) {
         if (filename == null || !filename.contains(".")) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "文件名缺少扩展名");
@@ -127,8 +119,9 @@ public class FileValidator {
     private byte[] readHeader(MultipartFile file) {
         try (java.io.InputStream input=file.getInputStream()) {
             byte[] buf = new byte[MAGIC_READ_BYTES];
-            int read = input.read(buf);
-            return Arrays.copyOf(buf, Math.max(0,read));
+            int total=0,read;
+            while(total<buf.length&&(read=input.read(buf,total,buf.length-total))!=-1){if(read==0)break;total+=read;}
+            return Arrays.copyOf(buf,total);
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "文件读取失败");
         }

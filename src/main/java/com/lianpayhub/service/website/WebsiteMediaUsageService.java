@@ -30,7 +30,7 @@ public class WebsiteMediaUsageService {
     public List<Map<String, Object>> references(WebsiteMedia item) {
         List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
         String url = item.getUrl();
-        add(result, "product", "SELECT slug FROM website_product WHERE LOCATE(?,CONCAT_WS(' ',cover_url,download_url,download_json,media_json,content,content_source))>0", url);
+        add(result, "product", "SELECT slug FROM website_product WHERE LOCATE(?,CONCAT_WS(' ',actions_json,icon_url,cover_url,download_url,download_json,purchase_url,media_json,content,content_source))>0", url);
         add(result, "article", "SELECT slug FROM website_article WHERE LOCATE(?,CONCAT_WS(' ',cover_url,content,content_source))>0", url);
         add(result, "page", "SELECT slug FROM website_page WHERE LOCATE(?,CONCAT_WS(' ',cover_url,content,content_source))>0", url);
         if (!jdbc.queryForList("SELECT id FROM website_site_settings WHERE LOCATE(?,CONCAT_WS(' ',hero_carousel_json,company_principles_json))>0", url).isEmpty()) {

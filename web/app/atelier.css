@@ -222,14 +222,21 @@ body:has(:is(.product-page,.article-page,.news-page,.content-page)) .mobile-site
 :is(.product-page,.article-page,.news-page,.content-page) h1{font-size:clamp(44px,6vw,78px);line-height:1.16}
 .product-page,.article-page,.news-page{width:min(1320px,calc(100% - 64px));padding-top:155px}
 .product-page{padding-top:104px}
-.product-hero{padding:12px 0 52px}
-.product-hero h1{margin:28px 0 10px}
+.product-hero{padding:12px 0 40px}
+.product-hero h1{margin:24px 0 12px}
+.product-hero>p{margin:0}
 .product-hero>p,.article-page header p{color:#50615c}
-.detail-visual{padding-bottom:95px}
+.detail-visual{padding-bottom:32px}
 .detail-visual-glass{border:1px solid #d4ddd7;border-radius:8px;background:rgba(255,255,255,.7);box-shadow:0 18px 50px rgba(30,50,39,.08)}
 .detail-media-stage{background:#e9eee9;border-radius:5px}
 .detail-media-stage>img{filter:none}
-.product-story{border-color:#d4ddd7}
+.product-story{padding:32px 0 80px;border-color:#d4ddd7}
+.product-story .rich-text-content h2{margin:48px 0 16px}
+.product-story .rich-text-content h3{margin:32px 0 12px}
+.product-story .rich-text-content p{margin:0 0 20px}
+.product-story .rich-text-content :is(img,video){margin:32px auto}
+.product-story>.rich-text-content>:first-child,.product-story .rich-text-content>.markdown-body>:first-child{margin-top:0}
+.product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}
 .product-story>header{grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:40px}
 .product-story .section-label{color:#386b57;font-family:inherit;font-size:14px;letter-spacing:0}
 .product-story .rich-text-content,.article-page .rich-text-content,.content-page .rich-text-content{color:#3f5049}
@@ -268,7 +275,7 @@ html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
 html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page,.admin-shell,.admin-login)) ::-webkit-scrollbar-thumb:hover{background:#315847;background-clip:padding-box}
 html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page,.admin-shell,.admin-login)) ::selection{background:#b95b49;color:#fff}
 @media(max-width:900px){body:has(:is(.product-page,.article-page,.news-page,.content-page)) .site-header{padding-inline:20px}.product-page,.article-page,.news-page{width:calc(100% - 40px)}}
-@media(max-width:620px){body:has(:is(.product-page,.article-page,.news-page,.content-page)) .site-header{top:12px;padding-inline:12px}body:has(:is(.product-page,.article-page,.news-page,.content-page)) .nav-glass{height:58px;padding:0 9px 0 13px!important}.product-page,.article-page,.news-page,.content-page{width:calc(100% - 32px);padding-top:125px}.product-page{padding-top:84px}.product-hero{padding:8px 0 38px}:is(.product-page,.article-page,.news-page,.content-page) h1{font-size:clamp(42px,12vw,58px)}.product-story>header{display:block}.detail-visual{padding-bottom:75px}}
+@media(max-width:620px){body:has(:is(.product-page,.article-page,.news-page,.content-page)) .site-header{top:12px;padding-inline:12px}body:has(:is(.product-page,.article-page,.news-page,.content-page)) .nav-glass{height:58px;padding:0 9px 0 13px!important}.product-page,.article-page,.news-page,.content-page{width:calc(100% - 32px);padding-top:125px}.product-page{padding-top:84px}.product-hero{padding:8px 0 32px}:is(.product-page,.article-page,.news-page,.content-page) h1{font-size:clamp(42px,12vw,58px)}.product-story>header{display:block}.detail-visual{padding-bottom:24px}.product-story{padding:24px 0 56px}.product-story .rich-text-content h2{margin-top:36px}.product-story .rich-text-content p{margin-bottom:16px}.product-story .rich-text-content :is(img,video){margin:24px auto}.product-story>.rich-text-content>:first-child,.product-story .rich-text-content>.markdown-body>:first-child{margin-top:0}.product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}}
 @media(max-width:620px){.news-page.is-single>div>a{min-height:0}}
 
 html[data-site-theme="graphite"]{--theme-paper:#f7f8f6;--theme-ink:#202725;--theme-muted:#68736f;--theme-line:#dce2de;--theme-accent:#b94f43;--theme-footer:#202725;--theme-footer-text:#f4f5f2;--theme-scroll:#8a9690;scrollbar-color:var(--theme-scroll) #e9ece9;scrollbar-width:thin}
@@ -324,4 +331,107 @@ html:has(.admin-shell),body:has(.admin-shell){background-color:#f5f7f4}
 @media(prefers-reduced-motion:reduce){
   .official-home :is(.products-section>header,.product-feature,.product-item,.company-statement,.company-principles article,.journal>header,.journal-card){opacity:1!important;transform:none!important}
   .mobile-site-nav{animation:none!important}
+}
+
+/* Motion language: a single opening, then quiet responses to reading and action. */
+body:has(.official-home),.admin-shell{--motion-fast:160ms;--motion-medium:280ms;--motion-slow:520ms;--motion-out:cubic-bezier(.16,1,.3,1)}
+body:has(.official-home) .site-header .nav-glass{animation:atelier-nav-enter 620ms var(--motion-out) both}
+.showcase-intro h1{animation:atelier-arrive 720ms var(--motion-out) both}
+.showcase-intro-bottom{animation:atelier-copy-enter 650ms var(--motion-out) 90ms both}
+.showcase-feature{animation:atelier-stage-enter 760ms var(--motion-out) 120ms both}
+@keyframes atelier-nav-enter{from{opacity:.9;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes atelier-copy-enter{from{opacity:.85;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes atelier-stage-enter{from{opacity:.9;clip-path:inset(0 0 7% 0)}to{opacity:1;clip-path:inset(0)}}
+
+body:has(.official-home) .nav-glass nav a:after{transform-origin:left center;transition:transform var(--motion-medium) var(--motion-out)}
+body:has(.official-home) .mobile-site-nav a{transition:background var(--motion-fast) ease,color var(--motion-fast) ease,padding-left var(--motion-medium) var(--motion-out)}
+body:has(.official-home) .mobile-site-nav a:hover,body:has(.official-home) .mobile-site-nav a:focus-visible{padding-left:18px}
+.showcase-round-link{transition:background var(--motion-medium) ease,color var(--motion-medium) ease,border-color var(--motion-medium) ease!important}
+.showcase-round-link svg{transition:transform 480ms cubic-bezier(.22,1.55,.4,1)}
+.showcase-round-link:hover{transform:none}
+.showcase-round-link:is(:hover,:focus-visible) svg{transform:translateY(5px)}
+.showcase-round-link:active svg{transform:translateY(2px) scale(.94);transition-duration:150ms}
+.showcase-feature-index :is(a,button) svg{transition:transform 460ms cubic-bezier(.22,1.55,.4,1)}
+.showcase-feature-index :is(a,button):is(:hover,:focus-visible) svg{transform:translateX(5px)}
+.showcase-feature-index :is(a,button):active svg{transform:translateX(2px) scale(.94);transition-duration:150ms}
+.showcase-feature-art img{transition:transform 700ms var(--motion-out)}
+.showcase-feature:hover .showcase-feature-art img{transform:scale(1.025)}
+.showcase-feature-copy a,.official-home .product-copy>b,.official-home .product-item-copy b,.official-home .journal>header a,.official-home .company-links a{transition:color var(--motion-fast) ease,border-color var(--motion-fast) ease,background var(--motion-fast) ease!important}
+.showcase-feature-copy a:hover,.official-home .journal>header a:hover,html[data-site-theme="graphite"] .official-home .company-links a:hover{transform:none}
+.showcase-feature-copy a svg,.official-home .product-copy>b svg,.official-home .product-item-copy b svg,.official-home .journal>header a svg,.official-home .company-links a svg{transition:transform var(--motion-medium) var(--motion-out)}
+.showcase-feature-copy a:hover svg,.official-home .product-copy:hover>b svg,.official-home .product-item:hover .product-item-copy b svg,.official-home .journal>header a:hover svg,.official-home .company-links a:hover svg{transform:translate(4px,-2px)}
+.official-home .product-feature .product-glass{transition:transform var(--motion-slow) var(--motion-out),border-color var(--motion-medium) ease,background var(--motion-medium) ease,box-shadow var(--motion-slow) var(--motion-out)}
+.official-home .product-item .product-item-glass{transition:background var(--motion-medium) ease,border-color var(--motion-medium) ease}
+.official-home .product-item .product-visual{overflow:hidden}
+.official-home .product-item .product-visual img{transition:transform 650ms var(--motion-out)}
+.official-home .product-item:hover .product-visual img{transform:scale(1.035)}
+.official-home .journal-card{transition:background var(--motion-medium) ease,border-color var(--motion-medium) ease!important}
+.official-home .journal-card:hover{transform:none}
+.official-home .journal-card>svg{transition:transform var(--motion-medium) var(--motion-out)}
+.official-home .journal-card:hover>svg{transform:translate(4px,-4px)}
+.official-home .journal-card img{transition:transform 650ms var(--motion-out)}
+.official-home .journal-card:hover img{transform:scale(1.025)}
+.footer .footer-mail{transition:background var(--motion-medium) ease,border-color var(--motion-medium) ease!important}
+.footer .footer-mail:hover,.footer-nav a:hover{transform:none}
+.footer-nav a{transition:color var(--motion-fast) ease,text-decoration-color var(--motion-medium) ease!important;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:5px}
+.footer-nav a:hover{text-decoration-color:currentColor}
+.admin-shell :is(.admin-primary,.row-buttons button,.lead-item button,.admin-sidebar nav button){transition:background var(--motion-fast) ease,border-color var(--motion-fast) ease,color var(--motion-fast) ease,transform var(--motion-fast) var(--motion-out)}
+.admin-shell :is(.admin-primary,.row-buttons button,.lead-item button):active{transform:scale(.97)}
+.admin-shell :is(.admin-row,.recent-card>button){transition:background var(--motion-fast) ease}
+.admin-shell :is(.admin-row,.recent-card>button):hover{background:rgba(55,107,87,.045)}
+@media(hover:none){.showcase-feature:hover .showcase-feature-art img,.official-home .product-item:hover .product-visual img,.official-home .journal-card:hover img{transform:none}}
+@media(prefers-reduced-motion:reduce){
+  body:has(.official-home) .site-header .nav-glass,.showcase-intro h1,.showcase-intro-bottom,.showcase-feature{animation:none!important;clip-path:none!important}
+  .official-home :is(.showcase-feature-art img,.product-visual img,.journal-card img,.showcase-round-link svg,.showcase-feature-index svg,.product-copy svg,.product-item-copy svg,.journal-card>svg),.footer-nav a{transition-duration:.01ms!important;transform:none!important}
+}
+
+/* A fine resting line gains a theme-colored stroke when a text action is engaged. */
+body:has(.official-home) .nav-glass nav a::before,
+body:has(.official-home) .nav-glass nav a::after{
+  content:"";
+  position:absolute;
+  inset-inline:0;
+  bottom:-8px;
+  height:1px;
+  pointer-events:none;
+}
+body:has(.official-home) .nav-glass nav a::before{background:color-mix(in srgb,currentColor 32%,transparent)}
+body:has(.official-home) .nav-glass nav a::after{
+  right:0;
+  background:var(--theme-accent,#bc4d3d);
+  transform:scaleX(0);
+  transform-origin:right center;
+  transition:transform 340ms var(--motion-out);
+}
+body:has(.official-home) .nav-glass nav a:is(:hover,:focus-visible)::after{transform:scaleX(1);transform-origin:left center}
+
+:is(.showcase-feature-copy a,.official-home .company-links a,.official-home .journal>header a,.official-home .product-copy>b,.official-home .product-item-copy b){
+  position:relative;
+  width:max-content;
+  max-width:100%;
+  padding-bottom:5px;
+  border-bottom:1px solid color-mix(in srgb,currentColor 48%,transparent);
+  text-decoration:none;
+}
+:is(.showcase-feature-copy a,.official-home .company-links a,.official-home .journal>header a,.official-home .product-copy>b,.official-home .product-item-copy b)::after{
+  content:"";
+  position:absolute;
+  inset-inline:0;
+  bottom:-1px;
+  height:2px;
+  background:var(--theme-accent,#bc4d3d);
+  transform:scaleX(0);
+  transform-origin:right center;
+  transition:transform 360ms var(--motion-out);
+  pointer-events:none;
+}
+:is(.showcase-feature-copy a,.official-home .company-links a,.official-home .journal>header a):is(:hover,:focus-visible)::after,
+.official-home .product-feature:is(:hover,:focus-visible) .product-copy>b::after,
+.official-home .product-item:is(:hover,:focus-visible) .product-item-copy b::after{
+  transform:scaleX(1);
+  transform-origin:left center;
+}
+@media(prefers-reduced-motion:reduce){
+  body:has(.official-home) .nav-glass nav a::after,
+  :is(.showcase-feature-copy a,.official-home .company-links a,.official-home .journal>header a,.official-home .product-copy>b,.official-home .product-item-copy b)::after{transition-duration:.01ms}
 }

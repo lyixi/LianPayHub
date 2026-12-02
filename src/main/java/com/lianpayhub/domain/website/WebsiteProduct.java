@@ -14,6 +14,7 @@ public class WebsiteProduct extends BaseEntity {
     @Column(length = 512) private String summary;
     @Column(name = "accent_color", length = 16) private String accentColor;
     @Column(name = "cover_url", length = 512) private String coverUrl;
+    @Column(name = "icon_url", length = 512) private String iconUrl;
     @Column(name = "download_url", length = 512) private String downloadUrl;
     @Column(name = "purchase_url", length = 512) private String purchaseUrl;
     @Column(columnDefinition = "MEDIUMTEXT") private String content;
@@ -21,6 +22,7 @@ public class WebsiteProduct extends BaseEntity {
     @Column(name = "content_format", length = 16) private String contentFormat = "HTML";
     @Column(name = "media_json", columnDefinition = "TEXT") private String mediaJson;
     @Column(name = "download_json", columnDefinition = "TEXT") private String downloadJson;
+    @Column(name = "actions_json", columnDefinition = "TEXT") private String actionsJson;
     @Column(name = "preview_project", length = 128) private String previewProject;
     @Column(name = "preview_volume", length = 128) private String previewVolume;
     @Column(name = "preview_chapter", length = 128) private String previewChapter;
@@ -38,6 +40,10 @@ public class WebsiteProduct extends BaseEntity {
     public WebsiteProduct(String slug, String appId, String name, String tagline, String summary, String accentColor, String coverUrl, String downloadUrl, String purchaseUrl, String content, Integer sortOrder) { this.slug=slug; this.appId=appId; this.name=name; this.tagline=tagline; this.summary=summary; this.accentColor=accentColor; this.coverUrl=coverUrl; this.downloadUrl=downloadUrl; this.purchaseUrl=purchaseUrl; this.content=content; this.sortOrder=sortOrder == null ? 0 : sortOrder; }
     public Long getId(){return id;} public String getSlug(){return slug;} public String getAppId(){return appId;} public String getName(){return name;} public String getTagline(){return tagline;} public String getSummary(){return summary;} public String getAccentColor(){return accentColor;} public String getCoverUrl(){return coverUrl;} public String getDownloadUrl(){return downloadUrl;} public String getDownloadJson(){return downloadJson;} public String getPurchaseUrl(){return purchaseUrl;} public String getContent(){return content;} public String getContentSource(){return contentSource;} public String getContentFormat(){return contentFormat == null ? "HTML" : contentFormat;} public String getMediaJson(){return mediaJson;} public Integer getSortOrder(){return sortOrder;} public ContentStatus getStatus(){return status;}
     public void setContentSource(String source, String format){this.contentSource=source;this.contentFormat=format;}
+    public String getIconUrl(){return iconUrl;}
+    public java.util.List<ProductAction> getActions(){return ProductActions.read(actionsJson,downloadJson,downloadUrl,purchaseUrl);}
+    public void setActions(java.util.List<ProductAction> actions){this.actionsJson=ProductActions.encode(actions);}
+    public void setIconUrl(String iconUrl){this.iconUrl=iconUrl;}
     public void update(String appId,String name,String tagline,String summary,String accentColor,String coverUrl,String downloadUrl,String downloadJson,String purchaseUrl,String content,String mediaJson,Integer sortOrder){this.appId=appId;this.name=name;this.tagline=tagline;this.summary=summary;this.accentColor=accentColor;this.coverUrl=coverUrl;this.downloadUrl=downloadUrl;this.downloadJson=downloadJson;this.purchaseUrl=purchaseUrl;this.content=content;this.mediaJson=mediaJson;this.sortOrder=sortOrder == null?0:sortOrder;}
     public void updatePreview(String project,String volume,String chapter,String excerpt,String insight){this.previewProject=project;this.previewVolume=volume;this.previewChapter=chapter;this.previewExcerpt=excerpt;this.previewInsight=insight;}
     public void updatePreviewDetails(String chapterTwo,String excerptTwo,String chapterThree,String excerptThree,String body,String draft){this.previewChapterTwo=chapterTwo;this.previewExcerptTwo=excerptTwo;this.previewChapterThree=chapterThree;this.previewExcerptThree=excerptThree;this.previewBody=body;this.previewDraft=draft;}

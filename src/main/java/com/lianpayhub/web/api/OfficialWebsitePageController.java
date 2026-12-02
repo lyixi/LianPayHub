@@ -60,6 +60,7 @@ public class OfficialWebsitePageController {
         software.put("name", product.getName()); software.put("description", description);
         software.put("applicationCategory", "ProductivityApplication");
         software.put("url", absoluteUrl("/product/" + product.getSlug()));
+        if (hasText(product.getIconUrl())) software.put("image", absoluteUrl(product.getIconUrl()));
         if (hasText(product.getCoverUrl())) software.put("image", absoluteUrl(product.getCoverUrl()));
         return seoPage(product.getName() + "｜" + product.getTagline(), description, "/product/" + product.getSlug(), product.getCoverUrl(), "website", software,
                 productFallback(product, description));
@@ -178,20 +179,11 @@ public class OfficialWebsitePageController {
                 .append(html(product.getName())).append("</h1><p>").append(html(description)).append("</p>");
         if (hasText(product.getCoverUrl())) fallback.append("<img src=\"").append(html(absoluteUrl(product.getCoverUrl()))).append("\" alt=\"").append(html(product.getName())).append(" 产品界面\"/>");
         appendTextSection(fallback, "产品介绍", product.getContent());
-        Map<String, String> downloads = new LinkedHashMap<>();
-        if (hasText(product.getDownloadJson())) {
-            try {
-                com.fasterxml.jackson.databind.JsonNode assets = objectMapper.readTree(product.getDownloadJson());
-                if (assets.isArray()) for (com.fasterxml.jackson.databind.JsonNode asset : assets) {
-                    String url = asset.path("url").asText("");
-                    if (safeDownloadUrl(url)) downloads.put(url, text(asset.path("title").asText(""), asset.path("fileName").asText("下载安装包")));
-                }
-            } catch (JsonProcessingException ignored) { /* The legacy download URL remains usable. */ }
-        }
-        if (safeDownloadUrl(product.getDownloadUrl())) downloads.putIfAbsent(product.getDownloadUrl(), "下载安装包");
-        if (!downloads.isEmpty()) {
-            fallback.append("<section><h2>产品下载</h2><ul>");
-            downloads.forEach((url, label) -> fallback.append("<li><a href=\"").append(html(url)).append("\" rel=\"noopener noreferrer\">").append(html(label)).append("</a></li>"));
+        java.util.List<com.lianpayhub.domain.website.ProductAction> actions=product.getActions();
+        if (actions.stream().anyMatch(action -> com.lianpayhub.domain.website.ProductActions.safeUrl(action.url))) {
+            fallback.append("<section><h2>产品链接</h2><ul>");
+            for(com.lianpayhub.domain.website.ProductAction action:actions)if(com.lianpayhub.domain.website.ProductActions.safeUrl(action.url))
+                fallback.append("<li><a href=\"").append(html(action.url)).append("\" target=\"_blank\" rel=\"noopener noreferrer\">").append(html(action.label)).append("</a></li>");
             fallback.append("</ul></section>");
         }
         return fallback.append("</article></main>").toString();

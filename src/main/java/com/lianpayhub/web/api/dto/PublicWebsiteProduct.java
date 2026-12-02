@@ -13,9 +13,11 @@ public final class PublicWebsiteProduct {
     private final String summary;
     private final String accentColor;
     private final String coverUrl;
+    private final String iconUrl;
     private final String downloadUrl;
     private final String downloadJson;
     private final String purchaseUrl;
+    private final java.util.List<com.lianpayhub.domain.website.ProductAction> actions;
     private final String content;
     private final String mediaJson;
     private final String previewProject;
@@ -42,9 +44,11 @@ public final class PublicWebsiteProduct {
         this.summary = product.getSummary();
         this.accentColor = product.getAccentColor();
         this.coverUrl = product.getCoverUrl();
+        this.iconUrl = product.getIconUrl();
         this.downloadUrl = product.getDownloadUrl();
         this.downloadJson = product.getDownloadJson();
         this.purchaseUrl = product.getPurchaseUrl();
+        this.actions = product.getActions();
         this.content = product.getContent();
         this.mediaJson = product.getMediaJson();
         this.previewProject = product.getPreviewProject();
@@ -65,6 +69,8 @@ public final class PublicWebsiteProduct {
     }
 
     public static PublicWebsiteProduct from(WebsiteProduct product) { return new PublicWebsiteProduct(product); }
+    public String getIconUrl(){return iconUrl;}
+    public java.util.List<com.lianpayhub.domain.website.ProductAction> getActions(){return actions;}
     public Long getId(){return id;} public String getSlug(){return slug;} public String getName(){return name;}
     public String getTagline(){return tagline;} public String getSummary(){return summary;} public String getAccentColor(){return accentColor;}
     public String getCoverUrl(){return coverUrl;} public String getDownloadUrl(){return downloadUrl;} public String getDownloadJson(){return downloadJson;}

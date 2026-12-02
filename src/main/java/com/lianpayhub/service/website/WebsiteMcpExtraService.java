@@ -17,9 +17,10 @@ public class WebsiteMcpExtraService {
     private final WebsiteMcpGuardService guard;
     private final JdbcTemplate jdbc;
     public WebsiteMcpExtraService(WebsiteContentService content,WebsiteMediaUsageService usage,WebsiteMediaRepository media,WebsiteMcpReleaseService releases,WebsiteMcpGuardService guard,JdbcTemplate jdbc){this.content=content;this.usage=usage;this.media=media;this.releases=releases;this.guard=guard;this.jdbc=jdbc;}
-    public static String permission(String name){switch(name){case "key_read":case "operations_get":return "";case "leads_list":case "leads_get":return "leads.read";case "leads_update":return "leads.update";case "media_get":case "media_references":return "media.read";case "releases_list":case "releases_get":return "releases.read";case "releases_create":return "releases.create";case "releases_activate":case "releases_deactivate":return "releases.activate";case "releases_delete":return "releases.delete";case "audit_list":return "audit.read";default:return null;}}
+    public static String permission(String name){switch(name){case "media_formats":case "key_read":case "operations_get":return "";case "leads_list":case "leads_get":return "leads.read";case "leads_update":return "leads.update";case "media_get":case "media_references":return "media.read";case "releases_list":case "releases_get":return "releases.read";case "releases_create":return "releases.create";case "releases_activate":case "releases_deactivate":return "releases.activate";case "releases_delete":return "releases.delete";case "audit_list":return "audit.read";default:return null;}}
     public List<Map<String,Object>> tools(WebsiteAutomationKeyService.Key key){
         List<Map<String,Object>> result=new ArrayList<Map<String,Object>>();
+        add(result,key,"media_formats","Discover supported download, image and video extensions; use before uploading installers or creating releases",m(),Collections.emptyList());
         add(result,key,"key_read","Read this Key's permissions and product scope",m(),Collections.emptyList());
         add(result,key,"operations_get","Look up the durable success result of this Key's idempotencyKey; NOT_FOUND means no committed success was found",m("operationKey",s("Idempotency key of the write")),Arrays.asList("operationKey"));
         add(result,key,"leads_list","List consultation leads with pagination",page(),Collections.emptyList());
@@ -39,6 +40,7 @@ public class WebsiteMcpExtraService {
     public Object call(WebsiteAutomationKeyService.Key key,HttpServletRequest request,String name,Map<String,Object> args){
         String slug=(String)args.get("slug");long id=args.containsKey("id")?((Number)args.get("id")).longValue():0;
         switch(name){
+            case "media_formats":return WebsiteMediaService.formats();
             case "key_read":return m("name",key.name,"permissions",key.permissions,"productSlugs",key.productSlugs);
             case "operations_get":return guard.operation(key.id,(String)args.get("operationKey"));
             case "leads_list":return slice(content.adminLeads(),args);
@@ -57,6 +59,11 @@ public class WebsiteMcpExtraService {
         }
     }
     public static int pageNumber(Map<String,Object> a){return a.containsKey("page")?((Number)a.get("page")).intValue():0;}
+    public void requireIconScope(WebsiteAutomationKeyService.Key key,String url){
+        if(key.productSlugs.isEmpty()||url==null||url.trim().isEmpty())return;
+        com.lianpayhub.domain.website.WebsiteMedia item=media.findAllByOrderByCreatedAtDesc().stream().filter(asset->url.trim().equals(asset.getUrl())).findFirst().orElseThrow(()->new BusinessException(ErrorCode.BAD_REQUEST,"产品图标请选择已上传的图片资源"));
+        requireMediaScope(key,item.getId());
+    }
     public void requireMediaScope(WebsiteAutomationKeyService.Key key,long id){if(key.productSlugs.isEmpty())return;com.lianpayhub.domain.website.WebsiteMedia item=media.findById(id).orElseThrow(()->new BusinessException(ErrorCode.NOT_FOUND,"媒体不存在"));if(!key.productSlugs.contains(item.getProductSlug()))throw new BusinessException(ErrorCode.FORBIDDEN,"媒体不在当前 Key 的产品范围内");}
     public static int pageSize(Map<String,Object> a){return a.containsKey("size")?((Number)a.get("size")).intValue():20;}
     public static <T> List<T> slice(List<T> source,Map<String,Object> args){int from=Math.min(source.size(),pageNumber(args)*pageSize(args));return source.subList(from,Math.min(source.size(),from+pageSize(args)));}

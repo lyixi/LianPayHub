@@ -218,6 +218,7 @@ public class WebsiteMcpController {
         if (permission == null) throw new BusinessException(ErrorCode.NOT_FOUND, "工具不存在");
         String slug = string(args.get("slug"));
         if(!permission.isEmpty())keys.require(key, permission, slug);
+        if(("products_create".equals(name)||"products_update".equals(name))&&args.containsKey("iconUrl"))extra.requireIconScope(key,string(args.get("iconUrl")));
         if(name.startsWith("media_")&&!name.startsWith("media_upload")&&args.containsKey("id"))extra.requireMediaScope(key,number(args.get("id")));
         if(WebsiteMcpExtraService.permission(name)!=null)return extra.call(key,request,name,args);
         switch (name) {
@@ -314,6 +315,16 @@ public class WebsiteMcpController {
             Map<String,Object> property=(Map<String,Object>)properties.get(arg.getKey());Object v=arg.getValue();
             if(property==null)throw new IllegalArgumentException("Unknown argument");
             String type=String.valueOf(property.get("type"));
+            if("array".equals(type)&&!(v instanceof List))throw new IllegalArgumentException("Expected array");
+            if("actions".equals(arg.getKey())){
+                if(((List<?>)v).size()>20)throw new IllegalArgumentException("Too many buttons");
+                for(Object entry:(List<?>)v){
+                    if(!(entry instanceof Map))throw new IllegalArgumentException("Expected button object");
+                    Map<?,?> button=(Map<?,?>)entry;
+                    if(!button.containsKey("label")||!button.containsKey("url"))throw new IllegalArgumentException("Button label and url required");
+                    for(Map.Entry<?,?> field:button.entrySet())if(!Arrays.asList("label","url","type","channel").contains(field.getKey())||!(field.getValue() instanceof String))throw new IllegalArgumentException("Invalid button field");
+                }
+            }
             if("string".equals(type)&&!(v instanceof String)||"integer".equals(type)&&(!(v instanceof Number)||!v.toString().matches("-?[0-9]+"))||"boolean".equals(type)&&!(v instanceof Boolean))throw new IllegalArgumentException("Invalid type");
             if(v instanceof Number){double n=((Number)v).doubleValue();if(property.containsKey("minimum")&&n<((Number)property.get("minimum")).doubleValue()||property.containsKey("maximum")&&n>((Number)property.get("maximum")).doubleValue())throw new IllegalArgumentException("Out of range");}
             if(v instanceof String&&property.containsKey("maxLength")&&((String)v).length()>((Number)property.get("maxLength")).intValue())throw new IllegalArgumentException("Text too long");

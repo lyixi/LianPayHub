@@ -164,6 +164,7 @@ public class WebsiteAutomationController {
         Map<String, Object> value = new LinkedHashMap<String, Object>();
         value.put("id", item.getId()); value.put("slug", item.getSlug()); value.put("name", item.getName());
         value.put("tagline", item.getTagline()); value.put("summary", item.getSummary()); value.put("accentColor", item.getAccentColor());
+        value.put("iconUrl", item.getIconUrl()); value.put("actions", item.getActions());
         value.put("coverUrl", item.getCoverUrl()); value.put("downloadUrl", item.getDownloadUrl()); value.put("downloadJson", item.getDownloadJson());
         value.put("purchaseUrl", item.getPurchaseUrl()); value.put("content", item.getContent()); value.put("contentSource", item.getContentSource()); value.put("contentFormat", item.getContentFormat()); value.put("mediaJson", item.getMediaJson());
         value.put("sortOrder", item.getSortOrder()); value.put("status", item.getStatus()); value.put("previewProject", item.getPreviewProject());
@@ -183,7 +184,7 @@ public class WebsiteAutomationController {
     }
     public static class Status { public ContentStatus status; }
     private BusinessException badRequest(String message) { return new BusinessException(ErrorCode.BAD_REQUEST, message); }
-    private Set<String> productFields() { return fields("name", "tagline", "summary", "accentColor", "coverUrl", "downloadUrl", "downloadJson", "purchaseUrl", "content", "contentFormat", "mediaJson", "sortOrder", "previewProject", "previewVolume", "previewChapter", "previewExcerpt", "previewInsight", "previewChapterTwo", "previewExcerptTwo", "previewChapterThree", "previewExcerptThree", "previewBody", "previewDraft"); }
+    private Set<String> productFields() { return fields("name", "tagline", "summary", "accentColor", "coverUrl", "iconUrl", "actions", "downloadUrl", "downloadJson", "purchaseUrl", "content", "contentFormat", "mediaJson", "sortOrder", "previewProject", "previewVolume", "previewChapter", "previewExcerpt", "previewInsight", "previewChapterTwo", "previewExcerptTwo", "previewChapterThree", "previewExcerptThree", "previewBody", "previewDraft"); }
     private Set<String> fields(String... names) { return new HashSet<String>(Arrays.asList(names)); }
     private <T> T merged(Object current, Map<String, Object> patch, Class<T> type, Set<String> allowed) {
         Map<String, Object> values = mapper.convertValue(current, Map.class);
@@ -214,13 +215,13 @@ public class WebsiteAutomationController {
     }
     private Map<String, Object> schema(String resource, boolean create) {
         Map<String, Object> properties = new LinkedHashMap<String, Object>();
-        String[] names = "products".equals(resource) ? new String[]{"slug", "name", "tagline", "summary", "accentColor", "coverUrl", "downloadUrl", "downloadJson", "purchaseUrl", "content", "contentFormat", "mediaJson", "sortOrder", "previewProject", "previewVolume", "previewChapter", "previewExcerpt", "previewInsight", "previewChapterTwo", "previewExcerptTwo", "previewChapterThree", "previewExcerptThree", "previewBody", "previewDraft"}
+        String[] names = "products".equals(resource) ? new String[]{"slug", "name", "tagline", "summary", "accentColor", "coverUrl", "iconUrl", "actions", "downloadUrl", "downloadJson", "purchaseUrl", "content", "contentFormat", "mediaJson", "sortOrder", "previewProject", "previewVolume", "previewChapter", "previewExcerpt", "previewInsight", "previewChapterTwo", "previewExcerptTwo", "previewChapterThree", "previewExcerptThree", "previewBody", "previewDraft"}
                 : "articles".equals(resource) ? new String[]{"slug", "category", "title", "excerpt", "coverUrl", "content", "contentFormat", "seoTitle", "seoDescription"}
                 : new String[]{"slug", "title", "excerpt", "coverUrl", "content", "contentFormat", "seoTitle", "seoDescription", "sortOrder"};
         for (String name : names) {
             Map<String, Object> property = map("type", "sortOrder".equals(name) ? "integer" : "string", "description", fieldDescription(name));
             if ("contentFormat".equals(name)) property.put("enum", Arrays.asList("HTML", "MARKDOWN", "TXT"));
-            properties.put(name, property);
+            properties.put(name, "actions".equals(name) ? actionsSchema() : property);
         }
         List<String> required = new ArrayList<String>();
         if (create) {
@@ -231,13 +232,20 @@ public class WebsiteAutomationController {
         }
         return map("type", "object", "properties", properties, "required", required, "additionalProperties", false);
     }
+    private Map<String,Object> actionsSchema() {
+        return map("type","array","maxItems",20,"description",fieldDescription("actions"),"items",map("type","object","additionalProperties",false,"required",Arrays.asList("label","url"),"properties",map(
+            "label",map("type","string","minLength",1,"maxLength",80),"url",map("type","string","maxLength",2048,"description","HTTP(S) or site-relative URL; empty hides this button"),
+            "type",map("type","string","enum",Arrays.asList("DOWNLOAD","LINK"),"default","LINK","description","Optional compatibility metadata; omit for ordinary links. Does not change navigation behavior"),"channel",map("type","string","pattern","[a-z0-9_-]{1,64}","description","Optional release channel; preserve when editing"))));
+    }
     private boolean validSlug(String slug) { return slug != null && slug.length() <= 80 && slug.matches("[a-z0-9]+(?:-[a-z0-9]+)*"); }
     private boolean blank(String value) { return value == null || value.trim().isEmpty(); }
     private String fieldDescription(String name) {
+        if ("actions".equals(name)) return "有序产品按钮数组：仅需 label（标题）和 url（链接）；顺序即前台顺序，空链接隐藏，全部新窗口打开。省略保留原按钮，传 [] 清空。已有 channel 发布渠道元数据应保留，type 是可省略的兼容字段。";
+        if ("iconUrl".equals(name)) return "可选产品图标：先上传图片到媒体库，将返回的 url 写入此字段；传空字符串移除，局部修改时省略则保留。与封面和画廊独立。";
         if ("content".equals(name)) return "正文内容；默认按 HTML 解析，也可通过 contentFormat 指定其他格式。图片需先上传媒体并将返回的相对 URL 写入正文。";
         if ("contentFormat".equals(name)) return "正文格式：HTML（默认）、MARKDOWN 或 TXT。原文与格式会保留，content 返回供展示的 HTML；Markdown 正文随站点主题变化。";
-        if ("downloadUrl".equals(name)) return "产品主下载链接；上传安装包后填写返回的站内相对 URL，并与 downloadJson 的首项保持一致。";
-        if ("downloadJson".equals(name)) return "下载文件的 JSON 字符串数组，元素可含 id,url,title,fileName,contentType,sizeBytes,sortOrder；首项为主下载文件。";
+        if ("downloadUrl".equals(name)) return "旧版兼容字段；前台按钮请使用 actions。安装包版本由 releases 工具管理。";
+        if ("downloadJson".equals(name)) return "安装包元数据的旧版兼容字段；前台入口使用 actions 数组，版本发布使用 releases 工具。";
         if ("mediaJson".equals(name)) return "展示媒体的 JSON 字符串数组，元素可含 id,url,title,altText,sortOrder。";
         if ("slug".equals(name)) return "唯一页面标识，只允许小写字母、数字和连字符，最长 80 字符。";
         if ("sortOrder".equals(name)) return "官网列表中的排序值，越小越靠前。";
@@ -258,7 +266,7 @@ public class WebsiteAutomationController {
         ((Map<String, Object>) paths.computeIfAbsent(path, ignored -> new LinkedHashMap<String, Object>())).put(method, operation);
     }
     private Map<String, Object> responseSchema(String resource) {
-        if ("products".equals(resource)) return map("type", "object", "properties", map("id", map("type", "integer"), "slug", map("type", "string"), "name", map("type", "string"), "tagline", map("type", "string"), "summary", map("type", "string"), "coverUrl", map("type", "string"), "downloadUrl", map("type", "string"), "downloadJson", map("type", "string"), "mediaJson", map("type", "string"), "content", map("type", "string", "description", "Rendered HTML"), "contentSource", map("type", "string", "description", "Original submitted content"), "contentFormat", map("type", "string", "enum", Arrays.asList("HTML", "MARKDOWN", "TXT")), "status", map("type", "string", "enum", Arrays.asList("DRAFT", "PUBLISHED"))));
+        if ("products".equals(resource)) return map("type", "object", "properties", map("id", map("type", "integer"), "slug", map("type", "string"), "name", map("type", "string"), "tagline", map("type", "string"), "summary", map("type", "string"), "coverUrl", map("type", "string"), "iconUrl", map("type", "string", "description", "Optional product icon from uploaded image media"), "actions", actionsSchema(), "downloadUrl", map("type", "string"), "downloadJson", map("type", "string"), "mediaJson", map("type", "string"), "content", map("type", "string", "description", "Rendered HTML"), "contentSource", map("type", "string", "description", "Original submitted content"), "contentFormat", map("type", "string", "enum", Arrays.asList("HTML", "MARKDOWN", "TXT")), "status", map("type", "string", "enum", Arrays.asList("DRAFT", "PUBLISHED"))));
         if ("articles".equals(resource)) return map("type", "object", "properties", map("id", map("type", "integer"), "slug", map("type", "string"), "category", map("type", "string"), "title", map("type", "string"), "excerpt", map("type", "string"), "coverUrl", map("type", "string"), "content", map("type", "string", "description", "Rendered HTML"), "contentSource", map("type", "string", "description", "Original submitted content"), "contentFormat", map("type", "string", "enum", Arrays.asList("HTML", "MARKDOWN", "TXT")), "seoTitle", map("type", "string"), "seoDescription", map("type", "string"), "status", map("type", "string")));
         if ("pages".equals(resource)) return map("type", "object", "properties", map("id", map("type", "integer"), "slug", map("type", "string"), "title", map("type", "string"), "excerpt", map("type", "string"), "coverUrl", map("type", "string"), "content", map("type", "string", "description", "Rendered HTML"), "contentSource", map("type", "string", "description", "Original submitted content"), "contentFormat", map("type", "string", "enum", Arrays.asList("HTML", "MARKDOWN", "TXT")), "seoTitle", map("type", "string"), "seoDescription", map("type", "string"), "status", map("type", "string")));
         if ("media".equals(resource)) return map("type", "object", "properties", map("id", map("type", "integer"), "url", map("type", "string"), "fileName", map("type", "string"), "contentType", map("type", "string"), "sizeBytes", map("type", "integer"), "title", map("type", "string"), "altText", map("type", "string"), "description", map("type", "string")));

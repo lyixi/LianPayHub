@@ -28,7 +28,7 @@ public class WebsiteMcpGuardService {
     }
 
     public static boolean writes(String name) {
-        return !(name.endsWith("_list") || name.endsWith("_get") || name.endsWith("_read") || name.equals("media_references") || name.equals("media_upload_status") || name.equals("operations_get"));
+        return !(name.endsWith("_list") || name.endsWith("_get") || name.endsWith("_read") || name.equals("media_formats") || name.equals("media_references") || name.equals("media_upload_status") || name.equals("operations_get"));
     }
 
     public Object execute(long keyId, String name, Map<String,Object> args, String idem, Supplier<Object> action, Runnable replayed) {
