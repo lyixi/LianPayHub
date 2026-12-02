@@ -62,21 +62,19 @@ public class WebsiteSiteSettings extends BaseEntity {
             if (entry.getValue() != null && !(entry.getValue() instanceof String))
                 throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "站点字段必须是文本");
             String value = (String) entry.getValue();
-            switch (entry.getKey()) {
-                case "heroTitle": heroTitle = value; break;
-                case "heroDescription": heroDescription = value; break;
-                case "productsHeading": productsHeading = value; break;
-                case "productsIntro": productsIntro = value; break;
-                case "journalHeading": journalHeading = value; break;
-                case "companyHeading": companyHeading = value; break;
-                case "companyDescription": companyDescription = value; break;
-                case "contactHeading": contactHeading = value; break;
-                case "contactDescription": contactDescription = value; break;
-                case "heroCarouselJson": heroCarouselJson = value; break;
-                case "companyPrinciplesJson": companyPrinciplesJson = value; break;
-                case "markdownTheme": markdownTheme = normalizeMarkdownTheme(value); break;
-                default: throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "不支持修改站点字段：" + entry.getKey());
-            }
+            try {
+                java.lang.reflect.Field field=WebsiteSiteSettings.class.getDeclaredField(entry.getKey());
+                if(field.getType()!=String.class)throw new NoSuchFieldException();
+                Column column=field.getAnnotation(Column.class);
+                if(value==null&&column!=null&&!column.nullable())throw new IllegalArgumentException("必填字段不能为空");
+                if(value!=null&&column!=null&&column.columnDefinition().isEmpty()&&value.length()>column.length())throw new IllegalArgumentException("字段过长");
+                if("markdownTheme".equals(entry.getKey()))value=normalizeMarkdownTheme(value);
+                if("themeKey".equals(entry.getKey())&&!java.util.Arrays.asList("forest","graphite").contains(value))throw new IllegalArgumentException("主题无效");
+                if(("heroCarouselJson".equals(entry.getKey())||"companyPrinciplesJson".equals(entry.getKey()))&&value!=null&&!value.trim().isEmpty()){
+                    if(!new com.fasterxml.jackson.databind.ObjectMapper().readTree(value).isArray())throw new IllegalArgumentException("需要 JSON 数组");
+                }
+                field.set(this,value);
+            } catch(Exception ex){throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST,"站点字段无效："+entry.getKey());}
         }
     }
 

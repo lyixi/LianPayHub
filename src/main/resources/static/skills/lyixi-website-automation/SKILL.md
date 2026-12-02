@@ -1,31 +1,38 @@
 ---
 name: lyixi-website-automation
-description: Manage Lyixi official website products, articles, pages, media, and site settings through its API Key-protected automation API. Use when a user supplies the Lyixi website automation OpenAPI URL and an API Key for content operations; do not use for unrelated application or account APIs.
+description: Manage Lyixi website content, files, product releases and consultation leads through its API Key-protected MCP server. Use with a Lyixi website MCP URL and Key; excludes unrelated app and account APIs.
 ---
 
-# Lyixi Website Automation
+# Lyixi Website MCP
 
-Use the OpenAPI URL supplied by the administrator as the current interface contract. This skill describes the workflow; it is not a fixed list of available endpoints. An API Key grants capability, but the user's request determines which changes to make.
+Connect to the administrator's `/mcp/website` MCP endpoint using `Authorization: Bearer <API_KEY>`. The current test endpoint is `http://claw.iwxyi.com:8888/mcp/website`; use an administrator-provided HTTPS endpoint for production. Configure the URL and Key in the MCP client, not in the task prompt. For Codex, the server entry is:
 
-## Connect
+```toml
+[mcp_servers.lyixi_website]
+url = "http://claw.iwxyi.com:8888/mcp/website"
+http_headers = { Authorization = "Bearer <API_KEY>" }
+```
 
-1. Obtain the HTTPS OpenAPI URL and API Key through the user's approved secret channel. Keep the Key in a runtime secret or environment variable. Never put it in this skill, source files, logs, URLs, screenshots, or final replies. Do not print request headers or run verbose HTTP tracing.
-2. Fetch the OpenAPI document with `X-API-Key: <key>`. Read `x-key` and `paths`; the document lists only the current Key's permissions. Follow the documented request and response schemas, including the server URL and any `productSlug` query parameter. Re-fetch after a permission or scope change.
-3. Send the same header on each API call. A successful API response has `code: 0`; also check HTTP status. A `401` / business code `1401` means the Key is invalid, disabled, or expired. A `403` means the operation or product is outside its scope. Stop and report these conditions; do not try another credential or endpoint.
+Replace the placeholder with a Key issued in the website admin's API Key page, with only the permissions needed for the task. Keep the Key in a runtime secret; never put it in source, URLs, logs, screenshots, or final replies. The server lists only tools allowed for this Key. Do not call an unavailable tool or try another credential after an authorization error.
 
-## Make Changes
+Use `tools/list` to inspect the current tool names, input schemas, and descriptions. Re-list after a Key permission change. Product-scoped Keys can act only on their allowed product slugs; media upload also requires `productSlug` for such Keys.
 
-- Identify the requested resource and target slug. Read the current item when the Key permits it. For updates, send only fields the user asked to change; omitted PATCH fields stay unchanged. Preserve unrelated content and media references.
-- Create products, articles, and pages as drafts. Treat publishing, withdrawing, deleting, and site-wide changes as separate actions governed by the user's request. A Key's `*.publish` or `*.delete` permission alone is not an instruction to use it. Updating published content also requires `*.publish` permission. Published items must be withdrawn before deletion.
-- Upload local images, GIFs, videos, and supported packages with the documented multipart media endpoint. Use the returned media URL or metadata in content. A product-scoped Key must supply an allowed `productSlug` when uploading. External URLs inserted directly into content are not automatically imported into the media library.
-- For content, send `content` with optional `contentFormat`: `HTML` (default), `MARKDOWN`, or `TXT`. Markdown supports headings, links, lists, fenced code, blockquotes, and GFM tables; it is rendered to safe HTML by the server and styled with the site's selected Markdown theme. TXT is escaped and displayed with line breaks. Read-back `content` is rendered HTML; `contentSource` preserves the submitted source and `contentFormat` identifies its format.
-- In the website admin editor, switch to **Markdown 源码** to paste Markdown directly, or import a `.md` file. Save and reopen to continue editing the preserved Markdown source; switching back to rich text discards unsaved source edits.
-- For a local Markdown file with local images, upload each image first through the media API, replace each local image reference in the Markdown with the returned relative media URL, then submit the Markdown text in `content` and `contentFormat: "MARKDOWN"`. A Markdown file upload alone does not include its referenced local assets.
-- Admins can choose `markdownTheme` (`classic`, `compact`, or `editorial`) through the site settings API. This setting affects converted Markdown blocks and does not restyle existing HTML content.
-- Check both the returned `code` and `data`. If read permission is available, fetch the changed item after writing and verify its fields and status. Otherwise verify the write response and state the verification limit.
+Create products, articles, and pages as drafts, then publish according to the user's instructions. A standing authorization for unattended publishing covers only the specified sources, products, and publishing rules; do not infer it from broad API Key permissions alone. Updating published content also requires publish permission; withdraw before deletion. Read the current item before changing it when a read tool is available. Send only the fields to change on update; omitted fields remain unchanged.
 
-## Recover From Errors
+For Markdown, send `content` and `contentFormat: "MARKDOWN"`. The server preserves the source in `contentSource`, returns rendered HTML in `content`, and applies the site's current Markdown theme on the website. `HTML` and `TXT` are also supported. In the admin editor, Markdown can be pasted directly in the Markdown source mode.
 
-- `X-Request-Id` correlates an API call with the audit log; it is **not** an idempotency key. Do not automatically replay a POST, PATCH, DELETE, media upload, or status change after a timeout or lost response.
-- After an uncertain create, read by slug if allowed; after an uncertain update or status change, read the target; after an uncertain media upload, inspect the media list if allowed. Retry only when the result is known and the retry is still necessary. If the Key lacks the needed read permission, report the uncertain outcome instead of guessing.
-- On a conflict (`409`), re-read before proposing another write. On rate limiting (`429`), wait according to the response and retry only when the operation's outcome is known. Report the request ID, endpoint, and status for failures, without exposing the Key.
+To upload a local image, GIF, video, or supported package up to 20 MB, call `media_upload` with `fileName`, `contentType`, and Base64 encoded bytes in `dataBase64`. For larger files, call `media_upload_start` with the exact byte size, send sequential Base64 chunks of at most 8 MB through `media_upload_chunk` using the returned offset, then call `media_upload_finish`. `media_upload_cancel` discards an unfinished upload. Replace local Markdown image paths with the returned relative media URL before creating or updating content. An uploaded Markdown file does not bring its local images along automatically.
+
+Every write requires a stable `idempotencyKey` argument (or `Idempotency-Key` HTTP header). Reuse it with identical tool arguments after a timeout; a committed success is replayed without repeating the write. Reusing a committed key for different arguments returns conflict. `operations_get` with `operationKey` returns this Key's stored success result; `NOT_FOUND` means no committed success was found, and the original call may still be running. Retry with the original key rather than creating a new key. Successful results are retained in the database across restarts. A failed database transaction does not reserve the key.
+
+Read a resource before changing, publishing, withdrawing, or deleting it, and pass its `revision` as `expectedRevision`. A conflict means the resource changed; read again and reassess the intended edit. Request permission to read as well as write when configuring a new Key. List tools accept zero-based `page` and `size` (default 20, maximum 100); continue until a short or empty page.
+
+For product releases, upload the installer first and compare its returned `sha256` with a locally computed SHA-256. Call `releases_create` with `slug`, `channel`, `version`, `mediaId`, and `sha256` to store the release. It does not change the product. Then call `releases_activate` with its `id`, product `slug`, and the **product** revision as `expectedRevision`. Activation updates the channel's entry in `downloadJson` and the primary `downloadUrl` in one database transaction. Activate an earlier release ID to roll back. `releases_deactivate` withdraws that channel; `releases_delete` removes only an inactive history record and uses the **release** revision. Activation and withdrawal also require `products.update`, and published products require `products.publish`.
+
+For manually supplied download links, `downloadUrl` is primary and `downloadJson` is a JSON **string** containing an array of download entries with `id`, `url`, `title`, `fileName`, `contentType`, `sizeBytes`, and `sortOrder`. Keep the primary URL consistent with the first entry. `media_get` returns file metadata and SHA-256. `media_references` lists using content and retained release records; `media_delete` refuses referenced files. Retain old packages while release history is needed for rollback.
+
+Use `media_upload_status` to recover the current byte offset before resuming chunks. Sessions expire after one idle hour and do not survive a server restart; start a new session when absent. An incomplete finish keeps the session available. Uploads are limited to three active sessions per Key and 2 GiB per file (also subject to server storage limits).
+
+For unattended runs, reconcile the approved source with the current website state before writing. Prefer stable slugs, compare content and file metadata to skip unchanged items, and process one product or article at a time so failures stay isolated. Record the source revision and MCP request IDs in the run log. Verify uploaded files and changed content through read tools after each write. Stop a failed item and report it; do not blindly retry writes with unknown outcomes. The MCP server supplies tools but does not itself schedule or run an AI agent.
+
+Check `result.isError`, then `result.structuredContent.data`. Errors include a stable business `code`, `message`, and `requestId`; malformed JSON-RPC or arguments use JSON-RPC errors. Send `runId`, `sourceRevision`, and `changeReason` on writes to explain the operation in the audit trail. `audit_list` reads this Key's calls and supports `runId` and `failuresOnly`. `key_read` reports its permissions and product scope. Handle `403` by reporting missing scope, `409` by reconciling state, and `429` by waiting before retrying with the original idempotency key. A request ID identifies a call for audit; it is separate from idempotency.

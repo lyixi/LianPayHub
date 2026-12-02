@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
-import com.lianpayhub.config.WebsiteAutomationInterceptor;
 import com.lianpayhub.domain.website.*;
 import com.lianpayhub.service.website.WebsiteAutomationKeyService;
 import com.lianpayhub.service.website.WebsiteAutomationKeyService.Key;
@@ -17,18 +16,19 @@ import javax.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-@RestController
-@RequestMapping("/automation/website")
+@org.springframework.stereotype.Component
 public class WebsiteAutomationController {
+    public static final String KEY_ATTRIBUTE = "websiteAutomationKey";
     private final WebsiteAutomationKeyService keys;
     private final WebsiteContentService content;
     private final WebsiteMediaService media;
     private final AdminWebsiteController admin;
     private final ObjectMapper mapper;
+    private final javax.validation.Validator validator;
 
     public WebsiteAutomationController(WebsiteAutomationKeyService keys, WebsiteContentService content,
-            WebsiteMediaService media, AdminWebsiteController admin, ObjectMapper mapper) {
-        this.keys = keys; this.content = content; this.media = media; this.admin = admin; this.mapper = mapper;
+            WebsiteMediaService media, AdminWebsiteController admin, ObjectMapper mapper, javax.validation.Validator validator) {
+        this.keys = keys; this.content = content; this.media = media; this.admin = admin; this.mapper = mapper; this.validator=validator;
     }
 
     @GetMapping("/openapi.json") public Map<String, Object> openApi(HttpServletRequest request) {
@@ -141,7 +141,9 @@ public class WebsiteAutomationController {
         Key key = key(request);
         if (!key.productSlugs.isEmpty() && productSlug == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "限定产品的 Key 上传资源时必须指定 productSlug");
         if (productSlug != null) keys.require(key, "media.upload", productSlug);
-        return ApiResponse.ok(media.upload(file, file.getOriginalFilename(), null, null));
+        WebsiteMedia asset=media.upload(file, file.getOriginalFilename(), null, null);
+        asset.setProductSlug(productSlug);
+        return ApiResponse.ok(asset);
     }
     @PatchMapping("/media/{id}") public ApiResponse<WebsiteMedia> updateMedia(@PathVariable Long id, @RequestBody Map<String, Object> patch) {
         WebsiteMedia current = media.list().stream().filter(item -> item.getId().equals(id)).findFirst()
@@ -157,7 +159,7 @@ public class WebsiteAutomationController {
         return ApiResponse.ok(content.patchAutomationSite(patch));
     }
 
-    private Key key(HttpServletRequest request) { return (Key) request.getAttribute(WebsiteAutomationInterceptor.KEY_ATTRIBUTE); }
+    private Key key(HttpServletRequest request) { return (Key) request.getAttribute(KEY_ATTRIBUTE); }
     private Map<String, Object> productView(WebsiteProduct item) {
         Map<String, Object> value = new LinkedHashMap<String, Object>();
         value.put("id", item.getId()); value.put("slug", item.getSlug()); value.put("name", item.getName());
@@ -206,7 +208,9 @@ public class WebsiteAutomationController {
             if (!allowed.contains(entry.getKey())) throw badRequest("不支持修改字段：" + entry.getKey());
             values.put(entry.getKey(), entry.getValue());
         }
-        return mapper.convertValue(values, type);
+        T result=mapper.convertValue(values,type);
+        if(!validator.validate(result).isEmpty())throw badRequest("必填字段不能为空或格式无效");
+        return result;
     }
     private Map<String, Object> schema(String resource, boolean create) {
         Map<String, Object> properties = new LinkedHashMap<String, Object>();
@@ -232,7 +236,9 @@ public class WebsiteAutomationController {
     private String fieldDescription(String name) {
         if ("content".equals(name)) return "正文内容；默认按 HTML 解析，也可通过 contentFormat 指定其他格式。图片需先上传媒体并将返回的相对 URL 写入正文。";
         if ("contentFormat".equals(name)) return "正文格式：HTML（默认）、MARKDOWN 或 TXT。原文与格式会保留，content 返回供展示的 HTML；Markdown 正文随站点主题变化。";
-        if ("mediaJson".equals(name) || "downloadJson".equals(name)) return "JSON 字符串数组，元素可含 id,url,title,altText,fileName,contentType,sizeBytes,sortOrder。";
+        if ("downloadUrl".equals(name)) return "产品主下载链接；上传安装包后填写返回的站内相对 URL，并与 downloadJson 的首项保持一致。";
+        if ("downloadJson".equals(name)) return "下载文件的 JSON 字符串数组，元素可含 id,url,title,fileName,contentType,sizeBytes,sortOrder；首项为主下载文件。";
+        if ("mediaJson".equals(name)) return "展示媒体的 JSON 字符串数组，元素可含 id,url,title,altText,sortOrder。";
         if ("slug".equals(name)) return "唯一页面标识，只允许小写字母、数字和连字符，最长 80 字符。";
         if ("sortOrder".equals(name)) return "官网列表中的排序值，越小越靠前。";
         return "";

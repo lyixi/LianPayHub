@@ -40,8 +40,9 @@ public class AdminWebsiteAutomationKeyController {
     @PatchMapping("/{id}/status") public ApiResponse<Void> status(@PathVariable long id, @RequestBody KeyStatusRequest request) { if (request == null || request.enabled == null) throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST, "enabled 必须是布尔值"); keys.setEnabled(id, request.enabled); return ApiResponse.ok(null); }
     @DeleteMapping("/{id}") public ApiResponse<Void> delete(@PathVariable long id) { keys.deleteDisabled(id); return ApiResponse.ok(null); }
     @GetMapping("/calls") public ApiResponse<List<Map<String, Object>>> calls(@RequestParam(required = false) Long keyId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(keys.calls(keyId, page, size));
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String runId, @RequestParam(defaultValue = "false") boolean failuresOnly) {
+        return ApiResponse.ok(keys.calls(keyId, page, size,runId,failuresOnly));
     }
     public static class CreateKeyRequest {
         @NotBlank public String name;

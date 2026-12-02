@@ -1,7 +1,6 @@
 package com.lianpayhub;
 
 import com.lianpayhub.common.error.BusinessException;
-import com.lianpayhub.config.WebsiteAutomationInterceptor;
 import com.lianpayhub.service.website.WebsiteAutomationKeyService;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -44,14 +43,4 @@ class WebsiteAutomationKeyServiceTest {
         assertEquals(64, String.valueOf(values.getAllValues().get(2)).length());
     }
 
-    @Test void mapsEveryResourceActionToItsOwnPermission() {
-        assertEquals("products.read", WebsiteAutomationInterceptor.permission("GET", "/automation/website/products/demo"));
-        assertEquals("products.create", WebsiteAutomationInterceptor.permission("POST", "/automation/website/products"));
-        assertEquals("products.update", WebsiteAutomationInterceptor.permission("PATCH", "/automation/website/products/demo"));
-        assertEquals("products.delete", WebsiteAutomationInterceptor.permission("DELETE", "/automation/website/products/demo"));
-        assertEquals("products.publish", WebsiteAutomationInterceptor.permission("PATCH", "/automation/website/products/demo/status"));
-        assertEquals("media.delete", WebsiteAutomationInterceptor.permission("DELETE", "/automation/website/media/12"));
-        assertNull(WebsiteAutomationInterceptor.permission("POST", "/automation/website/products/demo/status"));
-        assertNull(WebsiteAutomationInterceptor.permission("GET", "/automation/website/unknown"));
-    }
 }

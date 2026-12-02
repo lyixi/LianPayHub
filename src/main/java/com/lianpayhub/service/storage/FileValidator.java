@@ -125,10 +125,10 @@ public class FileValidator {
     }
 
     private byte[] readHeader(MultipartFile file) {
-        try {
+        try (java.io.InputStream input=file.getInputStream()) {
             byte[] buf = new byte[MAGIC_READ_BYTES];
-            int read = file.getInputStream().read(buf);
-            return Arrays.copyOf(buf, read);
+            int read = input.read(buf);
+            return Arrays.copyOf(buf, Math.max(0,read));
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "文件读取失败");
         }

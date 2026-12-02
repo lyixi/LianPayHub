@@ -16,7 +16,8 @@ public class WebsiteAutomationKeyService {
             "products.read", "products.create", "products.update", "products.delete", "products.publish",
             "articles.read", "articles.create", "articles.update", "articles.delete", "articles.publish",
             "pages.read", "pages.create", "pages.update", "pages.delete", "pages.publish",
-            "media.read", "media.upload", "media.update", "media.delete", "site.read", "site.update"));
+            "media.read", "media.upload", "media.update", "media.delete", "site.read", "site.update",
+            "leads.read", "leads.update", "releases.read", "releases.create", "releases.activate", "releases.delete", "audit.read"));
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
 
@@ -31,7 +32,7 @@ public class WebsiteAutomationKeyService {
         for (String slug : scopes) if (slug == null || !slug.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || slug.length() > 80)
             throw new BusinessException(ErrorCode.BAD_REQUEST, "产品范围格式不正确");
         if (!scopes.isEmpty()) {
-            if (permissions.stream().anyMatch(p -> !p.startsWith("products.") && !"media.upload".equals(p)))
+            if (permissions.stream().anyMatch(p -> !p.startsWith("products.") && !p.startsWith("releases.") && !p.startsWith("media.") && !"audit.read".equals(p)))
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "指定产品范围的 Key 只能授权产品和媒体接口");
         }
         if (expiresAt != null && !expiresAt.isAfter(LocalDateTime.now()))
@@ -84,6 +85,7 @@ public class WebsiteAutomationKeyService {
         if (!key.productSlugs.isEmpty() && productSlug != null && !key.productSlugs.contains(productSlug))
             throw new BusinessException(ErrorCode.FORBIDDEN, "API Key 无权操作该产品");
     }
+    public void rateLimit(Key key){Integer calls=jdbc.queryForObject("SELECT COUNT(*) FROM website_automation_call WHERE key_id=? AND created_at>DATE_SUB(NOW(),INTERVAL 1 MINUTE)",Integer.class,key.id);if(calls!=null&&calls>=300)throw new BusinessException(ErrorCode.RATE_LIMITED,"当前 Key 每分钟最多调用 300 次，请稍后重试");}
 
     private boolean enabled(Object value) {
         if (value instanceof Boolean) return (Boolean) value;
@@ -96,12 +98,17 @@ public class WebsiteAutomationKeyService {
                 keyId, truncate(requestId, 128), method, truncate(path, 512), truncate(remoteIp, 64), truncate(userAgent, 255), status, durationMs);
     }
 
+    public void auditDetails(String requestId, String runId, String revision, String reason, String idem, boolean replayed) {
+        jdbc.update("UPDATE website_automation_call SET run_id=?,source_revision=?,change_reason=?,idempotency_key=?,replayed=? WHERE request_id=?",truncate(runId,128),truncate(revision,128),truncate(reason,500),truncate(idem,128),replayed,requestId);
+    }
+
     public List<Map<String, Object>> calls(Long keyId, int page, int size) {
+        return calls(keyId,page,size,null,false);
+    }
+    public List<Map<String,Object>> calls(Long keyId,int page,int size,String runId,boolean failuresOnly){
         int safeSize = Math.min(100, Math.max(1, size));
         int offset = Math.min(1_000_000, Math.max(0, page)) * safeSize;
-        return keyId == null
-                ? jdbc.queryForList("SELECT id,key_id,request_id,method,path,remote_ip,user_agent,status_code,duration_ms,created_at FROM website_automation_call ORDER BY id DESC LIMIT ? OFFSET ?", safeSize, offset)
-                : jdbc.queryForList("SELECT id,key_id,request_id,method,path,remote_ip,user_agent,status_code,duration_ms,created_at FROM website_automation_call WHERE key_id=? ORDER BY id DESC LIMIT ? OFFSET ?", keyId, safeSize, offset);
+        return jdbc.queryForList("SELECT * FROM website_automation_call WHERE (? IS NULL OR key_id=?) AND (? IS NULL OR run_id=?) AND (?=0 OR status_code>=400) ORDER BY id DESC LIMIT ? OFFSET ?",keyId,keyId,runId,runId,failuresOnly?1:0,safeSize,offset);
     }
 
     private String truncate(String value, int max) { return value == null ? null : value.substring(0, Math.min(value.length(), max)); }
