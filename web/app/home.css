@@ -72,7 +72,6 @@ body:has(.official-home) .mobile-site-nav{background:#14282c;color:#edf3ed}
 @media(max-width:620px){.official-home .product-catalog.has-two .product-item .product-item-glass{grid-template-columns:1fr;height:390px}.official-home .journal-grid.is-single .journal-card h3{font-size:25px}}
 body:has(.official-home){background:#14282c}
 body:has(.official-home) .mobile-nav-toggle{color:#eef1e8!important;background:transparent}
-body:has(.official-home) .nav-actions .icon-button{display:none}
 body:has(.official-home) .footer{border-top:1px solid #36504d;color:#eef1e8}
 body:has(.official-home) .footer p,body:has(.official-home) .footer a,body:has(.official-home) .footer>div>span,body:has(.official-home) .footer>small{color:#b4c5bc}
 body:has(.official-home) .footer a:hover{color:#f39b7e}

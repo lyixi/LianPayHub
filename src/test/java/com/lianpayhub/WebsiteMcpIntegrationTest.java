@@ -90,6 +90,23 @@ class WebsiteMcpIntegrationTest {
         call(secret,"products_delete",target(secret,"products","mcp-cross-platform"));
     }
 
+    @Test void descriptionsCanBeClearedWithoutChangingIdentity() throws Exception {
+        String secret=key(WebsiteAutomationKeyService.PERMISSIONS,null);
+        JsonNode created=call(secret,"products_create",args("slug","mcp-empty-copy","name","Optional copy"));
+        assertEquals("",created.path("tagline").asText());
+        JsonNode updated=call(secret,"products_update",target(secret,"products","mcp-empty-copy").put("tagline","   ").put("summary","").put("content",""));
+        assertEquals("",updated.path("tagline").asText());
+        assertEquals("Optional copy",updated.path("name").asText());
+        call(secret,"products_delete",target(secret,"products","mcp-empty-copy"));
+        JsonNode before=call(secret,"site_read",args());
+        ObjectNode clear=args("expectedRevision",before.path("revision").asText(),"heroTitle","","heroDescription","","productsIntro","","companyDescription","","contactDescription","");
+        JsonNode blank=call(secret,"site_update",clear);
+        assertEquals("",blank.path("heroTitle").asText());assertEquals("",blank.path("heroDescription").asText());
+        ObjectNode restore=args("expectedRevision",blank.path("revision").asText());
+        for(String field:Arrays.asList("heroTitle","heroDescription","productsIntro","companyDescription","contactDescription"))restore.set(field,before.path(field));
+        call(secret,"site_update",restore);
+    }
+
     @Test void productButtonsAreTypedSafeOrderedAndPreserved() throws Exception {
         String secret=key(WebsiteAutomationKeyService.PERMISSIONS,null);
         List<ObjectNode> actions=Arrays.asList(args("label","下载安装包","url",""),args("label","查看官网","url","https://example.com/site"));

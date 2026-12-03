@@ -2,6 +2,7 @@
 
 import DOMPurify from "dompurify";
 import { useMemo } from "react";
+import { hasRichContent } from "@/lib/site-api";
 
 function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
@@ -30,6 +31,6 @@ export function RichTextContent({ content, className = "" }: { content?: string;
 
   const linkedHtml = useMemo(() => enforceSafeLinks(safeHtml), [safeHtml]);
 
-  if (!linkedHtml) return null;
+  if (!hasRichContent(linkedHtml)) return null;
   return <div className={`rich-text-content ${className}`} dangerouslySetInnerHTML={{ __html: linkedHtml }}/>;
 }

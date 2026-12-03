@@ -1,0 +1,101 @@
+/* Shared admin controls. Geometry is authoritative here because legacy page styles
+   are loaded before this file. Color variants preserve primary/secondary intent. */
+:is(.admin-shell,.admin-drawer,.admin-login){
+  --control-height:40px;
+  --control-height-small:32px;
+  --control-radius:8px;
+  --control-padding:14px;
+  --control-gap:8px;
+  --control-font:13px;
+  --control-line:20px;
+  --control-outline:#a64034;
+}
+.admin-login{
+  --accent:#a64034;
+  --text-primary:#1e2927;
+  --text-secondary:#52635c;
+  --text-tertiary:#5f7369;
+  --border-strong:#b6c5bb;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.admin-primary,.admin-secondary,.admin-preview-link,.asset-direct-upload,.asset-select-button){
+  box-sizing:border-box;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  flex-direction:row!important;
+  gap:var(--control-gap)!important;
+  height:var(--control-height)!important;
+  min-height:var(--control-height)!important;
+  max-height:var(--control-height)!important;
+  width:auto!important;
+  margin:0!important;
+  padding:0 var(--control-padding)!important;
+  border:1px solid var(--border-strong,#b6c5bb)!important;
+  border-radius:var(--control-radius)!important;
+  font-family:var(--font-inter),"Noto Sans SC","PingFang SC",sans-serif!important;
+  font-size:var(--control-font)!important;
+  font-weight:600!important;
+  line-height:var(--control-line)!important;
+  letter-spacing:0!important;
+  text-decoration:none;
+  white-space:nowrap;
+  vertical-align:middle;
+  flex-shrink:0;
+  cursor:pointer;
+  transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease!important;
+  transform:none!important;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) .admin-primary{
+  border-color:var(--accent,#a64034)!important;
+  background:var(--accent,#a64034)!important;
+  color:#fff!important;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.admin-secondary,.admin-preview-link,.asset-direct-upload,.asset-select-button){
+  background:#fff!important;color:var(--text-primary,#1e2927)!important;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) .admin-primary:enabled:hover{background:#873126!important;border-color:#873126!important}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.admin-secondary,.admin-preview-link,.asset-direct-upload,.asset-select-button):not(:disabled):hover{background:#edf1ed!important;border-color:#91a499!important}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(button,a,input,select,textarea,[role=button]):focus-visible,
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.asset-direct-upload,.site-upload-button,.product-action-upload,.upload-button):focus-within{
+  outline:2px solid var(--control-outline);outline-offset:3px;box-shadow:none;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.admin-primary,.admin-secondary,.asset-select-button):disabled,
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.asset-direct-upload.is-busy,.upload-button.is-busy){opacity:.5!important;cursor:not-allowed}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(.admin-primary,.admin-secondary,.admin-preview-link,.asset-direct-upload,.asset-select-button)>svg{width:16px;height:16px;flex-shrink:0}
+.admin-shell .admin-topbar>.admin-topbar-actions,#admin-page-actions,.admin-save-actions,.dashboard-actions,.view-toolbar,.product-editor-actions,.asset-field-actions{align-items:center;gap:8px}
+/* Only icon-only actions use a square hit area; list actions use a compact size. */
+:is(.admin-shell,.admin-drawer) :is(.mobile-menu,.editor-close,.site-link-tools button,.carousel-card-order button,.row-buttons button:has(svg):not(:has(span)),.product-action-delete,.product-action-grip){
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+  height:var(--control-height-small);min-height:var(--control-height-small);width:var(--control-height-small);min-width:var(--control-height-small);padding:0;border-radius:var(--control-radius);flex-shrink:0;
+}
+.admin-shell .admin-topbar .mobile-menu{height:var(--control-height);min-height:var(--control-height);width:var(--control-height);min-width:var(--control-height);border:1px solid var(--border-strong);background:#fff}
+@media(min-width:981px){.admin-shell .admin-topbar .mobile-menu{display:none}}
+.admin-shell .row-buttons button:not(:has(svg)){height:var(--control-height-small);min-height:var(--control-height-small);padding:0 10px;font-size:12px;line-height:20px;border-radius:var(--control-radius)}
+/* Text fields and selects share the same baseline across settings and drawers. */
+:is(.admin-shell,.admin-drawer,.admin-login) :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),select,textarea){
+  box-sizing:border-box;border:1px solid var(--border-strong,#b6c5bb);border-radius:var(--control-radius);
+  background:#fff;color:var(--text-primary,#1e2927);font-family:var(--font-inter),"Noto Sans SC","PingFang SC",sans-serif;font-size:var(--control-font);line-height:var(--control-line);letter-spacing:0;
+}
+:is(.admin-shell,.admin-drawer,.admin-login) :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),select){
+  height:var(--control-height)!important;min-height:var(--control-height)!important;padding:0 12px!important;
+}
+:is(.admin-shell,.admin-drawer) textarea:not(.rich-source-editor){min-height:80px;padding:10px 12px}
+:is(.admin-shell,.admin-drawer) :is(input,textarea)::placeholder{color:#627168;opacity:1}
+:is(.admin-shell,.admin-drawer) :is(input,select,textarea):disabled{background:#f0f3f0;color:#66756d;cursor:not-allowed}
+:is(.admin-shell,.admin-drawer) :is(input,select,textarea)[aria-invalid=true]{border-color:#a64034}
+:is(.admin-shell,.admin-drawer) :is(.product-field-grid,.content-copy-grid,.carousel-field-grid,.site-setting-grid){gap:16px}
+:is(.admin-shell,.admin-drawer) :is(.product-field-grid,.content-copy-grid,.carousel-field-grid,.site-setting-grid) label{font-size:13px;line-height:20px}
+.admin-shell .admin-topbar h1{font-family:var(--font-inter),"Noto Sans SC","PingFang SC",sans-serif!important}
+.admin-shell :is(.view-toolbar,.dashboard-actions){gap:8px}
+.admin-shell :is(.content-workspace>header h3,.site-setting-group h3){font-size:16px;line-height:24px;font-weight:650}
+.admin-shell :is(.admin-card,.admin-table){border-radius:var(--control-radius)}
+.admin-login .admin-primary{width:100%!important}
+@media(max-width:620px){
+ :is(.admin-shell,.admin-drawer,.admin-login){--control-height:44px;--control-height-small:36px;--control-padding:12px}
+ .admin-shell .admin-topbar-actions{gap:8px}
+ .admin-shell .admin-topbar .admin-preview-link{display:inline-flex!important;width:var(--control-height)!important;padding:0!important;font-size:0!important;gap:0!important}
+ .admin-shell .admin-save-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .admin-shell .admin-topbar{gap:10px}
+ .admin-shell .admin-save-actions{gap:0}
+}
+@media(prefers-reduced-motion:reduce){:is(.admin-shell,.admin-drawer) :is(button,a){transition:none!important}}

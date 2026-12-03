@@ -7,6 +7,7 @@ import javax.persistence.*;
 @Table(name = "website_site_settings")
 public class WebsiteSiteSettings extends BaseEntity {
     @Id private Long id;
+    @javax.validation.constraints.NotBlank @javax.validation.constraints.Size(max=80)
     @Column(nullable=false,length=80) private String name;
     @Column(name="english_name",length=120) private String englishName;
     @Column(name="hero_eyebrow",length=120) private String heroEyebrow;
@@ -53,6 +54,31 @@ public class WebsiteSiteSettings extends BaseEntity {
     @Column(name="theme_key",length=32) private String themeKey = "graphite";
     @Column(name="markdown_theme",length=32,nullable=false) private String markdownTheme = "classic";
 
+    @Column(name="brand_name",length=80) private String brandName = "懒一夕";
+    @Column(name="logo_url",length=512) private String logoUrl = "/brand/favicon.png";
+    @Column(name="favicon_url",length=512) private String faviconUrl = "/brand/favicon.png";
+    @Column(name="seo_title",length=200) private String seoTitle = "";
+    @Column(name="seo_description",length=600) private String seoDescription = "";
+    @Column(name="seo_keywords",length=600) private String seoKeywords = "";
+    @Column(name="social_image_url",length=512) private String socialImageUrl = "";
+    @Column(name="footer_signature",length=160) private String footerSignature = "LYIXI · HANGZHOU";
+    @Column(name="hero_action_label",length=80) private String heroActionLabel = "了解更多";
+    @Column(name="product_action_label",length=80) private String productActionLabel = "了解产品";
+    @Column(name="company_action_label",length=80) private String companyActionLabel = "了解公司";
+    @Column(name="journal_action_label",length=80) private String journalActionLabel = "全部文章";
+    @Column(name="contact_action_label",length=80) private String contactActionLabel = "写信给我们";
+    @Column(name="news_heading",length=200) private String newsHeading = "产品如何生长，我们如何判断。";
+    @Column(name="news_intro",length=600) private String newsIntro = "";
+    @Column(name="products_empty_title",length=200) private String productsEmptyTitle = "产品正在整理中。";
+    @Column(name="journal_empty_title",length=200) private String journalEmptyTitle = "文章即将更新";
+    @Column(name="journal_empty_description",length=600) private String journalEmptyDescription = "产品进展与团队动态将在这里持续发布。";
+    @Column(name="footer_products_heading",length=80) private String footerProductsHeading = "产品";
+    @Column(name="footer_links_heading",length=80) private String footerLinksHeading = "公司";
+    @Column(name="footer_contact_heading",length=80) private String footerContactHeading = "联系";
+    @Column(name="footer_all_products_label",length=80) private String footerAllProductsLabel = "查看全部产品";
+    @Column(name="navigation_json",columnDefinition="TEXT") private String navigationJson = "[{\"label\":\"产品\",\"url\":\"/#products\"},{\"label\":\"公司\",\"url\":\"/about\"},{\"label\":\"动态\",\"url\":\"/news\"},{\"label\":\"联系\",\"url\":\"/#contact\"}]";
+    @Column(name="footer_links_json",columnDefinition="TEXT") private String footerLinksJson = "[{\"label\":\"关于我们\",\"url\":\"/about\"},{\"label\":\"企业文化\",\"url\":\"/culture\"},{\"label\":\"新闻动态\",\"url\":\"/news\"}]";
+
     protected WebsiteSiteSettings() {}
 
     public WebsiteSiteSettings(Long id) { this.id = id; }
@@ -73,6 +99,7 @@ public class WebsiteSiteSettings extends BaseEntity {
                 if(("heroCarouselJson".equals(entry.getKey())||"companyPrinciplesJson".equals(entry.getKey()))&&value!=null&&!value.trim().isEmpty()){
                     if(!new com.fasterxml.jackson.databind.ObjectMapper().readTree(value).isArray())throw new IllegalArgumentException("需要 JSON 数组");
                 }
+                validateDisplayField(entry.getKey(),value);
                 field.set(this,value);
             } catch(Exception ex){throw new com.lianpayhub.common.error.BusinessException(com.lianpayhub.common.error.ErrorCode.BAD_REQUEST,"站点字段无效："+entry.getKey());}
         }
@@ -106,6 +133,77 @@ public class WebsiteSiteSettings extends BaseEntity {
         this.contactEyebrow=contactEyebrow;this.footerCopyright=footerCopyright;this.icpNumber=icpNumber;
         this.themeKey = "forest".equals(themeKey) ? "forest" : "graphite";
     }
+
+    private static void validateDisplayField(String name,String value) throws Exception {
+        if ("name".equals(name) && (value==null || value.trim().isEmpty())) throw new IllegalArgumentException("公司名称不能为空");
+        if (java.util.Arrays.asList("logoUrl","faviconUrl","socialImageUrl").contains(name) && value!=null && !value.trim().isEmpty()
+                && !ProductActions.safeUrl(value)) throw new IllegalArgumentException("图片地址无效");
+        if ("navigationJson".equals(name) || "footerLinksJson".equals(name)) {
+            if (value==null || value.trim().isEmpty()) return;
+            com.fasterxml.jackson.databind.JsonNode items=new com.fasterxml.jackson.databind.ObjectMapper().readTree(value);
+            if (!items.isArray() || items.size()>20) throw new IllegalArgumentException("最多 20 个链接");
+            for (com.fasterxml.jackson.databind.JsonNode item:items) {
+                if (!item.isObject() || !item.path("label").isTextual() || item.path("label").asText().trim().isEmpty()
+                        || item.path("label").asText().length()>80 || !item.path("url").isTextual()
+                        || item.path("url").asText().length()>2048 || !ProductActions.safeUrl(item.path("url").asText()))
+                    throw new IllegalArgumentException("链接标题或地址无效");
+            }
+        }
+    }
+
+    public void copyDisplaySettings(WebsiteSiteSettings input) {
+        java.util.Map<String,Object> patch=new java.util.LinkedHashMap<>();
+        patch.put("brandName",input.getBrandName());
+        patch.put("logoUrl",input.getLogoUrl());
+        patch.put("faviconUrl",input.getFaviconUrl());
+        patch.put("seoTitle",input.getSeoTitle());
+        patch.put("seoDescription",input.getSeoDescription());
+        patch.put("seoKeywords",input.getSeoKeywords());
+        patch.put("socialImageUrl",input.getSocialImageUrl());
+        patch.put("footerSignature",input.getFooterSignature());
+        patch.put("heroActionLabel",input.getHeroActionLabel());
+        patch.put("productActionLabel",input.getProductActionLabel());
+        patch.put("companyActionLabel",input.getCompanyActionLabel());
+        patch.put("journalActionLabel",input.getJournalActionLabel());
+        patch.put("contactActionLabel",input.getContactActionLabel());
+        patch.put("newsHeading",input.getNewsHeading());
+        patch.put("newsIntro",input.getNewsIntro());
+        patch.put("productsEmptyTitle",input.getProductsEmptyTitle());
+        patch.put("journalEmptyTitle",input.getJournalEmptyTitle());
+        patch.put("journalEmptyDescription",input.getJournalEmptyDescription());
+        patch.put("footerProductsHeading",input.getFooterProductsHeading());
+        patch.put("footerLinksHeading",input.getFooterLinksHeading());
+        patch.put("footerContactHeading",input.getFooterContactHeading());
+        patch.put("footerAllProductsLabel",input.getFooterAllProductsLabel());
+        patch.put("navigationJson",input.getNavigationJson());
+        patch.put("footerLinksJson",input.getFooterLinksJson());
+        applyAutomationPatch(patch);
+    }
+
+    public String getBrandName(){return brandName;}
+    public String getLogoUrl(){return logoUrl;}
+    public String getFaviconUrl(){return faviconUrl;}
+    public String getSeoTitle(){return seoTitle;}
+    public String getSeoDescription(){return seoDescription;}
+    public String getSeoKeywords(){return seoKeywords;}
+    public String getSocialImageUrl(){return socialImageUrl;}
+    public String getFooterSignature(){return footerSignature;}
+    public String getHeroActionLabel(){return heroActionLabel;}
+    public String getProductActionLabel(){return productActionLabel;}
+    public String getCompanyActionLabel(){return companyActionLabel;}
+    public String getJournalActionLabel(){return journalActionLabel;}
+    public String getContactActionLabel(){return contactActionLabel;}
+    public String getNewsHeading(){return newsHeading;}
+    public String getNewsIntro(){return newsIntro;}
+    public String getProductsEmptyTitle(){return productsEmptyTitle;}
+    public String getJournalEmptyTitle(){return journalEmptyTitle;}
+    public String getJournalEmptyDescription(){return journalEmptyDescription;}
+    public String getFooterProductsHeading(){return footerProductsHeading;}
+    public String getFooterLinksHeading(){return footerLinksHeading;}
+    public String getFooterContactHeading(){return footerContactHeading;}
+    public String getFooterAllProductsLabel(){return footerAllProductsLabel;}
+    public String getNavigationJson(){return navigationJson;}
+    public String getFooterLinksJson(){return footerLinksJson;}
 
     private static String normalizeMarkdownTheme(String value) {
         if (value == null || value.trim().isEmpty() || "classic".equals(value)) return "classic";

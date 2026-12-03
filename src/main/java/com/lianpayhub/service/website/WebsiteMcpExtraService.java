@@ -68,7 +68,14 @@ public class WebsiteMcpExtraService {
     public static int pageSize(Map<String,Object> a){return a.containsKey("size")?((Number)a.get("size")).intValue():20;}
     public static <T> List<T> slice(List<T> source,Map<String,Object> args){int from=Math.min(source.size(),pageNumber(args)*pageSize(args));return source.subList(from,Math.min(source.size(),from+pageSize(args)));}
     public static Map<String,Object> page(){return m("page",m("type","integer","minimum",0,"maximum",10000),"size",m("type","integer","minimum",1,"maximum",100));}
-    public static Map<String,Object> siteProperties(){Map<String,Object> p=new LinkedHashMap<String,Object>();for(java.lang.reflect.Field f:WebsiteSiteSettings.class.getDeclaredFields())if(f.getType()==String.class)p.put(f.getName(),s("Site field "+f.getName()));return p;}
+    public static Map<String,Object> siteProperties(){Map<String,Object> p=new LinkedHashMap<String,Object>();for(java.lang.reflect.Field f:WebsiteSiteSettings.class.getDeclaredFields())if(f.getType()==String.class){Map<String,Object> property=s(siteFieldDescription(f.getName()));javax.persistence.Column column=f.getAnnotation(javax.persistence.Column.class);if(column!=null&&column.columnDefinition().isEmpty())property.put("maxLength",column.length());p.put(f.getName(),property);};return p;}
+    private static String siteFieldDescription(String name) {
+        if("navigationJson".equals(name)||"footerLinksJson".equals(name))return "Ordered JSON string array of {label,url}, max 20 items. Use site-relative or HTTP(S) URLs; [] clears navigation.";
+        if(java.util.Arrays.asList("logoUrl","faviconUrl","socialImageUrl").contains(name))return "Optional site image: upload media first, then use returned relative URL. Empty string removes it; referenced media is protected from deletion.";
+        if("brandName".equals(name))return "Short brand name used in header, homepage and footer. Empty uses company name.";
+        if("seoTitle".equals(name))return "Homepage search title; empty uses company name.";
+        return "Site field "+name+"; omit to preserve, empty string hides optional copy.";
+    }
     private void add(List<Map<String,Object>> list,WebsiteAutomationKeyService.Key key,String name,String description,Map<String,Object> fields,List<String> required){String p=permission(name);if(!p.isEmpty()&&!key.permissions.contains(p))return;list.add(m("name",name,"description",description,"inputSchema",m("type","object","properties",fields,"required",new ArrayList<String>(required),"additionalProperties",false)));}
     public static Map<String,Object> s(String desc){return m("type","string","description",desc);}
     private static Map<String,Object> integer(){return m("type","integer","minimum",1);}

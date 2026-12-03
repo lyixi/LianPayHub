@@ -77,3 +77,13 @@
 写工具可传 `runId`、`sourceRevision`、`changeReason`。审计保存工具名、Key、运行标识、来源版本、原因、幂等键、重放状态、结果码、耗时与请求编号，不保存正文或文件 Base64。后台和 `audit_list` 均支持按运行标识、失败筛选；外部 Agent 可据此汇总失败、告警，并用原幂等键恢复任务。每个 Key 仅能查看自己的 MCP 审计记录，后台管理员可查看全部。
 
 Skill：`/skills/lyixi-website-automation/SKILL.md`。将其与 MCP 地址交给外部 Agent，Key 配置在 MCP 客户端的凭据中。
+
+产品的 `tagline`、`summary`、`content` 以及站点说明/主张均为选填。传空字符串清空，前台隐藏对应文字，不补默认宣传文案；局部更新省略字段仍表示保留。产品 `name` 和 `slug` 等身份字段继续必填。首页右侧主张使用 `heroTitle`，说明使用 `heroDescription`，后台路径为“首页内容 → 首屏主张/首屏说明”；页脚标题和说明使用 `contactHeading` / `contactDescription`。
+
+## 站点展示设置
+
+`site_read` / `site_update` 与后台「站点设置」使用同一份数据。新增设置包括品牌简称 `brandName`、标识 `logoUrl`、浏览器图标 `faviconUrl`、默认分享图 `socialImageUrl`、首页 SEO（`seoTitle` / `seoDescription` / `seoKeywords`）、动态列表标题说明 `newsHeading` / `newsIntro`、页脚署名 `footerSignature`、栏目与按钮文字、无内容时的提示。首页默认推荐产品使用 `featuredProductSlug`，只有已发布产品才会展示。
+
+顶部导航 `navigationJson` 与页脚链接 `footerLinksJson` 为 JSON 字符串，内容是有序数组 `[{"label":"关于我们","url":"/about"}]`，最多 20 项；`[]` 清空。链接仅支持站内路径和 HTTP(S)，图片先上传媒体再引用返回的相对地址。被标识、图标、分享图、导航或页脚引用的媒体受删除保护。
+
+局部更新省略字段保留原值；可选说明、按钮文字或图片传空字符串后隐藏，后续重启不会补回默认文字。公司全称必填，顶部导航固定使用公司全称；品牌简称用于首页与页脚，留空使用公司全称，首页搜索标题留空使用公司全称。公开接口 `/api/site/v1/site`、搜索元信息和网站安装清单同步使用这些设置。

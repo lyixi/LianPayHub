@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminHint } from "./admin-hint";
+
 import { Image } from "@tiptap/extension-image";
 import { Node, mergeAttributes } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extension-placeholder";
@@ -91,7 +93,7 @@ export function RichTextEditor({ name, initialContent = "", initialSource, initi
       Placeholder.configure({ placeholder: "介绍产品、使用场景和核心能力。可以插入图片、引用、列表与表格。" }),
     ],
     editorProps: { attributes: { class: "rich-editor-content", spellcheck: "true" } },
-    onUpdate: ({ editor: nextEditor }) => setHtml(nextEditor.getHTML()),
+    onUpdate: ({ editor: nextEditor }) => setHtml(nextEditor.isEmpty ? "" : nextEditor.getHTML()),
   });
 
   if (!editor) return <div className="rich-editor-loading">正在准备编辑器…</div>;
@@ -131,7 +133,7 @@ export function RichTextEditor({ name, initialContent = "", initialSource, initi
   const imageMedia = media.filter(asset => !asset.contentType?.startsWith("video/"));
 
   return <div className="rich-editor">
-    {imported ? <><input type="hidden" name="contentFormat" value={imported.format}/><div className="rich-document-import"><span>{imported.fileName}<small>本地图片请先上传到媒体库，再把引用改成媒体地址。</small></span><label>重新选择文件<input type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" onChange={event => { void importDocument(event.target.files?.[0]); event.target.value = ""; }}/></label><button type="button" onClick={() => { if (window.confirm("切回富文本会丢弃当前源码修改，是否继续？")) setImported(null); }}>切回富文本</button></div><textarea className="rich-source-editor" name={name} value={imported.content} onChange={event => setImported({ ...imported, content: event.target.value })} placeholder={imported.format === "MARKDOWN" ? "在这里粘贴或输入 Markdown 正文" : "在这里输入正文"} maxLength={1_000_000} spellCheck={false}/></> : <><input type="hidden" name={name} value={html}/><input type="hidden" name="contentFormat" value="HTML"/><div className="rich-document-import"><label>导入 Markdown、TXT 或 HTML<input type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" onChange={event => { void importDocument(event.target.files?.[0]); event.target.value = ""; }}/></label><button type="button" onClick={() => { if (html && html !== "<p></p>" && !window.confirm("切换为 Markdown 会清空当前富文本正文，是否继续？")) return; setImported({ format: "MARKDOWN", content: "", fileName: "Markdown 源码" }); }}>Markdown 源码</button></div></>}
+    {imported ? <><input type="hidden" name="contentFormat" value={imported.format}/><div className="rich-document-import"><span><AdminHint text="本地图片请先上传到媒体库，再使用返回的媒体地址。">{imported.fileName}</AdminHint></span><label>重新选择文件<input type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" onChange={event => { void importDocument(event.target.files?.[0]); event.target.value = ""; }}/></label><button type="button" onClick={() => { if (window.confirm("切回富文本会丢弃当前源码修改，是否继续？")) setImported(null); }}>切回富文本</button></div><textarea className="rich-source-editor" name={name} value={imported.content} onChange={event => setImported({ ...imported, content: event.target.value })} placeholder={imported.format === "MARKDOWN" ? "在这里粘贴或输入 Markdown 正文" : "在这里输入正文"} maxLength={1_000_000} spellCheck={false}/></> : <><input type="hidden" name={name} value={html}/><input type="hidden" name="contentFormat" value="HTML"/><div className="rich-document-import"><label>导入 Markdown、TXT 或 HTML<input type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" onChange={event => { void importDocument(event.target.files?.[0]); event.target.value = ""; }}/></label><button type="button" onClick={() => { if (html && html !== "<p></p>" && !window.confirm("切换为 Markdown 会清空当前富文本正文，是否继续？")) return; setImported({ format: "MARKDOWN", content: "", fileName: "Markdown 源码" }); }}>Markdown 源码</button></div></>}
     {!imported && <><div className="rich-toolbar" role="toolbar" aria-label="富文本格式">
       <div className="rich-toolbar-group">
         <ToolbarButton label="撤销" disabled={!editor.can().chain().focus().undo().run()} onClick={() => editor.chain().focus().undo().run()}><Undo2 size={17}/></ToolbarButton>
@@ -160,7 +162,7 @@ export function RichTextEditor({ name, initialContent = "", initialSource, initi
       <TableTools editor={editor}/>
     </div>
     {showImages && <div className="rich-image-picker">
-      <header><div><b>插入媒体</b><span>上传后会保存在媒体库，GIF 作为图片插入，视频使用播放器。</span></div><button type="button" onClick={() => setShowImages(false)} aria-label="关闭媒体选择"><X size={16}/></button></header>
+      <header><div><b><AdminHint text="上传后保存到媒体库；支持图片、GIF 和视频。">插入媒体</AdminHint></b></div><button type="button" onClick={() => setShowImages(false)} aria-label="关闭媒体选择"><X size={16}/></button></header>
       {media.length > 0 && <div className="rich-image-grid">{media.map(asset => asset.contentType?.startsWith("video/") ? <button type="button" key={asset.id} onClick={() => addVideo(asset.url, asset.title || asset.fileName)} title={asset.title || asset.fileName || "插入视频"}><video src={asset.url} muted preload="metadata"/><span>{asset.title || asset.fileName || "未命名视频"}</span></button> : <button type="button" key={asset.id} onClick={() => addImage(asset.url, asset.altText || asset.title || asset.fileName || "产品图片")} title={asset.title || asset.fileName || "插入图片"}><img src={asset.url} alt=""/><span>{asset.title || asset.fileName || "未命名图片"}</span></button>)}</div>}
       {onUpload && <label className="rich-upload-media">{uploading ? "上传中…" : "上传图片或视频"}<input type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" disabled={uploading} onChange={async event => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setUploading(true); try { const asset = await onUpload(file); if (asset) asset.contentType?.startsWith("video/") ? addVideo(asset.url, asset.title || asset.fileName) : addImage(asset.url, asset.altText || asset.title || asset.fileName); } finally { setUploading(false); } }}/></label>}
       {videoMedia.length > 0 && <div className="rich-image-url"><label>视频地址<input value={imageUrl} onChange={event => setImageUrl(event.target.value)} placeholder="https://.../demo.mp4"/></label><button type="button" className="admin-primary" disabled={!imageUrl.trim()} onClick={() => { addVideo(imageUrl); setImageUrl(""); }}>插入视频</button></div>}

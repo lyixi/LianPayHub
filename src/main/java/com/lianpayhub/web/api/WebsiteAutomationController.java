@@ -66,7 +66,7 @@ public class WebsiteAutomationController {
     }
     @GetMapping("/products/{slug}") public ApiResponse<Map<String, Object>> product(@PathVariable String slug) { return ApiResponse.ok(productView(findProduct(slug))); }
     @PostMapping("/products") public ApiResponse<Map<String, Object>> createProduct(HttpServletRequest request, @RequestBody AdminWebsiteController.ProductRequest body) {
-        if (body == null || !validSlug(body.slug) || blank(body.name) || blank(body.tagline)) throw badRequest("slug、name 和 tagline 必填，且 slug 必须为小写字母、数字和连字符");
+        if (body == null || !validSlug(body.slug) || blank(body.name)) throw badRequest("slug 和 name 必填，且 slug 必须为小写字母、数字和连字符");
         keys.require(key(request), "products.create", body.slug);
         body.appId = null;
         body.publish = false;
@@ -226,7 +226,7 @@ public class WebsiteAutomationController {
         List<String> required = new ArrayList<String>();
         if (create) {
             required.add("slug");
-            if ("products".equals(resource)) { required.add("name"); required.add("tagline"); }
+            if ("products".equals(resource)) { required.add("name"); }
             else if ("articles".equals(resource)) { required.add("category"); required.add("title"); }
             else required.add("title");
         }

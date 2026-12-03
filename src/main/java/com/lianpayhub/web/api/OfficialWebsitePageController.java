@@ -8,6 +8,7 @@ import com.lianpayhub.domain.website.WebsitePage;
 import com.lianpayhub.domain.website.WebsiteProduct;
 import com.lianpayhub.domain.website.WebsiteSiteSettings;
 import com.lianpayhub.service.website.WebsiteContentService;
+import com.lianpayhub.web.api.dto.PublicWebsiteProduct;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -44,12 +45,13 @@ public class OfficialWebsitePageController {
     @GetMapping(value = "/", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> home() {
         WebsiteSiteSettings site = content.siteSettings();
-        String name = text(site.getName(), "懒一夕智能科技");
-        String description = text(site.getHeroDescription(), "写作天下、神奇弹幕，以及更多为创作者和高效工作者打造的软件。");
+        String name = site.getName();
+        String description = site.getSeoDescription();
         Map<String, Object> organization = jsonLd("Organization");
         organization.put("name", name); organization.put("url", publicBaseUrl); organization.put("email", site.getEmail());
-        return seoPage(name + "｜为创作者打造的工具", description, "/", null, "website", organization,
-                "<main><h1>" + html(name) + "</h1><p>" + html(description) + "</p>" + directoryContent(false) + directoryContent(true) + "</main>");
+        if(hasText(site.getLogoUrl())) organization.put("logo",absoluteUrl(site.getLogoUrl()));
+        return seoPage(text(site.getSeoTitle(),name), description, "/", site.getSocialImageUrl(), "website", organization,
+                "<main><h1>" + html(name) + "</h1>" + (hasText(description) ? "<p>" + html(description) + "</p>" : "") + directoryContent(false) + directoryContent(true) + "</main>");
     }
 
     @GetMapping(value = "/product/{slug}", produces = MediaType.TEXT_HTML_VALUE)
@@ -62,7 +64,7 @@ public class OfficialWebsitePageController {
         software.put("url", absoluteUrl("/product/" + product.getSlug()));
         if (hasText(product.getIconUrl())) software.put("image", absoluteUrl(product.getIconUrl()));
         if (hasText(product.getCoverUrl())) software.put("image", absoluteUrl(product.getCoverUrl()));
-        return seoPage(product.getName() + "｜" + product.getTagline(), description, "/product/" + product.getSlug(), product.getCoverUrl(), "website", software,
+        return seoPage(product.getName() + (hasText(product.getTagline()) ? "｜" + product.getTagline() : ""), description, "/product/" + product.getSlug(), product.getCoverUrl(), "website", software,
                 productFallback(product, description));
     }
 
@@ -86,7 +88,7 @@ public class OfficialWebsitePageController {
                                        javax.servlet.http.HttpServletRequest request) {
         String pageSlug = hasText(slug) ? slug : request.getRequestURI().substring(1);
         WebsitePage page = content.publicPage(pageSlug);
-        String title = text(page.getSeoTitle(), page.getTitle() + "｜懒一夕智能科技");
+        String title = text(page.getSeoTitle(), page.getTitle() + "｜" + content.siteSettings().getName());
         String description = text(page.getSeoDescription(), page.getExcerpt());
         String publicPath = "about".equals(pageSlug) || "culture".equals(pageSlug) ? "/" + pageSlug : "/page/" + pageSlug;
         Map<String, Object> data = jsonLd("AboutPage");
@@ -100,10 +102,12 @@ public class OfficialWebsitePageController {
     @GetMapping(value = {"/product", "/news"}, produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> directory(javax.servlet.http.HttpServletRequest request) {
         boolean news = request.getRequestURI().startsWith("/news");
-        return seoPage(news ? "产品动态｜懒一夕智能科技" : "产品｜懒一夕智能科技",
-                news ? "了解懒一夕的产品更新、设计思考与团队动态。" : "探索懒一夕面向创作者、直播运营与高效工作者打造的软件产品。",
-                news ? "/news" : "/product", null, "website", null,
-                "<main><h1>" + (news ? "产品动态" : "产品") + "</h1>" + directoryContent(news) + "</main>");
+        WebsiteSiteSettings site=content.siteSettings();
+        String heading=news?site.getNewsHeading():site.getProductsHeading();
+        String description=news?site.getNewsIntro():site.getProductsIntro();
+        return seoPage((hasText(heading)?heading+"｜":"")+site.getName(),description,
+                news ? "/news" : "/product",null,"website",null,
+                "<main>"+(hasText(heading)?"<h1>"+html(heading)+"</h1>":"")+directoryContent(news)+"</main>");
     }
 
     @ExceptionHandler(BusinessException.class)
@@ -137,21 +141,31 @@ public class OfficialWebsitePageController {
 
     @GetMapping(value = "/site.webmanifest", produces = "application/manifest+json")
     public ResponseEntity<String> manifest() {
-        return ResponseEntity.ok().contentType(MediaType.valueOf("application/manifest+json")).body(
-                "{\"name\":\"懒一夕智能科技\",\"short_name\":\"懒一夕\",\"lang\":\"zh-CN\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#eef4ff\",\"theme_color\":\"#6246d9\",\"icons\":[{\"src\":\"/favicon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\"}]}"
-        );
+        WebsiteSiteSettings site=content.siteSettings();
+        Map<String,Object> manifest=new LinkedHashMap<>();
+        manifest.put("name",site.getName());manifest.put("short_name",text(site.getBrandName(),site.getName()));
+        manifest.put("lang","zh-CN");manifest.put("start_url","/");manifest.put("display","standalone");
+        manifest.put("background_color","#f8f7f3");manifest.put("theme_color","forest".equals(site.getThemeKey())?"#283e37":"#333333");
+        if(hasText(site.getFaviconUrl())){Map<String,Object> icon=new LinkedHashMap<>();icon.put("src",site.getFaviconUrl());manifest.put("icons",java.util.Collections.singletonList(icon));}
+        return ResponseEntity.ok().contentType(MediaType.valueOf("application/manifest+json")).body(json(manifest));
     }
 
     // Select the shell before body parsing; API latency must not expose the text fallback.
     private ResponseEntity<String> seoPage(String title, String description, String path, String image, String type,
                                            Map<String, Object> structuredData, String fallback) {
+        WebsiteSiteSettings site=content.siteSettings();
+        if(!hasText(image))image=site.getSocialImageUrl();
         String page = websiteShell()
                 .replaceAll("(?s)<title>.*?</title>", "")
                 .replaceAll("<meta name=\"description\"[^>]*>", "")
                 .replaceAll("<link rel=\"canonical\"[^>]*>", "").replaceAll("<meta property=\"og:[^>]*>", "").replaceAll("<meta name=\"twitter:[^>]*>", "");
+        page=page.replaceAll("<link rel=\"(?:icon|shortcut icon|apple-touch-icon)\"[^>]*>", "")
+                .replaceAll("<meta name=\"keywords\"[^>]*>", "");
         String canonical = absoluteUrl(path);
         StringBuilder head = new StringBuilder("<title>").append(html(title)).append("</title><meta name=\"description\" content=\"").append(html(description)).append("\"/><link rel=\"canonical\" href=\"").append(html(canonical)).append("\"/>");
-        meta(head, "property", "og:type", type); meta(head, "property", "og:locale", "zh_CN"); meta(head, "property", "og:site_name", "懒一夕智能科技");
+        meta(head, "property", "og:type", type); meta(head, "property", "og:locale", "zh_CN"); meta(head, "property", "og:site_name", site.getName());
+        if(hasText(site.getSeoKeywords()))meta(head,"name","keywords",site.getSeoKeywords());
+        if(hasText(site.getFaviconUrl()))head.append("<link rel=\"icon\" href=\"").append(html(site.getFaviconUrl())).append("\"/><link rel=\"apple-touch-icon\" href=\"").append(html(site.getFaviconUrl())).append("\"/>");
         meta(head, "property", "og:title", title); meta(head, "property", "og:description", description); meta(head, "property", "og:url", canonical);
         meta(head, "name", "twitter:card", hasText(image) ? "summary_large_image" : "summary"); meta(head, "name", "twitter:title", title); meta(head, "name", "twitter:description", description);
         if (hasText(image)) { meta(head, "property", "og:image", absoluteUrl(image)); meta(head, "name", "twitter:image", absoluteUrl(image)); }
@@ -163,9 +177,27 @@ public class OfficialWebsitePageController {
                 + "#seo-content{max-width:1120px;margin:auto;padding:48px 24px;line-height:1.8;overflow-wrap:anywhere}"
                 + "#seo-content img{max-width:100%;height:auto}#seo-content table{display:block;overflow:auto}"
                 + "#seo-content a{text-decoration:underline}</style>");
-        String html = page.replace("</head>", head + "</head>");
+        head.append("<script id=\"site-bootstrap\" type=\"application/json\">").append(bootstrap(path,site)).append("</script>");
+        String html = page.replace("<html ","<html data-site-theme=\""+("forest".equals(site.getThemeKey())?"forest":"graphite")
+                +"\" data-markdown-theme=\""+html(site.getMarkdownTheme())+"\" ").replace("</head>", head + "</head>");
         if (hasText(fallback)) html = html.replace("</body>", "<div id=\"seo-content\"><nav><a href=\"/\">首页</a> · <a href=\"/product\">产品</a> · <a href=\"/news\">动态</a></nav>" + fallback + "</div></body>");
         return ResponseEntity.ok().contentType(HTML_UTF8).body(html);
+    }
+
+    /** Same public projections as /api/site/v1; never embed internal product appId or drafts. */
+    private String bootstrap(String path,WebsiteSiteSettings site) {
+        Map<String,Object> initial=new LinkedHashMap<>();
+        initial.put("path",path);initial.put("site",site);
+        initial.put("products",content.publicProducts().stream().map(PublicWebsiteProduct::from).collect(java.util.stream.Collectors.toList()));
+        initial.put("articles",("/".equals(path)||"/news".equals(path))?content.publicArticles(null):
+                path.startsWith("/news/")?java.util.Collections.singletonList(content.publicArticle(path.substring(6))):java.util.Collections.emptyList());
+        initial.put("pages",("/about".equals(path)||"/culture".equals(path)||path.startsWith("/page/"))?
+                java.util.Collections.singletonList(content.publicPage(path.startsWith("/page/")?path.substring(6):path.substring(1))):java.util.Collections.emptyList());
+        try {
+            // An inert JSON script still needs HTML-safe escaping: </script> must not terminate it.
+            return objectMapper.writeValueAsString(initial).replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
+                    .replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        } catch(JsonProcessingException exception) { throw new IllegalStateException("无法生成首屏数据",exception); }
     }
 
     private String websiteShell() {
@@ -173,10 +205,11 @@ public class OfficialWebsitePageController {
         catch (IOException exception) { throw new IllegalStateException("官网静态页面不存在，请先构建并部署前端", exception); }
     }
     private Map<String, Object> jsonLd(String type) { Map<String, Object> data = new LinkedHashMap<>(); data.put("@context", "https://schema.org"); data.put("@type", type); return data; }
-    private Map<String, Object> organizationReference() { Map<String, Object> data = new LinkedHashMap<>(); data.put("@type", "Organization"); data.put("name", "懒一夕智能科技"); data.put("url", publicBaseUrl); return data; }
+    private Map<String, Object> organizationReference() { Map<String, Object> data = new LinkedHashMap<>(); data.put("@type", "Organization"); data.put("name", content.siteSettings().getName()); data.put("url", publicBaseUrl); return data; }
     private String productFallback(WebsiteProduct product, String description) {
         StringBuilder fallback = new StringBuilder("<main id=\"seo-product-fallback\"><article><h1>")
-                .append(html(product.getName())).append("</h1><p>").append(html(description)).append("</p>");
+                .append(html(product.getName())).append("</h1>");
+        if(hasText(description))fallback.append("<p>").append(html(description)).append("</p>");
         if (hasText(product.getCoverUrl())) fallback.append("<img src=\"").append(html(absoluteUrl(product.getCoverUrl()))).append("\" alt=\"").append(html(product.getName())).append(" 产品界面\"/>");
         appendTextSection(fallback, "产品介绍", product.getContent());
         java.util.List<com.lianpayhub.domain.website.ProductAction> actions=product.getActions();
@@ -198,7 +231,8 @@ public class OfficialWebsitePageController {
     }
     private String articleFallback(WebsiteArticle article, String description) {
         StringBuilder fallback = new StringBuilder("<main id=\"seo-article-fallback\"><article><h1>")
-                .append(html(article.getTitle())).append("</h1><p>").append(html(description)).append("</p>");
+                .append(html(article.getTitle())).append("</h1>");
+        if(hasText(description))fallback.append("<p>").append(html(description)).append("</p>");
         if (article.getPublishedAt() != null) fallback.append("<time datetime=\"").append(article.getPublishedAt()).append("\">").append(article.getPublishedAt().toLocalDate()).append("</time>");
         if (hasText(article.getCoverUrl())) fallback.append("<img src=\"").append(html(absoluteUrl(article.getCoverUrl()))).append("\" alt=\"").append(html(article.getTitle())).append("\"/>");
         appendTextSection(fallback, "正文", article.getContent());
@@ -206,7 +240,8 @@ public class OfficialWebsitePageController {
     }
     private String pageFallback(WebsitePage page, String description) {
         StringBuilder fallback = new StringBuilder("<main id=\"seo-page-fallback\"><article><h1>")
-                .append(html(page.getTitle())).append("</h1><p>").append(html(description)).append("</p>");
+                .append(html(page.getTitle())).append("</h1>");
+        if(hasText(description))fallback.append("<p>").append(html(description)).append("</p>");
         appendTextSection(fallback, "页面内容", page.getContent());
         return fallback.append("</article></main>").toString();
     }

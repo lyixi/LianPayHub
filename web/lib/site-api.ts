@@ -24,3 +24,17 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   if (!response.ok || body.code !== 0) throw new Error(body.message || "内容加载失败");
   return body.data;
 }
+
+export function hasText(value?: string | null): boolean { return Boolean(value?.trim()); }
+
+export function hasRichContent(value?: string | null): boolean {
+  if (!value) return false;
+  if (/<(?:img|video|audio|source|table|hr)\b/i.test(value)) return true;
+  return hasText(value.replace(/<[^>]*>/g, "").replace(/&(?:nbsp|#160|#x[aA]0);/g, " ").replace(/[\u200b-\u200d\ufeff]/g, ""));
+}
+
+export type SiteLink = { label: string; url: string };
+export function parseSiteLinks(value?: string): SiteLink[] {
+  try { const links: unknown = JSON.parse(value || "[]"); return Array.isArray(links) ? links.filter((link): link is SiteLink => typeof link?.label === "string" && hasText(link.label) && typeof link.url === "string" && safeProductActionUrl(link.url)) : []; }
+  catch { return []; }
+}

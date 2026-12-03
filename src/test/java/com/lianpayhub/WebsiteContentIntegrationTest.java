@@ -21,6 +21,62 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class WebsiteContentIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper mapper;
+ @Test void adminCanPublishProductWithoutDescriptions() throws Exception {
+  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  String payload="{\"slug\":\"optional-description\",\"name\":\"仅有名称的产品\",\"summary\":\"\",\"content\":\"\",\"publish\":true}";
+  JsonNode saved=mapper.readTree(mvc.perform(post("/admin/website/products").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.tagline").value("")).andReturn().getResponse().getContentAsByteArray());
+  mvc.perform(get("/api/site/v1/products/optional-description")).andExpect(jsonPath("$.data.tagline").value(""));
+  String html=mvc.perform(get("/product/optional-description")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+  assertEquals("仅有名称的产品",Jsoup.parse(html).title());
+  assertEquals(0,Jsoup.parse(html).select("#seo-product-fallback p").size());
+  mvc.perform(delete("/admin/website/products/"+saved.at("/data/id").asLong()).header("Authorization","Bearer "+token)).andExpect(jsonPath("$.code").value(0));
+ }
+ @Test void siteDisplaySettingsShouldDrivePublicMetadataAndValidateLinks() throws Exception {
+  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  com.fasterxml.jackson.databind.node.ObjectNode original=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(mvc.perform(get("/admin/website/site").header("Authorization","Bearer "+token)).andReturn().getResponse().getContentAsByteArray()).path("data");
+  com.fasterxml.jackson.databind.node.ObjectNode changed=original.deepCopy();
+  changed.put("brandName","可配置品牌").put("logoUrl","/brand/favicon.png").put("faviconUrl","/brand/favicon.png")
+    .put("seoTitle","后台配置的搜索标题").put("seoDescription","后台配置的搜索说明").put("seoKeywords","关键词一,关键词二")
+    .put("companyDescription","</script><script id=\"bootstrap-injection\">window.bootstrapInjected=true</script>&\u2028")
+    .put("footerSignature","").put("newsHeading","动态目录标题").put("newsIntro","动态目录说明")
+    .put("navigationJson","[{\"label\":\"帮助\",\"url\":\"/page/help\"}]").put("footerLinksJson","[]").put("socialImageUrl","/brand/favicon.png");
+  try {
+   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed)))
+    .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.footerSignature").value(""));
+   mvc.perform(get("/api/site/v1/site")).andExpect(jsonPath("$.data.brandName").value("可配置品牌")).andExpect(jsonPath("$.data.footerLinksJson").value("[]"));
+   Document home=Jsoup.parse(mvc.perform(get("/")).andReturn().getResponse().getContentAsString());
+   assertNotNull(home.selectFirst("script#site-bootstrap[type=application/json]"));
+   JsonNode initial=mapper.readTree(home.selectFirst("#site-bootstrap").data());
+   assertEquals("/",initial.path("path").asText());assertEquals("可配置品牌",initial.at("/site/brandName").asText());
+   assertEquals(changed.path("companyDescription").asText(),initial.at("/site/companyDescription").asText());
+   assertTrue(home.select("script#bootstrap-injection").isEmpty());
+   assertFalse(home.selectFirst("#site-bootstrap").data().contains("</script>"));
+   assertEquals("graphite",home.selectFirst("html").attr("data-site-theme"));
+   for(JsonNode item:initial.path("products")){assertFalse(item.has("appId"));assertEquals("PUBLISHED",item.path("status").asText());}
+   assertEquals("后台配置的搜索标题",home.title());assertEquals("后台配置的搜索说明",home.selectFirst("meta[name=description]").attr("content"));
+   assertEquals("关键词一,关键词二",home.selectFirst("meta[name=keywords]").attr("content"));
+   assertEquals(1,home.select("link[rel=icon]").size());assertEquals("/brand/favicon.png",home.selectFirst("link[rel=icon]").attr("href"));
+   assertEquals("https://lyixi.com/brand/favicon.png",home.selectFirst("meta[property=og:image]").attr("content"));
+   JsonNode manifest=mapper.readTree(mvc.perform(get("/site.webmanifest")).andReturn().getResponse().getContentAsByteArray());
+   assertEquals("可配置品牌",manifest.path("short_name").asText());assertEquals("/brand/favicon.png",manifest.at("/icons/0/src").asText());
+   Document news=Jsoup.parse(mvc.perform(get("/news")).andReturn().getResponse().getContentAsString());
+   assertTrue(news.title().startsWith("动态目录标题"));assertEquals("动态目录说明",news.selectFirst("meta[name=description]").attr("content"));
+   for(String invalid:new String[]{"javascript:alert(1)","//evil.example/logo.png","data:image/svg+xml,xxx"}) {
+    changed.put("logoUrl",invalid);
+    mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
+   }
+   changed.put("logoUrl","").put("faviconUrl","").put("socialImageUrl","").put("seoTitle","").put("seoDescription","").put("seoKeywords","").put("navigationJson","[]");
+   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(0));
+   Document cleared=Jsoup.parse(mvc.perform(get("/")).andReturn().getResponse().getContentAsString());
+   assertEquals(original.path("name").asText(),cleared.title());assertEquals("",cleared.selectFirst("meta[name=description]").attr("content"));
+   assertTrue(cleared.select("link[rel=icon],meta[name=keywords],meta[property=og:image]").isEmpty());
+   changed.put("navigationJson","[{\"label\":\"危险\",\"url\":\"javascript:alert(1)\"}]");
+   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
+   mvc.perform(get("/api/site/v1/site")).andExpect(jsonPath("$.data.navigationJson").value("[]"));
+  } finally {
+   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(original))).andExpect(jsonPath("$.code").value(0));
+  }
+ }
  @Test void websiteContentLifecycleShouldProtectDrafts() throws Exception {
   mvc.perform(get("/")).andExpect(status().isOk()); mvc.perform(get("/official-ui/app.js")).andExpect(status().isOk()); mvc.perform(get("/admin/")).andExpect(status().isOk()); mvc.perform(get("/console/")).andExpect(status().isOk());
   mvc.perform(get("/api/site/v1/pages")).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].slug").value("about"));
@@ -90,6 +146,10 @@ class WebsiteContentIntegrationTest {
     .andExpect(content().string(containsString("可被搜索引擎理解的产品正文。")))
     .andExpect(content().string(org.hamcrest.Matchers.not(containsString("internal-app-secret"))));
   Document productHtml=Jsoup.parse(mvc.perform(get("/product/cms-preview-test")).andReturn().getResponse().getContentAsString());
+  JsonNode productInitial=mapper.readTree(productHtml.selectFirst("#site-bootstrap").data());
+  assertEquals("/product/cms-preview-test",productInitial.path("path").asText());
+  assertTrue(productInitial.path("pages").isEmpty());assertTrue(productInitial.path("articles").isEmpty());
+  assertFalse(productHtml.selectFirst("#site-bootstrap").data().contains("internal-app-secret"));
   assertEquals(1,productHtml.select("title").size());
   assertEquals(1,productHtml.select("link[rel=canonical]").size());
   assertEquals("内容驱动产品",productHtml.selectFirst("#seo-content h1").text());
