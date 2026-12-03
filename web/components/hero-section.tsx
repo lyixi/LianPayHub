@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { KineticArrow } from "./kinetic-arrow";
 import { ProductIcon } from "./product-icon";
 import { getProductCoverUrl, hasText, type Product, type SiteContent } from "@/lib/site-api";
 
@@ -54,15 +54,15 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
     <div className="showcase-hero-inner">
       <div className="showcase-intro">
         <h1>{content.brandName || content.name}<span>。</span></h1>
-        <div className="showcase-intro-bottom">{(hasText(content.heroTitle) || hasText(content.heroDescription)) && <p>{hasText(content.heroTitle) && <strong>{content.heroTitle}</strong>}{hasText(content.heroDescription) && <span>{content.heroDescription}</span>}</p>}<a href="#products" className="showcase-round-link" aria-label="查看产品"><ArrowDown size={23} /></a></div>
+        <div className="showcase-intro-bottom">{(hasText(content.heroTitle) || hasText(content.heroDescription)) && <p>{hasText(content.heroTitle) && <strong>{content.heroTitle}</strong>}{hasText(content.heroDescription) && <span>{content.heroDescription}</span>}</p>}<a href="#products" className="showcase-round-link" aria-label="查看产品"><KineticArrow direction="down" size={23} /></a></div>
       </div>
       {(slide || featured) && <div className={`showcase-feature ${image ? "has-feature-image" : ""}`} id="preview">
         <div className={`showcase-feature-art ${image ? "has-image" : ""}${outgoingSlide !== null ? " is-transitioning" : ""}`}>
           {previousSlide?.imageUrl && <img className="showcase-feature-image is-outgoing" src={previousSlide.imageUrl} alt="" aria-hidden="true" />}
           {image ? <img key={activeSlide} className={outgoingSlide !== null ? "showcase-feature-image is-incoming" : "showcase-feature-image"} src={image} alt={`${title} 产品展示`} /> : <div key={activeSlide} className={`showcase-slide-poster${outgoingSlide !== null ? " is-incoming" : ""}`}>{hasText(slide?.eyebrow) && <span>{slide?.eyebrow}</span>}</div>}
         </div>
-        <div className={`showcase-feature-copy${outgoingSlide !== null ? " is-transitioning" : ""}`}><h2 className="product-name" key={`title-${activeSlide}`}><ProductIcon url={featuredProduct?.iconUrl}/><span>{title}</span></h2>{hasText(description) && <p key={`description-${activeSlide}`}>{description}</p>}{hasText(content.heroActionLabel) && <a href={href} onClick={event => { if (featuredProduct && href === `/product/${featuredProduct.slug}`) onOpen?.(event, featuredProduct); }}>{content.heroActionLabel} <ArrowUpRight size={19} /></a>}</div>
-        <div className={`showcase-feature-index${slides.length > 1 ? " is-carousel" : ""}`}><span>{String(slides.length > 1 ? activeSlide + 1 : 1).padStart(2, "0")} / {String(slides.length > 1 ? slides.length : 1).padStart(2, "0")}</span>{slides.length > 1 ? <button type="button" title="下一张" aria-label="下一张" onClick={showNextSlide}><ArrowRight size={20} /></button> : <a href="#products" aria-label="浏览全部产品"><ArrowRight size={20} /></a>}</div>
+        <div className={`showcase-feature-copy${outgoingSlide !== null ? " is-transitioning" : ""}`}><h2 className="product-name" key={`title-${activeSlide}`}><ProductIcon url={featuredProduct?.iconUrl}/><span>{title}</span></h2>{hasText(description) && <p key={`description-${activeSlide}`}>{description}</p>}{hasText(content.heroActionLabel) && <a href={href} onClick={event => { if (featuredProduct && href === `/product/${featuredProduct.slug}`) onOpen?.(event, featuredProduct); }}>{content.heroActionLabel} <KineticArrow direction="up-right" size={19} /></a>}</div>
+        <div className={`showcase-feature-index${slides.length > 1 ? " is-carousel" : ""}`}><span>{String(slides.length > 1 ? activeSlide + 1 : 1).padStart(2, "0")} / {String(slides.length > 1 ? slides.length : 1).padStart(2, "0")}</span>{slides.length > 1 ? <button type="button" title="下一张" aria-label="下一张" onClick={showNextSlide}><KineticArrow size={20} /></button> : <a href="#products" aria-label="浏览全部产品"><KineticArrow size={20} /></a>}</div>
       </div>}
     </div>
   </section>;

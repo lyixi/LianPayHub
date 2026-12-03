@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
@@ -8,6 +7,7 @@ import { HeroSection, type HeroSlide } from "@/components/hero-section";
 import { CompanyStory, Journal, ProductBento, SiteFooter } from "@/components/home-sections";
 import { SiteHeader } from "@/components/site-header";
 import { ProductDetail } from "@/components/product-detail";
+import { KineticArrow } from "@/components/kinetic-arrow";
 import { api, getProductCoverUrl, hasText, type Article, type ContentPage, type Product, type SiteContent } from "@/lib/site-api";
 
 const RichTextContent = dynamic(() => import("@/components/rich-text-content").then(module => module.RichTextContent));
@@ -17,19 +17,19 @@ const fallbackProducts: Product[] = [];
 const fallbackArticles: Article[] = [];
 
 function ArticleView({ article, site, products }: { article: Article; site: SiteContent; products: Product[] }) {
-  return <><main className="article-page"><a href="/news" className="back-link"><ArrowLeft size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1>{article.title}</h1>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><RichTextContent content={article.content}/></main><SiteFooter site={site} products={products} /></>;
+  return <><main className="article-page"><a href="/news" className="back-link"><KineticArrow direction="left" size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1>{article.title}</h1>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><RichTextContent content={article.content}/></main><SiteFooter site={site} products={products} /></>;
 }
 
 function NewsDirectory({ articles, site, products }: { articles: Article[]; site: SiteContent; products: Product[] }) {
-  return <><main className={`news-page ${articles.length === 1 ? "is-single" : ""}`}><a href="/" className="back-link"><ArrowLeft size={16} /> 返回首页</a>{(hasText(site.newsHeading) || hasText(site.newsIntro)) && <header>{hasText(site.newsHeading) && <h1>{site.newsHeading}</h1>}{hasText(site.newsIntro) && <p>{site.newsIntro}</p>}</header>}<div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<ArrowRight size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
+  return <><main className={`news-page ${articles.length === 1 ? "is-single" : ""}`}><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a>{(hasText(site.newsHeading) || hasText(site.newsIntro)) && <header>{hasText(site.newsHeading) && <h1>{site.newsHeading}</h1>}{hasText(site.newsIntro) && <p>{site.newsIntro}</p>}</header>}<div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<KineticArrow size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
 }
 
 function PageView({ page, site, products }: { page: ContentPage; site: SiteContent; products: Product[] }) {
-  return <><main className="content-page"><a href="/" className="back-link"><ArrowLeft size={16}/> 返回首页</a><header><h1>{page.title}</h1>{hasText(page.excerpt) && <p>{page.excerpt}</p>}</header>{page.coverUrl && <figure><img src={page.coverUrl} alt={page.title}/></figure>}<RichTextContent content={page.content}/></main><SiteFooter site={site} products={products}/></>;
+  return <><main className="content-page"><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a><header><h1>{page.title}</h1>{hasText(page.excerpt) && <p>{page.excerpt}</p>}</header>{page.coverUrl && <figure><img src={page.coverUrl} alt={page.title}/></figure>}<RichTextContent content={page.content}/></main><SiteFooter site={site} products={products}/></>;
 }
 
 function RouteFailure({ site }: { site: SiteContent }) {
-  return <><main className="content-page content-failure"><a href="/" className="back-link"><ArrowLeft size={16}/> 返回首页</a><header><h1>内容暂时无法打开。</h1><p>请检查网络后重试，或先浏览其他内容。</p></header><div className="content-failure-actions"><button type="button" onClick={() => location.reload()}>重新加载</button><a href="/#products">浏览产品</a></div></main><SiteFooter site={site} products={fallbackProducts}/></>;
+  return <><main className="content-page content-failure"><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a><header><h1>内容暂时无法打开。</h1><p>请检查网络后重试，或先浏览其他内容。</p></header><div className="content-failure-actions"><button type="button" onClick={() => location.reload()}>重新加载</button><a href="/#products">浏览产品</a></div></main><SiteFooter site={site} products={fallbackProducts}/></>;
 }
 
 export default function Home() {

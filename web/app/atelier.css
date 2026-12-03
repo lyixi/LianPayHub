@@ -553,28 +553,5 @@ body:has(.site-header .brand-return) .article-page header>span{margin-top:16px}
 @media(max-width:980px){.nav-glass .brand{max-width:calc(100% - 105px)}}
 @media(max-width:700px){.site-settings-form .site-link-tools button{width:32px;min-width:32px}.site-setting-group>header>button{width:auto;flex-shrink:0}}
 
-/* A directional response within the icon, paired with the link underline. */
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button) svg:is(.lucide-arrow-left,.lucide-arrow-right,.lucide-arrow-up-right,.lucide-arrow-down){transform:none!important}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg:is(.lucide-arrow-left,.lucide-arrow-right,.lucide-arrow-up-right,.lucide-arrow-down) path{transform-box:fill-box;transform-origin:center;transition:transform 600ms cubic-bezier(.16,1,.3,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg:is(.lucide-arrow-left,.lucide-arrow-right,.lucide-arrow-up-right,.lucide-arrow-down) path{transition-timing-function:cubic-bezier(.36,3.8,.48,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg.lucide-arrow-right path:first-child{transition-duration:520ms;transition-timing-function:cubic-bezier(.16,1,.3,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg.lucide-arrow-left path:last-child{transition-duration:520ms;transition-timing-function:cubic-bezier(.16,1,.3,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg.lucide-arrow-up-right path:last-child{transition-duration:520ms;transition-timing-function:cubic-bezier(.16,1,.3,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg.lucide-arrow-down path:first-child{transition-duration:520ms;transition-timing-function:cubic-bezier(.16,1,.3,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-right path:first-child{transform:translateX(1.5px)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-left path:last-child{transform:translateX(-1.5px)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-up-right path:last-child{transform:translate(1.1px,-1.1px)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-down path:first-child{transform:translateY(1.5px)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-right path:first-child,
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-left path:last-child,
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-up-right path:last-child,
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-down path:first-child{transition-timing-function:linear(0,-.22 6%,-.65 13%,-.8 17%,-.7 20%,0 27%,.7 34%,1.7 45%,2.6 55%,3 60%,2.7 66%,2.2 72%,1.6 80%,1.1 89%,1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-right path:last-child{transform:translateX(2.3px) scale(1.1,1.12)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-left path:first-child{transform:translateX(-2.3px) scale(1.1,1.12)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-up-right path:first-child{transform:translate(2.3px,-2.3px) scale(1.1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-down path:last-child{transform:translateY(2.3px) scale(1.12,1.1)}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-right path:last-child,
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-down path:last-child{transition-delay:110ms}
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-left path:first-child,
-body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) :is(a,button):is(:hover,:focus-visible) svg.lucide-arrow-up-right path:first-child{transition-delay:110ms}
-@media(prefers-reduced-motion:reduce){body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg:is(.lucide-arrow-left,.lucide-arrow-right,.lucide-arrow-up-right,.lucide-arrow-down) path{transition:none!important;transform:none!important}}
+/* The three SVG strokes move independently; their free ends and stroke width stay fixed. */
+body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)) svg.kinetic-arrow{overflow:visible;transform:none!important;flex:none}
