@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { bindBrandCatPress } from "@/lib/brand-cat-press.mjs";
 
 export function BrandCat() {
   const svg = useRef<SVGSVGElement>(null);
+  const outlineId = useId();
 
   useEffect(() => {
     const cat = svg.current;
@@ -12,13 +13,21 @@ export function BrandCat() {
 
   return (
     <svg ref={svg} className="brand-cat" viewBox="0 0 520 520" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id={outlineId} filterUnits="userSpaceOnUse" x="0" y="0" width="520" height="520">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="7.5" result="outer" />
+          <feComposite in="outer" in2="SourceAlpha" operator="out" result="rim" />
+          <feFlood floodColor="currentColor" result="ink" />
+          <feComposite in="ink" in2="rim" operator="in" />
+        </filter>
+      </defs>
       <g className="brand-cat-line">
         <path d="M14 259 Q260 259 503 259" fill="none" stroke="currentColor" strokeWidth="13" strokeLinecap="round" className="brand-cat-thread" />
       </g>
       <path className="brand-cat-pressed-thread" fill="none" stroke="currentColor" strokeWidth="13" strokeLinecap="round" />
       <g className="brand-cat-drop">
-        <g className="brand-cat-press">
-          <path className="brand-cat-body" d="M134 259 C122 256 116 226 105 211 Q115 207 130 215 Q145 201 166 202 Q172 188 182 179 Q191 185 190 213 C191 219 202 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 210 259 184 259 C163 259 150 259 134 259Z" />
+        <g className="brand-cat-press" style={{ "--brand-cat-outline": `url(#${outlineId})` } as React.CSSProperties}>
+          <path className="brand-cat-body" d="M134 259 C122 256 116 226 103 199 Q115 196 131 214 Q145 204 162 205 Q170 184 181 170 Q192 178 190 213 C191 219 202 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 210 259 184 259 C163 259 150 259 134 259Z" />
           <path className="brand-cat-ear-pose" />
           <path className="brand-cat-paw" d="M317 259 Q342 246 359 270 C350 284 352 288 356 296 C357 305 345 323 338 336 C334 344 324 343 326 333 C327 322 334 307 339 300 C325 289 331 259 317 259Z" />
           <g className="brand-cat-tail-joint">

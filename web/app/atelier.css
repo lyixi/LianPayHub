@@ -565,6 +565,10 @@ body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
   fill: currentColor;
 }
 
+body:has(.official-home) .site-header .brand-cat {
+  padding: 1px;
+}
+
 .brand-cat-press { transform-origin: 255px 259px; }
 .brand-cat-tail { transform-origin: 397px 278px; }
 
@@ -574,11 +578,11 @@ body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
   .brand-cat-thread { animation: brand-cat-bounce 880ms 170ms both; }
   .brand-cat-tail { animation: brand-cat-flick 5s 1s linear infinite; }
   .brand-cat-body { transition: d 430ms cubic-bezier(.22,.85,.28,1); }
-  .brand:focus-visible .brand-cat-body { d: path("M132 235 C122 228 125 198 119 180 Q129 179 141 191 Q160 182 180 189 Q190 178 202 172 Q209 181 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
+  .brand:focus-visible .brand-cat-body { d: path("M132 235 C122 228 125 198 120 168 Q132 168 143 190 Q160 185 175 192 Q188 173 204 163 Q212 174 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  :is(.brand:hover .brand-cat:not([data-cat-ready]), .brand-cat[data-look]) .brand-cat-body { d: path("M132 235 C122 228 125 198 119 180 Q129 179 141 191 Q160 182 180 189 Q190 178 202 172 Q209 181 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
+  :is(.brand:hover .brand-cat:not([data-cat-ready]), .brand-cat[data-look]) .brand-cat-body { d: path("M132 235 C122 228 125 198 120 168 Q132 168 143 190 Q160 185 175 192 Q188 173 204 163 Q212 174 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
 }
 
 @keyframes brand-cat-draw {

@@ -8,6 +8,8 @@ const [component, css, press] = await Promise.all([
 ]);
 
 const shapes = component.match(/<svg[^>]*>([\s\S]*?)<\/svg>/)[1]
+  .replace(/<defs>[\s\S]*?<\/defs>\s*/, "")
+  .replace(/ style=\{\{ "--brand-cat-outline":[^\n]+? as React\.CSSProperties\}/, "")
   .replaceAll("className=", "class=")
   .replaceAll("strokeWidth=", "stroke-width=")
   .replaceAll("strokeLinecap=", "stroke-linecap=");

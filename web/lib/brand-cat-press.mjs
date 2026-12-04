@@ -153,7 +153,7 @@ export function bindBrandCatPress(cat, target) {
     function compress(now) {
       const t = Math.max(0, now - startTime);
       const progress = .24 * (1 - Math.exp(-t / 48)) + .76 * (1 - Math.exp(-t / 430));
-      const y = initial + (53 - initial) * progress;
+      const y = initial + (102 - initial) * progress;
       const join = Math.exp(-t / 58);
       paint(y, y + (initialThread - initial) * join, initialFlex * join);
       if (progress < .995) frame = requestAnimationFrame(compress);
@@ -170,8 +170,8 @@ export function bindBrandCatPress(cat, target) {
     const pressed = depth;
     const rope = threadDepth;
     const startingFlex = flex;
-    const height = 11 + Math.max(0, pressed) * 1.05;
-    const flight = 270 + Math.max(0, pressed) * 3;
+    const height = 16 + Math.max(0, pressed) * 1.2;
+    const flight = 270 + Math.max(0, pressed) * 1.8;
     idleTail ??= tailShape.getAnimations()
       .find(animation => animation.animationName === "brand-cat-flick");
     idleTail?.pause();
