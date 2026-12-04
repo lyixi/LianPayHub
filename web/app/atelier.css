@@ -566,6 +566,7 @@ body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
 }
 
 .brand-cat-press { transform-origin: 255px 259px; }
+.brand-cat-tail { transform-origin: 397px 278px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .brand-cat-line { animation: brand-cat-draw 320ms cubic-bezier(.2,.75,.25,1) both; }
@@ -577,7 +578,7 @@ body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .brand:hover .brand-cat-body { d: path("M132 235 C122 228 125 198 119 180 Q129 179 141 191 Q160 182 180 189 Q190 178 202 172 Q209 181 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
+  :is(.brand:hover .brand-cat:not([data-cat-ready]), .brand-cat[data-look]) .brand-cat-body { d: path("M132 235 C122 228 125 198 119 180 Q129 179 141 191 Q160 182 180 189 Q190 178 202 172 Q209 181 199 207 C195 217 205 211 216 206 C245 189 280 185 319 192 C357 197 390 216 401 249 C405 261 406 274 405 286 L388 285 C389 275 385 268 382 264 C376 254 367 257 359 270 C350 280 336 278 317 259 C270 259 214 263 181 254 C158 248 142 242 132 235Z"); }
 }
 
 @keyframes brand-cat-draw {
