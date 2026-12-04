@@ -3,7 +3,7 @@
 import { ExternalLink, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Glass } from "./glass";
-import { safeProductActionUrl, hasText, hasRichContent, type Product, type ProductAsset, type SiteContent } from "@/lib/site-api";
+import { getProductCoverUrl, safeProductActionUrl, hasText, hasRichContent, type Product, type ProductAsset, type SiteContent } from "@/lib/site-api";
 import { SiteFooter } from "./home-sections";
 import { RichTextContent } from "./rich-text-content";
 import { ProductIcon } from "./product-icon";
@@ -11,7 +11,11 @@ import { KineticArrow } from "./kinetic-arrow";
 
 export function ProductDetail({ product, site, products }: { product: Product; site: SiteContent; products: Product[] }) {
   const assets = useMemo<ProductAsset[]>(() => { try { const parsed = JSON.parse(product.mediaJson || "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; } }, [product.mediaJson]);
-  const slides = assets.length ? assets : product.coverUrl ? [{ id: 0, url: product.coverUrl, title: product.name }] : [];
+  const cover = getProductCoverUrl(product);
+  const slides: ProductAsset[] = cover ? [
+    assets.find(asset => asset?.url === cover) || { id: 0, url: cover, title: product.name },
+    ...assets.filter(asset => asset?.url && asset.url !== cover),
+  ] : assets.filter(asset => asset?.url);
   const actions = (product.actions || []).filter(action => safeProductActionUrl(action.url));
   const [active, setActive] = useState(0);
   useEffect(() => setActive(0), [product.id]);

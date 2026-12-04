@@ -52,11 +52,11 @@ export default function Home() {
       if (element instanceof HTMLElement) { element.style.viewTransitionName = value; named.push(element); }
     };
     const product = products.find(item => `/product/${item.slug}` === (movingToProduct ? nextPath : pathname));
-    const gallery = product?.mediaJson ? (() => { try { return JSON.parse(product.mediaJson || "[]") as { url?: string }[]; } catch { return []; } })() : [];
-    const detailImage = gallery[0]?.url || product?.coverUrl;
+    const detailImage = product && getProductCoverUrl(product);
     const sourceRoot = source?.closest(".showcase-feature, .product-feature, .product-item");
     const sourceImage = sourceRoot?.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img");
-    const imageMatches = Boolean(detailImage && (movingToProduct ? sourceImage?.getAttribute("src") : getProductCoverUrl(product!)) === detailImage);
+    const visibleImage = movingToProduct ? sourceImage : document.querySelector(".detail-media-stage>img");
+    const imageMatches = Boolean(detailImage && visibleImage?.getAttribute("src") === detailImage);
     if (imageMatches) document.documentElement.dataset.productTransitionImage = "true";
     if (movingToProduct && sourceRoot) {
       name(sourceRoot.querySelector(".product-name span"), "product-title");

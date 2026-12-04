@@ -56,10 +56,11 @@ export function KineticArrow({ direction = "right", size = 18 }: { direction?: D
     };
   }, [reducedMotion]);
 
-  const center = phase === "anticipate" ? { x1: 3.8, x2: 18 }
-    : phase === "punch" ? { x1: 7.5, x2: 23 }
-    : phase === "settle" ? { x1: 6.7, x2: 20.8 } : { x1: 5, x2: 19 };
-  const tip = phase === "anticipate" ? 18 : phase === "punch" ? 23 : phase === "settle" ? 20.8 : 19;
+  const tip = direction === "down"
+    ? { rest: 19, anticipate: 16.8, punch: 27, settle: 20.5 }[phase]
+    : { rest: 19, anticipate: 18, punch: 23, settle: 20.8 }[phase];
+  const tailInset = { rest: 5, anticipate: 3.8, punch: 7.5, settle: 6.7 }[phase];
+  const center = { x1: Math.min(tailInset, tip - 14), x2: tip };
   const transition = reducedMotion ? { duration: 0 } : springs[phase];
 
   return <svg ref={svg} className="kinetic-arrow" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

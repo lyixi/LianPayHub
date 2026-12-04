@@ -13,6 +13,21 @@ export function SiteHeader({ site, returnTo }: { site: SiteContent; returnTo?: {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const desktopNav = useRef<HTMLElement>(null);
+
+  function moveUnderline(link: HTMLAnchorElement | null) {
+    const nav = desktopNav.current;
+    if (!nav) return;
+    nav.toggleAttribute("data-underline", Boolean(link));
+    if (!link) return;
+    nav.style.setProperty("--underline-x", `${link.offsetLeft}px`);
+    nav.style.setProperty("--underline-y", `${link.offsetTop + link.offsetHeight + 8}px`);
+    nav.style.setProperty("--underline-width", `${link.offsetWidth}px`);
+  }
+
+  function followFocus() {
+    moveUnderline(desktopNav.current?.querySelector<HTMLAnchorElement>("a:focus-visible") ?? null);
+  }
 
   function activateBrand(event: MouseEvent<HTMLAnchorElement>) {
     if (returnTo) return returnTo.onClick?.(event);
@@ -58,7 +73,21 @@ export function SiteHeader({ site, returnTo }: { site: SiteContent; returnTo?: {
         )}
         <span>{returnTo?.label || name}</span>
       </a>
-      <nav aria-label="主导航">{links.map((link,index) => <a href={link.url} key={index}>{link.label}</a>)}</nav>
+      <nav ref={desktopNav} className="desktop-site-nav" aria-label="主导航"
+        onPointerLeave={followFocus}
+        onBlur={event => {
+          if (event.relatedTarget instanceof HTMLAnchorElement && event.currentTarget.contains(event.relatedTarget)) return;
+          moveUnderline(event.currentTarget.querySelector<HTMLAnchorElement>("a:hover"));
+        }}>
+        {links.map((link, index) => <a href={link.url} key={index}
+          onPointerEnter={event => {
+            if (event.pointerType !== "touch") moveUnderline(event.currentTarget);
+          }}
+          onFocus={event => {
+            if (event.currentTarget.matches(":focus-visible")) moveUnderline(event.currentTarget);
+          }}>{link.label}</a>)}
+        <span className="desktop-nav-underline" aria-hidden="true" />
+      </nav>
       <div className="nav-actions">{links.length > 0 && <button ref={menuToggle} type="button" className="mobile-nav-toggle" aria-label={menuOpen ? "关闭导航菜单" : "打开导航菜单"} aria-expanded={menuOpen} aria-controls="mobile-site-nav" onClick={() => setMenuOpen(value => !value)}>{menuOpen ? <X size={19} /> : <Menu size={19} />}</button>}</div>
     </Glass>
     {menuOpen && <nav id="mobile-site-nav" className="mobile-site-nav" aria-label="移动端主导航">{links.map((link,index) => <a href={link.url} key={index} onClick={() => setMenuOpen(false)}>{link.label}</a>)}</nav>}
