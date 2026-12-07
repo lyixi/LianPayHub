@@ -6,14 +6,21 @@ public class PaymentCallbackResult {
     private final String tradeNo;
     private final String channelOrderNo;
     private final String rawPayload;
+    private final Integer amountCents;
 
     public PaymentCallbackResult(boolean verified, String orderNo, String tradeNo,
                                  String channelOrderNo, String rawPayload) {
+        this(verified, orderNo, tradeNo, channelOrderNo, rawPayload, null);
+    }
+
+    public PaymentCallbackResult(boolean verified, String orderNo, String tradeNo,
+                                 String channelOrderNo, String rawPayload, Integer amountCents) {
         this.verified = verified;
         this.orderNo = orderNo;
         this.tradeNo = tradeNo;
         this.channelOrderNo = channelOrderNo;
         this.rawPayload = rawPayload;
+        this.amountCents = amountCents;
     }
 
     public boolean verified() { return verified; }
@@ -21,4 +28,5 @@ public class PaymentCallbackResult {
     public String tradeNo() { return tradeNo; }
     public String channelOrderNo() { return channelOrderNo; }
     public String rawPayload() { return rawPayload; }
+    public Integer amountCents() { return amountCents; }
 }

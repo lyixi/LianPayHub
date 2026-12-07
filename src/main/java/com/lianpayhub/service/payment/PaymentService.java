@@ -29,6 +29,8 @@ import java.util.UUID;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -46,6 +48,93 @@ public class PaymentService {
     private final MemberService memberService;
     private final PaymentProperties paymentProperties;
     private final AiPointService aiPointService;
+    private final TransactionTemplate transactions;
+
+    @Transactional
+    public PaymentOrder createManualShopOrder(String appId, Long userId,
+            com.lianpayhub.domain.product.ProductPlan plan, boolean points, String key) {
+        return createShopOrder(appId, userId, plan, points, PayChannel.OTHER, "manual-shop", key, null);
+    }
+
+    private PaymentOrder createShopOrder(String appId, Long userId,
+            com.lianpayhub.domain.product.ProductPlan plan, boolean points, PayChannel channel, String provider,
+            String key, PayMode mode) {
+        AppInfo app = appService.requireEnabledApp(appId);
+        if (!appId.equals(plan.getAppId()) || plan.getPriceCents() == null || plan.getPriceCents() <= 0)
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "套餐售价或绑定配置无效");
+        if (plan.getLegacyPackageId() != null) packageInfoRepository.findById(plan.getLegacyPackageId())
+                .filter(item -> appId.equals(item.getAppId()) && item.getStatus() == PackageStatus.ENABLED)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "关联套餐不可用"));
+        Integer amount = points ? plan.getCreditAmount() : plan.getDurationDays();
+        if ((amount == null || amount <= 0) && (points || plan.getDurationMonths() == null))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "套餐权益配置无效");
+        PaymentOrder order = paymentOrderRepository.save(PaymentOrder.manual(appId, userId,
+                plan.getLegacyPackageId() == null ? 0L : plan.getLegacyPackageId(),
+                "LFP" + UUID.randomUUID().toString().replace("-", ""), plan.getPriceCents(),
+                points ? amount : null, points ? null : amount, LocalDateTime.now().plusDays(1)));
+        order.snapshotPlan(plan, points);
+        order.recordShopRequest(key, mode);
+        if (channel != PayChannel.OTHER) {
+            order.useOnlineShopChannel(channel, provider, LocalDateTime.now().plusMinutes(orderExpireMinutes()));
+        }
+        if (points) {
+            order.setPointValidityDays(app.getPointValidityDays());
+            order.setPointWalletId(aiPointService.walletId(appId));
+        } else {
+            order.setMembershipScope(memberService.scopeFor(appId));
+        }
+        paymentEventLogRepository.save(new PaymentEventLog(appId, order.getId(), PaymentEventType.ORDER_CREATED,
+                channel, order.getPayProvider(), order.getAmountCents(), null, PaymentEventOperatorType.SYSTEM,
+                null, "{}"));
+        return order;
+    }
+
+    @Transactional
+    public Map<String, Object> createOnlineShopOrder(String appId, Long userId,
+            com.lianpayhub.domain.product.ProductPlan plan, boolean points, PayChannel channel, PayMode mode, String key) {
+        if (channel != PayChannel.ALIPAY) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "商城暂未开通该在线支付渠道");
+        }
+        PaymentChannelConfig config = paymentChannelConfigService.findByAppAndChannel(appId, channel)
+                .filter(PaymentChannelConfig::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "支付渠道未开通"));
+        PaymentProvider provider = providerRegistry.require(channel);
+        PaymentOrder order = createShopOrder(appId, userId, plan, points, channel, provider.providerCode(), key, mode);
+        PaymentCreateResult payment = provider.createPayment(new PaymentCreateContext(order.getOrderNo(),
+                order.getAmountCents(), plan.getPlanName(), mode, null, config));
+        if (key != null) order.recordShopPaymentParams(writePaymentParams(payment.paymentParams()));
+        return shopCheckoutResult(order, payment.paymentParams());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    private String writePaymentParams(Map<String, Object> params) {
+        try {
+            return objectMapper.writeValueAsString(params);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("支付参数无法保存", ex);
+        }
+    }
+
+    public Map<String, Object> replayShopCheckout(PaymentOrder order) {
+        try {
+            Map<String, Object> params = order.isPending() && !order.isExpired(LocalDateTime.now())
+                    ? objectMapper.readValue(order.getShopPaymentParams(),
+                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {})
+                    : java.util.Collections.emptyMap();
+            return shopCheckoutResult(order, params);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("支付参数无法读取", ex);
+        }
+    }
+
+    private Map<String, Object> shopCheckoutResult(PaymentOrder order, Map<String, Object> params) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("order", new com.lianpayhub.web.api.PublicPaymentOrderResult(order));
+        result.put("paymentParams", params);
+        return result;
+    }
 
     public PaymentService(PaymentOrderRepository paymentOrderRepository,
                           PaymentCallbackLogRepository callbackLogRepository,
@@ -56,7 +145,8 @@ public class PaymentService {
                           PaymentChannelConfigService paymentChannelConfigService,
                           AppService appService,
                           MemberService memberService,
-                          PaymentProperties paymentProperties, AiPointService aiPointService) {
+                          PaymentProperties paymentProperties, AiPointService aiPointService,
+                          PlatformTransactionManager transactionManager) {
         this.paymentOrderRepository = paymentOrderRepository;
         this.callbackLogRepository = callbackLogRepository;
         this.paymentEventLogRepository = paymentEventLogRepository;
@@ -68,6 +158,7 @@ public class PaymentService {
         this.memberService = memberService;
         this.paymentProperties = paymentProperties;
         this.aiPointService = aiPointService;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Transactional
@@ -139,6 +230,12 @@ public class PaymentService {
         return paymentChannelConfigService.listEnabledChannels();
     }
 
+    public List<PayChannel> shopChannels(String appId) {
+        return paymentChannelConfigService.findByAppAndChannel(appId, PayChannel.ALIPAY)
+                .filter(PaymentChannelConfig::isEnabled).isPresent()
+                ? java.util.Collections.singletonList(PayChannel.ALIPAY) : java.util.Collections.emptyList();
+    }
+
     private PayChannel resolvePayChannel(String appId, PayChannel requested) {
         if (requested != null) {
             return requested;
@@ -159,7 +256,6 @@ public class PaymentService {
             params.put("merchantId", channelConfig.getMerchantId());
             params.put("channelAppId", channelConfig.getChannelAppId());
             params.put("notifyUrl", channelConfig.getNotifyUrl());
-            params.put("configJson", channelConfig.getConfigJson());
         }
         return params;
     }
@@ -221,14 +317,15 @@ public class PaymentService {
 
     @Transactional
     public void markPaidForTest(String orderNo, String tradeNo) {
-        PaymentOrder order = paymentOrderRepository.findByOrderNo(orderNo)
+        PaymentOrder order = paymentOrderRepository.lockByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.isShopOrder()) throw new BusinessException(ErrorCode.FORBIDDEN, "商城订单禁止测试标记");
         markPaidManually(order, tradeNo, null);
     }
 
     @Transactional
     public void markPaidByAdmin(Long orderId, String tradeNo, String operatorId) {
-        PaymentOrder order = paymentOrderRepository.findById(orderId)
+        PaymentOrder order = paymentOrderRepository.lockById(orderId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
         markPaidManually(order, tradeNo, operatorId);
     }
@@ -238,22 +335,28 @@ public class PaymentService {
             return;
         }
         closeIfExpired(order, "订单已过期，不能手动标记支付");
-        PackageInfo packageInfo = packageInfoRepository.findById(order.getPackageId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "套餐不存在"));
         order.markPaid(tradeNo, tradeNo, "{}");
         paymentEventLogRepository.save(new PaymentEventLog(
                 order.getAppId(), order.getId(), PaymentEventType.PAYMENT_SUCCESS, PayChannel.OTHER,
                 "manual", order.getAmountCents(), tradeNo, PaymentEventOperatorType.ADMIN,
                 operatorId, "{\"manual\":true}"
         ));
-        if (hasAiCredits(order)) grantAiCredits(order);
-        else memberService.activateOrExtend(new ActivateMemberCommand(
-                    order.getAppId(), order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
-                    order.getUserId(), order.getDeviceId(), order.getPackageId(), packageInfo.getDurationDays(), order.getId()));
+        fulfill(order);
         callbackLogRepository.save(new PaymentCallbackLog(
                 order.getAppId(), order.getId(), PayChannel.OTHER, "manual", tradeNo, "{}",
                 CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.SUCCESS, null
         ));
+    }
+
+    private void fulfill(PaymentOrder order) {
+        if (hasAiCredits(order)) grantAiCredits(order);
+        else memberService.activateOrExtend(new ActivateMemberCommand(
+                    order.getMembershipScope() == null ? order.getAppId() : order.getMembershipScope(),
+                    order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
+                    order.getUserId(), order.getDeviceId(), order.getPackageId(),
+                    order.getDurationMonths() == null ? membershipDuration(order) : null, order.getId()),
+                    order.getMembershipType() == null ? "vip" : order.getMembershipType(),
+                    order.getMembershipLevel() == null ? 1 : order.getMembershipLevel(), order.getDurationMonths());
     }
 
     @Transactional
@@ -269,13 +372,17 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "支付回调缺少订单号");
         }
 
-        PaymentOrder order = paymentOrderRepository.findByOrderNo(callback.orderNo())
+        PaymentOrder order = paymentOrderRepository.lockByOrderNo(callback.orderNo())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.isManualShopOrder() || order.getPayChannel() != payChannel)
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "订单与支付渠道不匹配");
         PaymentChannelConfig channelConfig = paymentChannelConfigService.findByAppAndChannel(order.getAppId(), payChannel).orElse(null);
         if (channelConfig != null) {
             callback = provider.parseCallback(new PaymentChannelContext(channelConfig), rawPayload);
         }
-        if (!callback.verified()) {
+        if (!callback.verified() || (payChannel == PayChannel.ALIPAY
+                && (!order.getAmountCents().equals(callback.amountCents())
+                || !validTradeNo(callback.tradeNo()) || !order.getOrderNo().equals(callback.orderNo())))) {
             callbackLogRepository.save(new PaymentCallbackLog(
                     order.getAppId(), order.getId(), payChannel, provider.providerCode(), callback.tradeNo(),
                     callback.rawPayload(), CallbackVerifyStatus.FAILED, CallbackProcessStatus.FAILED,
@@ -291,8 +398,7 @@ public class PaymentService {
             ));
             return new PaymentNotifyResult(order.getOrderNo(), callback.tradeNo(), false, "duplicate");
         }
-        closeIfExpiredForCallback(order, payChannel, provider.providerCode(), callback);
-        if (!order.isPending()) {
+        if (!canConfirmChannelPayment(order)) {
             callbackLogRepository.save(new PaymentCallbackLog(
                     order.getAppId(), order.getId(), payChannel, provider.providerCode(), callback.tradeNo(),
                     callback.rawPayload(), CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.FAILED,
@@ -301,18 +407,8 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不允许支付成功");
         }
 
-        PackageInfo packageInfo = packageInfoRepository.findById(order.getPackageId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "套餐不存在"));
-        order.markPaid(callback.tradeNo(), callback.channelOrderNo(), callback.rawPayload());
-        paymentEventLogRepository.save(new PaymentEventLog(
-                order.getAppId(), order.getId(), PaymentEventType.PAYMENT_SUCCESS, payChannel,
-                provider.providerCode(), order.getAmountCents(), callback.tradeNo(),
-                PaymentEventOperatorType.SYSTEM, null, callback.rawPayload()
-        ));
-        if (hasAiCredits(order)) grantAiCredits(order);
-        else memberService.activateOrExtend(new ActivateMemberCommand(
-                    order.getAppId(), order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
-                    order.getUserId(), order.getDeviceId(), order.getPackageId(), packageInfo.getDurationDays(), order.getId()));
+        confirmChannelPayment(order, callback.tradeNo(), callback.channelOrderNo(), callback.rawPayload(),
+                PaymentEventOperatorType.SYSTEM, null);
         callbackLogRepository.save(new PaymentCallbackLog(
                 order.getAppId(), order.getId(), payChannel, provider.providerCode(), callback.tradeNo(),
                 callback.rawPayload(), CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.SUCCESS, null
@@ -322,7 +418,7 @@ public class PaymentService {
 
     @Transactional
     public void closeOrderByAdmin(Long orderId, String reason, String operatorId) {
-        PaymentOrder order = paymentOrderRepository.findById(orderId)
+        PaymentOrder order = paymentOrderRepository.lockById(orderId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
         closePendingOrder(order, safeCloseReason(reason, "管理员关闭"), PaymentEventOperatorType.ADMIN, operatorId);
     }
@@ -341,6 +437,9 @@ public class PaymentService {
     public RefundResult requestRefund(RefundCommand command) {
         PaymentOrder order = paymentOrderRepository.findById(command.orderId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.isShopOrder()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "人工商城订单暂不支持在线退款");
+        }
         if (order.getAiCreditAmount() != null && order.getAiCreditAmount() > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "算力点数订单暂不支持退款");
         }
@@ -374,6 +473,14 @@ public class PaymentService {
     private void grantAiCredits(PaymentOrder order) {
         if (order.getAiCreditAmount() == null || order.getAiCreditAmount() <= 0) return;
         if (order.getUserId() == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "算力点数订单必须绑定用户");
+        if (order.isShopOrder()) {
+            int days = order.getPointValidityDays() == null ? 365 : order.getPointValidityDays();
+            String wallet = order.getPointWalletId() == null
+                    ? com.lianpayhub.repository.AiPointAccountRepository.ACCOUNT_WALLET : order.getPointWalletId();
+            aiPointService.grantPurchasedPoints(order.getUserId(), order.getAppId(), wallet, order.getAiCreditAmount(),
+                    order.getId(), order.getPaidAt().plusDays(days));
+            return;
+        }
         aiPointService.grant(order.getUserId(), order.getAppId(), order.getAiCreditAmount(),
                 "payment-order:" + order.getId() + ":ai-credits", "AI_CREDITS_ORDER");
     }
@@ -382,7 +489,20 @@ public class PaymentService {
         return order.getAiCreditAmount() != null && order.getAiCreditAmount() > 0;
     }
 
+    private int membershipDuration(PaymentOrder order) {
+        if (order.getMembershipDurationDays() != null) return order.getMembershipDurationDays();
+        return packageInfoRepository.findById(order.getPackageId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "套餐不存在")).getDurationDays();
+    }
+
     @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<PaymentOrder> manualShopOrders(
+            String appId, Long userId, int page, int size) {
+        return paymentOrderRepository.findShopOrders(
+                appId, userId, org.springframework.data.domain.PageRequest.of(
+                        Math.max(0, page), Math.min(100, Math.max(1, size))));
+    }
+
     public PaymentOrder publicOrder(String orderNo) {
         return paymentOrderRepository.findByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
@@ -392,10 +512,64 @@ public class PaymentService {
     public ChannelOrderResult queryChannelOrder(Long orderId) {
         PaymentOrder order = paymentOrderRepository.findById(orderId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        return queryChannelOrder(order);
+    }
+
+    private ChannelOrderResult queryChannelOrder(PaymentOrder order) {
         PaymentProvider provider = providerRegistry.require(order.getPayChannel());
         PaymentChannelConfig config = paymentChannelConfigService.findByAppAndChannel(order.getAppId(), order.getPayChannel())
                 .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "支付渠道未配置"));
         return provider.queryOrder(new PaymentChannelContext(config), order.getOrderNo(), order.getTradeNo());
+    }
+
+    public Map<String, Object> reconcileShopOrder(Long orderId, String operatorId) {
+        return reconcileShopOrder(orderId, PaymentEventOperatorType.ADMIN, operatorId);
+    }
+
+    Map<String, Object> reconcileShopOrder(Long orderId, PaymentEventOperatorType operatorType, String operatorId) {
+        PaymentOrder snapshot = paymentOrderRepository.findById(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (!isOnlineAlipayShopOrder(snapshot)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "只支持对支付宝商城订单补发权益");
+        }
+        if (snapshot.isPaid()) {
+            return reconciliationResult(snapshot, false);
+        }
+        if (!canConfirmChannelPayment(snapshot)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不允许补发权益");
+        }
+        ChannelOrderResult result = queryChannelOrder(snapshot);
+        if (!result.isSupported() || !result.isSuccess()
+                || !("TRADE_SUCCESS".equals(result.getStatus()) || "TRADE_FINISHED".equals(result.getStatus()))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "支付宝尚未确认该订单支付成功");
+        }
+        return transactions.execute(status -> {
+            PaymentOrder order = paymentOrderRepository.lockById(orderId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+            if (!isOnlineAlipayShopOrder(order) || !order.getOrderNo().equals(result.getOrderNo())
+                    || !order.getAmountCents().equals(result.getAmountCents()) || !validTradeNo(result.getTradeNo())
+                    || (order.getTradeNo() != null && !order.getTradeNo().equals(result.getTradeNo()))) {
+                throw new BusinessException(ErrorCode.CONFLICT, "支付宝交易号、订单号或金额与本地订单不符");
+            }
+            if (order.isPaid()) {
+                return reconciliationResult(order, false);
+            }
+            if (!canConfirmChannelPayment(order)) {
+                throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不允许补发权益");
+            }
+            confirmChannelPayment(order, result.getTradeNo(), result.getTradeNo(), "{\"source\":\"channel-query\"}",
+                    operatorType, operatorId);
+            return reconciliationResult(order, true);
+        });
+    }
+
+    private Map<String, Object> reconciliationResult(PaymentOrder order, boolean fulfilled) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("orderNo", order.getOrderNo());
+        result.put("tradeNo", order.getTradeNo());
+        result.put("payStatus", order.getPayStatus());
+        result.put("fulfilled", fulfilled);
+        return result;
     }
 
     @Transactional
@@ -435,18 +609,36 @@ public class PaymentService {
         }
     }
 
-    private void closeIfExpiredForCallback(PaymentOrder order, PayChannel payChannel, String payProvider,
-                                           PaymentCallbackResult callback) {
-        if (!order.isPending() || !order.isExpired(LocalDateTime.now())) {
-            return;
+    private boolean canConfirmChannelPayment(PaymentOrder order) {
+        if (order.isPending()) {
+            return isOnlineAlipayShopOrder(order) || !order.isExpired(LocalDateTime.now());
         }
-        closePendingOrder(order, "订单超时自动关闭", PaymentEventOperatorType.SYSTEM, null);
-        callbackLogRepository.save(new PaymentCallbackLog(
-                order.getAppId(), order.getId(), payChannel, payProvider, callback.tradeNo(),
-                callback.rawPayload(), CallbackVerifyStatus.VERIFIED, CallbackProcessStatus.FAILED,
-                "订单已超时关闭，支付回调不再入账"
+        return isOnlineAlipayShopOrder(order) && order.getPayStatus() == PayStatus.CANCELLED
+                && paymentEventLogRepository.findFirstByOrderIdAndEventTypeOrderByIdDesc(
+                        order.getId(), PaymentEventType.ORDER_CLOSED)
+                .map(event -> event.getOperatorType() == PaymentEventOperatorType.SYSTEM)
+                .orElse(false);
+    }
+
+    private boolean isOnlineAlipayShopOrder(PaymentOrder order) {
+        return order.isShopOrder() && !order.isManualShopOrder() && order.getPayChannel() == PayChannel.ALIPAY;
+    }
+
+    private boolean validTradeNo(String tradeNo) {
+        return tradeNo != null && !tradeNo.trim().isEmpty() && tradeNo.length() <= 128;
+    }
+
+    private void confirmChannelPayment(PaymentOrder order, String tradeNo, String channelOrderNo, String evidence,
+                                       PaymentEventOperatorType operatorType, String operatorId) {
+        if (order.getPayStatus() == PayStatus.CANCELLED) {
+            order.restoreAfterAutomaticClose();
+        }
+        order.markPaid(tradeNo, channelOrderNo, evidence);
+        paymentEventLogRepository.save(new PaymentEventLog(
+                order.getAppId(), order.getId(), PaymentEventType.PAYMENT_SUCCESS, order.getPayChannel(),
+                order.getPayProvider(), order.getAmountCents(), tradeNo, operatorType, operatorId, evidence
         ));
-        throw new BusinessException(ErrorCode.CONFLICT, "订单已超时关闭，支付回调不再入账");
+        fulfill(order);
     }
 
     private void closePendingOrder(PaymentOrder order, String reason, PaymentEventOperatorType operatorType,

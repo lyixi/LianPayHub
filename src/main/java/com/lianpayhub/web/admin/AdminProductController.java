@@ -43,13 +43,27 @@ public class AdminProductController {
     public ApiResponse<ProductPlan> createPlan(@PathVariable Long id, @Valid @RequestBody CreatePlanRequest request) {
         return ApiResponse.ok(service.createPlan(id, request.planCode, request.planName, request.priceCents,
                 request.originalPriceCents, request.durationDays, request.creditAmount, request.badgeText,
-                request.benefitsText, request.sortOrder, request.legacyPackageId));
+                request.benefitsText, request.sortOrder, request.legacyPackageId,
+                request.membershipType, request.membershipLevel, request.durationMonths));
+    }
+
+    @DeleteMapping("/{id}")
+    public ApiResponse<Void> delete(@PathVariable Long id) {
+        service.deleteProduct(id);
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/plans/{id}")
+    public ApiResponse<Void> deletePlan(@PathVariable Long id) {
+        service.deletePlan(id);
+        return ApiResponse.ok();
     }
 
     @PutMapping("/plans/{id}")
     public ApiResponse<ProductPlan> updatePlan(@PathVariable Long id, @Valid @RequestBody UpdatePlanRequest request) {
         return ApiResponse.ok(service.updatePlan(id, request.planName, request.priceCents, request.originalPriceCents,
-                request.durationDays, request.creditAmount, request.badgeText, request.benefitsText, request.sortOrder));
+                request.durationDays, request.creditAmount, request.badgeText, request.benefitsText, request.sortOrder,
+                request.membershipType, request.membershipLevel, request.durationMonths));
     }
 
     public static class CreateProductRequest {
@@ -63,7 +77,7 @@ public class AdminProductController {
         public Integer sortOrder;
     }
 
-    public static class CreatePlanRequest {
+    public static class CreatePlanRequest extends MembershipTerms {
         @NotBlank public String planCode;
         @NotBlank public String planName;
         @NotNull public Integer priceCents;
@@ -83,7 +97,7 @@ public class AdminProductController {
         public Integer sortOrder;
     }
 
-    public static class UpdatePlanRequest {
+    public static class UpdatePlanRequest extends MembershipTerms {
         @NotBlank public String planName;
         @NotNull public Integer priceCents;
         public Integer originalPriceCents;
@@ -92,5 +106,11 @@ public class AdminProductController {
         public String badgeText;
         public String benefitsText;
         public Integer sortOrder;
+    }
+
+    public static class MembershipTerms {
+        @javax.validation.constraints.Pattern(regexp = "[a-zA-Z0-9_-]{1,64}") public String membershipType;
+        @javax.validation.constraints.Min(1) @javax.validation.constraints.Max(100) public Integer membershipLevel;
+        @javax.validation.constraints.Min(1) @javax.validation.constraints.Max(120) public Integer durationMonths;
     }
 }

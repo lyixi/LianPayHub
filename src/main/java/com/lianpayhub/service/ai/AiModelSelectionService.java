@@ -2,6 +2,7 @@ package com.lianpayhub.service.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lianpayhub.service.ai.AiModelSelection.DefaultModel;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.AiProviderConfig;
@@ -11,6 +12,7 @@ import com.lianpayhub.domain.platform.PlatformConfigCategory;
 import com.lianpayhub.domain.user.BindingStatus;
 import com.lianpayhub.domain.user.UserAppBinding;
 import com.lianpayhub.repository.AiProviderConfigRepository;
+import com.lianpayhub.repository.AppInfoRepository;
 import com.lianpayhub.repository.AppAiProviderSettingRepository;
 import com.lianpayhub.repository.UserAppBindingRepository;
 import com.lianpayhub.service.platform.AppPlatformPolicyService;
@@ -27,51 +29,159 @@ public class AiModelSelectionService {
     private final AppPlatformPolicyService policies;
     private final AiModelCatalogService catalog;
     private final ObjectMapper mapper;
+    private final AppInfoRepository apps;
 
     public AiModelSelectionService(AppAiProviderSettingRepository settings, AiProviderConfigRepository platforms,
                                    UserAppBindingRepository bindings, AppPlatformPolicyService policies,
-                                   AiModelCatalogService catalog, ObjectMapper mapper) {
+                                   AiModelCatalogService catalog, ObjectMapper mapper, AppInfoRepository apps) {
         this.settings = settings;
         this.platforms = platforms;
         this.bindings = bindings;
         this.policies = policies;
         this.catalog = catalog;
         this.mapper = mapper;
+        this.apps = apps;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, DefaultModel> typeDefaults(String appId) {
+        return apps.findByAppId(appId).map(app -> {
+            String json = app.getAiTypeDefaults();
+            if (json == null) return java.util.Collections.<String, DefaultModel>emptyMap();
+            try {
+                Map<String, DefaultModel> defaults = new java.util.LinkedHashMap<>();
+                java.util.Iterator<Map.Entry<String, JsonNode>> entries = mapper.readTree(json).fields();
+                while (entries.hasNext()) {
+                    Map.Entry<String, JsonNode> entry = entries.next();
+                    JsonNode value = entry.getValue();
+                    defaults.put(entry.getKey(), value.isIntegralNumber()
+                            ? new DefaultModel(value.longValue(), null) : mapper.treeToValue(value, DefaultModel.class));
+                }
+                return defaults;
+            } catch (java.io.IOException ex) {
+                throw new BusinessException(ErrorCode.SERVER_ERROR, "APP AI 类型配置无法读取");
+            }
+        }).orElseGet(java.util.Collections::emptyMap);
+    }
+
+    @Transactional
+    public Map<String, DefaultModel> saveTypeDefaults(String appId, Map<String, DefaultModel> requested) {
+        com.lianpayhub.domain.app.AppInfo app = apps.findByAppId(appId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "APP 不存在"));
+        Map<String, DefaultModel> defaults = new java.util.LinkedHashMap<>();
+        requested.forEach((key, value) -> {
+            String type = AiModelCatalogService.normalizeType(key);
+            if (type.isEmpty() || value == null || value.getPlatformId() == null || defaults.containsKey(type))
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "默认平台配置无效");
+            Long id = value.getPlatformId();
+            requireSetting(appId, null, id);
+            String model = trim(value.getModel());
+            if (model != null && catalog.platformModels(id, type).stream().noneMatch(entry ->
+                    model.equals(entry.get("id")) && entry.get("pricing") instanceof Map
+                            && Boolean.TRUE.equals(((Map<?, ?>) entry.get("pricing")).get("available"))))
+                throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "所选平台没有该类型的可计费模型");
+            defaults.put(type, new DefaultModel(id, model));
+        });
+        try { app.setAiTypeDefaults(mapper.writeValueAsString(defaults)); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new BusinessException(ErrorCode.SERVER_ERROR, "APP AI 类型配置无法保存");
+        }
+        return defaults;
+    }
+
+    @Transactional(readOnly = true)
+    public AppAiProviderSetting requireSettingForType(String appId, String providerCode, Long platformId, String type) {
+        String normalized = AiModelCatalogService.normalizeType(type);
+        if (platformId == null && blank(providerCode) && !normalized.isEmpty()) {
+            Map<String, DefaultModel> defaults = typeDefaults(appId);
+            DefaultModel configured = defaults.get(normalized);
+            if (configured == null && ("speech".equals(normalized) || "music".equals(normalized)))
+                configured = defaults.get("audio");
+            if (configured != null) platformId = configured.getPlatformId();
+        }
+        return requireSetting(appId, providerCode, platformId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listPlatforms(String appId) {
+        List<Map<String, Object>> result = new java.util.ArrayList<>();
+        if (!aiEnabled(appId)) return result;
+        Long defaultId = idOf(defaultSetting(appId));
+        Map<String, DefaultModel> defaults = typeDefaults(appId);
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (AppAiProviderSetting setting : settings.findByAppIdOrderByIdAsc(appId)) {
+            if (!setting.isEnabled() || !active(setting) || !seen.add(idOf(setting))) continue;
+            AiProviderConfig platform = platform(setting);
+            if (platform == null) continue;
+            java.util.Set<String> types = new java.util.TreeSet<>();
+            for (Map<String, Object> model : catalog.platformModels(platform.getId(), null)) {
+                Object pricing = model.get("pricing");
+                if (pricing instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) pricing).get("available")))
+                    types.add(String.valueOf(model.get("type")));
+            }
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("platformId", platform.getId());
+            row.put("providerCode", platform.getProviderCode());
+            row.put("name", platform.getDisplayName());
+            row.put("default", platform.getId().equals(defaultId));
+            row.put("modelTypes", types);
+            row.put("defaultForTypes", defaults.entrySet().stream()
+                    .filter(entry -> platform.getId().equals(entry.getValue().getPlatformId()))
+                    .map(Map.Entry::getKey).sorted().collect(java.util.stream.Collectors.toList()));
+            row.put("supportsInvoke", "acedata".equals(platform.getProviderCode())
+                    || ("moacode".equals(platform.getProviderCode()) && types.contains("image")));
+            result.add(row);
+        }
+        return result;
+    }
+
+    /** Public model discovery follows the same APP platform routing as chat; no user login is needed. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listModels(String appId, String providerCode, Long platformId, String type) {
+        try {
+            AppAiProviderSetting setting = requireSettingForType(appId, providerCode, platformId, type);
+            AiProviderConfig platform = platform(setting);
+            if (platform == null) return java.util.Collections.emptyList();
+            return catalog.platformModels(platform.getId(), type);
+        } catch (BusinessException ex) {
+            if (ex.errorCode() == ErrorCode.AI_MODEL_UNAVAILABLE) return java.util.Collections.emptyList();
+            throw ex;
+        }
     }
 
     @Transactional(readOnly = true)
     public AiModelSelection describe(Long userId, String appId) {
-        AppAiProviderSetting fallback = defaultSetting(appId);
+        AppAiProviderSetting fallback = chatDefault(appId);
         UserAppBinding binding = bindings.findByUserIdAndAppId(userId, appId).orElse(null);
         String preferred = binding == null ? null : binding.getPreferredAiModel();
         Long preferredPlatform = binding == null ? null : binding.getPreferredAiPlatformId();
         AppAiProviderSetting preferredSetting = preferredPlatform == null || !aiEnabled(appId)
                 ? null : findEnabled(appId, preferredPlatform);
-        String defaultModel = fallback == null ? null : modelFor(fallback);
+        Map<String, DefaultModel> defaults = accountDefaults(appId, fallback);
+        String defaultModel = fallback == null ? null : defaults.get("chat").getModel();
         String selectedModel = preferred != null && preferredSetting != null ? preferred : defaultModel;
         AppAiProviderSetting selected = preferred != null && preferredSetting != null ? preferredSetting : fallback;
-        return new AiModelSelection(defaultModel, idOf(fallback), preferred, preferredPlatform,
+        return new AiModelSelection(defaults, preferred, preferredPlatform,
                 selectedModel, idOf(selected), selected == null ? null : selected.getProviderCode());
     }
 
     @Transactional(readOnly = true)
     public AiModelSelection resolveForChat(Long userId, String appId, String providerCode,
                                            Long platformId, String requestedModel) {
-        AppAiProviderSetting fallback = defaultSetting(appId);
+        AppAiProviderSetting fallback = chatDefault(appId);
         UserAppBinding binding = bindings.findByUserIdAndAppId(userId, appId).orElse(null);
         String preferred = binding == null ? null : binding.getPreferredAiModel();
         Long preferredPlatform = binding == null ? null : binding.getPreferredAiPlatformId();
         AppAiProviderSetting preferredSetting = preferredPlatform == null ? null : findEnabled(appId, preferredPlatform);
-        Long routingId = platformId;
-        if (routingId == null && blank(providerCode) && preferred != null && preferredSetting != null) {
-            routingId = preferredPlatform;
-        }
-        AppAiProviderSetting selected = requireSetting(appId, providerCode, routingId);
-        String defaultModel = fallback == null ? null : modelFor(fallback);
-        String model = firstText(requestedModel, preferredSetting == null ? null : preferred,
-                defaultModel, modelFor(selected));
+        AppAiProviderSetting selected = requireSettingForType(appId, providerCode, platformId, "chat");
+        DefaultModel chat = typeDefaults(appId).get("chat");
+        String defaultModel = fallback == null ? null : firstText(chat == null ? null : chat.getModel(), modelFor(fallback));
+        String model = firstText(requestedModel,
+                preferredSetting != null && java.util.Objects.equals(idOf(selected), preferredPlatform) ? preferred : null,
+                chat != null && chat.getPlatformId().equals(idOf(selected)) ? chat.getModel() : null,
+                modelFor(selected), defaultModel);
         if (model == null) throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "请先为 APP 设置默认模型或在请求中指定模型");
-        return new AiModelSelection(defaultModel, idOf(fallback), preferred, preferredPlatform,
+        return new AiModelSelection(java.util.Collections.emptyMap(), preferred, preferredPlatform,
                 model, idOf(selected), selected.getProviderCode());
     }
 
@@ -87,7 +197,7 @@ public class AiModelSelectionService {
             return describe(userId, appId);
         }
         if (normalized.length() > 191) throw new BusinessException(ErrorCode.BAD_REQUEST, "模型 ID 不能超过 191 个字符");
-        AppAiProviderSetting selected = requireSetting(appId, null, platformId);
+        AppAiProviderSetting selected = requireSettingForType(appId, null, platformId, "chat");
         boolean available = false;
         for (Map<String, Object> entry : catalog.list(appId, null, idOf(selected))) {
             if (normalized.equals(entry.get("id")) && chatModel(entry)) {
@@ -146,6 +256,26 @@ public class AiModelSelectionService {
             }
         }
         return selected;
+    }
+
+    private AppAiProviderSetting chatDefault(String appId) {
+        if (!aiEnabled(appId)) return null;
+        DefaultModel configured = typeDefaults(appId).get("chat");
+        return configured == null ? defaultSetting(appId) : findEnabled(appId, configured.getPlatformId());
+    }
+
+    private Map<String, DefaultModel> accountDefaults(String appId, AppAiProviderSetting chat) {
+        Map<String, DefaultModel> result = new java.util.LinkedHashMap<>();
+        if (!aiEnabled(appId)) return result;
+        typeDefaults(appId).forEach((type, value) -> {
+            if (findEnabled(appId, value.getPlatformId()) != null) result.put(type, value);
+        });
+        if (chat != null) {
+            DefaultModel configured = result.get("chat");
+            result.put("chat", new DefaultModel(idOf(chat),
+                    firstText(configured == null ? null : configured.getModel(), modelFor(chat))));
+        }
+        return result;
     }
 
     private boolean aiEnabled(String appId) {

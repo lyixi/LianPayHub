@@ -44,6 +44,19 @@ public class MemberInfo extends BaseEntity {
     @Column(name = "order_id", nullable = false)
     private Long orderId;
 
+    @Column(name = "membership_type", nullable = false, length = 64, columnDefinition = "varchar(64) default 'vip'")
+    private String membershipType = "vip";
+    @Column(name = "membership_level", nullable = false, columnDefinition = "int default 1")
+    private int membershipLevel = 1;
+
+    public String getMembershipType() { return membershipType; }
+    public int getMembershipLevel() { return membershipLevel; }
+
+    public void setTerms(String type, int level) {
+        membershipType = type;
+        membershipLevel = level;
+    }
+
     protected MemberInfo() {
     }
 

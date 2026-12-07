@@ -30,6 +30,7 @@ class AiPointServiceTest {
     private AiPointLedgerRepository ledger;
     private AceModelPriceRepository prices;
     private AiPointService service;
+    private com.lianpayhub.service.ai.ProviderModelCatalogService catalogs;
     private AiPointAccount account;
     private AiProviderConfig platform;
 
@@ -40,8 +41,9 @@ class AiPointServiceTest {
         when(prices.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
                 new AceModelPrice("chat:gpt-priced", "gpt-priced", "OpenAI", "chat", "1M tokens", "tokens",
                         "{\"kind\":\"tokens\",\"input_credits\":10,\"output_credits\":20}")));
+        catalogs = mock(com.lianpayhub.service.ai.ProviderModelCatalogService.class);
         service = new AiPointService(accounts, ledger, new AceUsagePriceService(prices, new ObjectMapper(), mock(AceDataService.class)),
-                mock(AiModelSelectionService.class));
+                mock(AiModelSelectionService.class), catalogs);
         account = new AiPointAccount(7L, AiPointAccountRepository.ACCOUNT_WALLET);
         account.credit(100);
         when(accounts.lockWallet(7L)).thenReturn(Optional.of(account));
@@ -120,6 +122,46 @@ class AiPointServiceTest {
         verify(ledger).save(argThat(entry -> "request-123".equals(entry.getRequestKey())
                 && "api2d-chat".equals(entry.getOperationId())
                 && entry.getDeltaPoints().compareTo(new BigDecimal("-75")) == 0));
+    }
+
+    private AiProviderConfig managedPlatform() throws Exception {
+        AiProviderConfig p = new AiProviderConfig("moacode", "MoaCode", "https://vendor.test/v1", null, "{}", "{}");
+        when(catalogs.requireRates(p, "model-a")).thenReturn(new ObjectMapper().readTree(
+                "{\"prompt\":1,\"completion\":2,\"cacheHit\":0.1,\"cacheWrite\":0.5,\"requestCost\":0.001}"));
+        when(catalogs.currencyToPoints(p)).thenReturn(new BigDecimal("100"));
+        when(catalogs.multiplier(p)).thenReturn(new BigDecimal("1.5"));
+        return p;
+    }
+
+    @Test void managedResponsesBillingUsesCacheReadWriteAndRequestPrice() throws Exception {
+        AiProviderConfig p = managedPlatform();
+        java.util.Map<String, Object> usage = new java.util.LinkedHashMap<>();
+        usage.put("input_tokens", 100000); usage.put("output_tokens", 10000);
+        usage.put("input_tokens_details", Collections.singletonMap("cached_tokens", 60000));
+        usage.put("cache_creation_input_tokens", 10000);
+        AiChatResult upstream = new AiChatResult("moacode", "model-a", false, "answer", "upstream", usage);
+        AiChatResult result = service.executeTokenPricedChat(7L, "app-a", p, "model-a", "question", "managed-1", () -> upstream);
+        assertPoints("9.3", (BigDecimal) result.getBilling().get("pointsCharged"));
+        assertPoints("90.7", account.getBalancePoints());
+        assertEquals("managed-1", result.getRequestId());
+        assertEquals("upstream", result.getProviderRequestId());
+        verify(ledger).save(argThat(entry -> "managed-1".equals(entry.getRequestKey())
+                && entry.getDeltaPoints().compareTo(new BigDecimal("-9.3")) == 0));
+    }
+
+    @Test void managedChatWithoutMeteringNeverEstimatesACharge() throws Exception {
+        AiProviderConfig p = managedPlatform();
+        AiChatResult upstream = new AiChatResult("moacode", "model-a", false, "answer", "upstream");
+        assertThrows(com.lianpayhub.common.error.BusinessException.class, () -> service.executeTokenPricedChat(
+                7L, "app-a", p, "model-a", "question", "missing-usage", () -> upstream));
+        assertPoints("100", account.getBalancePoints()); verify(ledger, never()).save(any());
+    }
+
+    @Test void upstreamFailureNeverDeductsManagedPoints() throws Exception {
+        AiProviderConfig p = managedPlatform();
+        assertThrows(IllegalStateException.class, () -> service.executeTokenPricedChat(
+                7L, "app-a", p, "model-a", "question", "failed", () -> { throw new IllegalStateException("timeout"); }));
+        assertPoints("100", account.getBalancePoints()); verify(ledger, never()).save(any());
     }
 
     @Test void adminCanIncreaseAndDecreasePointsWithLedgerEntries() {

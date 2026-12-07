@@ -4,6 +4,7 @@ import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.ai.AppAiProviderSetting;
 import com.lianpayhub.service.ai.AppAiProviderSettingAdminService;
 import com.lianpayhub.service.ai.AiModelCatalogService;
+import com.lianpayhub.service.ai.AiModelSelection.DefaultModel;
 import java.util.List;
 import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
@@ -14,10 +15,24 @@ import org.springframework.web.bind.annotation.*;
 public class AdminAppAiProviderSettingController {
     private final AppAiProviderSettingAdminService service;
     private final AiModelCatalogService catalog;
+    private final com.lianpayhub.service.ai.AiModelSelectionService selection;
 
-    public AdminAppAiProviderSettingController(AppAiProviderSettingAdminService service, AiModelCatalogService catalog) {
+    public AdminAppAiProviderSettingController(AppAiProviderSettingAdminService service, AiModelCatalogService catalog,
+            com.lianpayhub.service.ai.AiModelSelectionService selection) {
         this.service = service;
         this.catalog = catalog;
+        this.selection = selection;
+    }
+
+    @GetMapping("/type-defaults")
+    public ApiResponse<java.util.Map<String, DefaultModel>> typeDefaults(@RequestParam String appId) {
+        return ApiResponse.ok(selection.typeDefaults(appId));
+    }
+
+    @PutMapping("/type-defaults")
+    public ApiResponse<java.util.Map<String, DefaultModel>> saveTypeDefaults(@RequestParam String appId,
+            @RequestBody java.util.Map<String, DefaultModel> defaults) {
+        return ApiResponse.ok(selection.saveTypeDefaults(appId, defaults));
     }
 
     @GetMapping

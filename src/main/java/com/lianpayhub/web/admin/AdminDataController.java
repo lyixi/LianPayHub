@@ -99,6 +99,7 @@ public class AdminDataController {
 
     @GetMapping("/users")
     public ApiResponse<Page<UserInfo>> users(@RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(required = false) String appId,
                                              @RequestParam(required = false) String mobile,
                                              @RequestParam(required = false) String username,
                                              @RequestParam(required = false) String keyword,
@@ -121,6 +122,7 @@ public class AdminDataController {
                 trimToNull(mobile),
                 trimToNull(username),
                 status,
+                trimToNull(appId),
                 pageRequest
         );
         return ApiResponse.ok(result);
@@ -199,14 +201,24 @@ public class AdminDataController {
 
     @GetMapping("/devices")
     public ApiResponse<Page<DeviceInfo>> devices(@RequestParam(required = false) String appId,
+                                                 @RequestParam(required = false) String keyword,
                                                  @RequestParam(required = false) Long userId,
                                                  @RequestParam(required = false) String deviceCode,
                                                  @RequestParam(defaultValue = "0") int page,
                                                  @RequestParam(defaultValue = "20") int size) {
         PageRequest pageRequest = pageRequest(page, size);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
+            return ApiResponse.ok(deviceInfoRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
+        }
         Page<DeviceInfo> result;
         if (appId == null || appId.trim().isEmpty()) {
-            result = deviceInfoRepository.findAll(pageRequest);
+            if (deviceCode != null && !deviceCode.trim().isEmpty()) {
+                result = deviceInfoRepository.findByDeviceCode(deviceCode, pageRequest);
+            } else {
+                result = userId == null ? deviceInfoRepository.findAll(pageRequest)
+                        : deviceInfoRepository.findByUserId(userId, pageRequest);
+            }
         } else if (deviceCode != null && !deviceCode.trim().isEmpty()) {
             result = deviceInfoRepository.findByAppIdAndDeviceCode(appId, deviceCode, pageRequest);
         } else if (userId != null) {
@@ -260,6 +272,31 @@ public class AdminDataController {
                 ? memberInfoRepository.findAll(pageRequest)
                 : memberInfoRepository.findByAppId(appId, pageRequest);
         return ApiResponse.ok(result);
+    }
+
+    @GetMapping("/members/{id}")
+    public ApiResponse<MemberInfo> memberDetail(@PathVariable Long id) {
+        return ApiResponse.ok(memberInfoRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "会员记录不存在")));
+    }
+
+    @PatchMapping("/members/{id}")
+    public ApiResponse<MemberInfo> updateMembership(@PathVariable Long id,
+            @javax.validation.Valid @RequestBody MembershipUpdate request) {
+        return ApiResponse.ok(memberService.updateMembership(id, request.membershipType,
+                request.membershipLevel, request.expireAt));
+    }
+
+    public static class MembershipUpdate {
+        @javax.validation.constraints.NotNull
+        @javax.validation.constraints.Pattern(regexp = "[a-zA-Z0-9_-]{1,64}")
+        public String membershipType;
+        @javax.validation.constraints.NotNull
+        @javax.validation.constraints.Min(1)
+        @javax.validation.constraints.Max(100)
+        public Integer membershipLevel;
+        @javax.validation.constraints.NotNull
+        public java.time.LocalDateTime expireAt;
     }
 
     @PostMapping("/members/grant")
@@ -346,11 +383,16 @@ public class AdminDataController {
 
     @GetMapping("/launch-records")
     public ApiResponse<Page<LaunchRecord>> launchRecords(@RequestParam(required = false) String appId,
+                                                         @RequestParam(required = false) String keyword,
                                                          @RequestParam(required = false) Long deviceId,
                                                          @RequestParam(required = false) Long userId,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "20") int size) {
         PageRequest pageRequest = pageRequest(page, size);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
+            return ApiResponse.ok(launchRecordRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
+        }
         Page<LaunchRecord> result;
         if (appId == null || appId.trim().isEmpty()) {
             result = launchRecordRepository.findAll(pageRequest);
@@ -430,18 +472,19 @@ public class AdminDataController {
     }
 
     @GetMapping("/reports/overview")
-    public ApiResponse<AdminOverviewResult> overview() {
-        return ApiResponse.ok(overviewService.overview());
+    public ApiResponse<AdminOverviewResult> overview(@RequestParam(required = false) String appId) {
+        return ApiResponse.ok(overviewService.overview(trimToNull(appId)));
     }
 
     @GetMapping("/reports/trend")
-    public ApiResponse<java.util.List<DailyTrendItem>> trend(@RequestParam(defaultValue = "14") int days) {
-        return ApiResponse.ok(trendService.dailyTrend(days));
+    public ApiResponse<java.util.List<DailyTrendItem>> trend(@RequestParam(defaultValue = "14") int days,
+                                                             @RequestParam(required = false) String appId) {
+        return ApiResponse.ok(trendService.dailyTrend(days, trimToNull(appId)));
     }
 
     @GetMapping("/reports/payment-summary")
-    public ApiResponse<PaymentSummaryResult> paymentSummary() {
-        return ApiResponse.ok(paymentSummaryService.summary());
+    public ApiResponse<PaymentSummaryResult> paymentSummary(@RequestParam(required = false) String appId) {
+        return ApiResponse.ok(paymentSummaryService.summary(trimToNull(appId)));
     }
 
     @GetMapping("/reports/analytics")

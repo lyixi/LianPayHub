@@ -63,7 +63,8 @@ public class AiGatewayService {
             return new AiChatResult((AiChatResult) charged, requestId, null);
         }
         if ("api2d".equalsIgnoreCase(provider.getProviderCode())
-                || "compatible".equalsIgnoreCase(provider.getProviderCode())) {
+                || "compatible".equalsIgnoreCase(provider.getProviderCode())
+                || ProviderModelCatalogService.managed(provider.getProviderCode())) {
             return aiPointService.executeTokenPricedChat(userId, appId, provider, model, message, requestId,
                     () -> aiProviderRegistry.require(provider.getProviderCode())
                             .chat(provider, apiKey, model, message, stream, imageUrl));
@@ -73,12 +74,51 @@ public class AiGatewayService {
     }
 
     @Transactional
-    public Object aceData(Long userId, String appId, Long platformId, String operation, java.util.Map<String, Object> parameters) {
+    public Object aceData(Long userId, String appId, Long platformId, String operation, java.util.Map<String, Object> parameters, String feature) {
+        return aceData(userId, appId, platformId, operation, parameters, feature, java.util.UUID.randomUUID().toString());
+    }
+
+    @Transactional
+    public Object aceData(Long userId, String appId, Long platformId, String operation, java.util.Map<String, Object> parameters, String feature, String requestId) {
+        AiUsageFeatures.validate(feature);
         AppAiProviderSetting setting = resolveSetting(appId, "acedata", platformId);
         AiProviderConfig provider = resolvePlatform(setting)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "ACE Data 平台不存在"));
-        return aiPointService.executeAce(userId, appId, provider, operation, parameters,
+        if (!provider.isEnabled())
+            throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "AI 平台已停用");
+        if ("moacode".equals(provider.getProviderCode()) && "image-generation".equals(operation))
+            return moacodeImage(userId, appId, provider, parameters, feature, requestId);
+        if (!"acedata".equals(provider.getProviderCode()))
+            throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "该平台不支持 ACE Data 接口");
+        Object result = aiPointService.executeAce(userId, appId, provider, operation, parameters, requestId,
                 () -> aceDataService.invoke(provider, operation, parameters, null));
+        aiPointService.classifyUsage(requestId, appId, feature);
+        return result;
+    }
+
+    private Object moacodeImage(Long userId, String appId, AiProviderConfig provider,
+            java.util.Map<String, Object> parameters, String feature, String requestId) {
+        if (parameters == null || !(parameters.get("model") instanceof String) || !(parameters.get("prompt") instanceof String)
+                || !java.util.Arrays.asList("model", "prompt", "image").containsAll(parameters.keySet()))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "图片请求需提供 model 和 prompt，可选 image");
+        String model = ((String) parameters.get("model")).trim();
+        String prompt = ((String) parameters.get("prompt")).trim();
+        Object image = parameters.get("image");
+        if (prompt.isEmpty() || prompt.length() > 32000 || (image != null
+                && (!(image instanceof String) || !((String) image).startsWith("data:image/") || ((String) image).length() > 8000000)))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "提示词或图片格式无效");
+        com.lianpayhub.service.ai.provider.MoacodeProviderAdapter adapter =
+                (com.lianpayhub.service.ai.provider.MoacodeProviderAdapter) aiProviderRegistry.require("moacode");
+        AiChatResult generated = aiPointService.executeTokenPricedGeneration(userId, appId, provider, model, prompt,
+                requestId, "image", () -> adapter.generateImage(provider, platformApiKey(provider), model, prompt, (String) image));
+        aiPointService.classifyUsage(requestId, appId, feature);
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("model", model);
+        result.put("platformId", provider.getId());
+        result.put("image", generated.getContent());
+        result.put("usage", generated.getUsage());
+        result.put("billing", generated.getBilling());
+        return result;
     }
 
     private AppAiProviderSetting resolveSetting(String appId, String providerCode, Long platformId) {

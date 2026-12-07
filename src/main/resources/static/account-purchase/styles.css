@@ -1,0 +1,32 @@
+:root { color-scheme: light; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: #182323; background: #f5f6f2; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.wrap { width: min(100% - 36px, 62rem); margin-inline: auto; }
+header { background: #143b35; color: #fcfff9; padding-block: 2.5rem; }
+header p { margin: 0; color: #d9ebe3; max-width: 66ch; }
+h1 { font-size: 2.25rem; line-height: 1.2; margin: .45rem 0; }
+main { padding-block: 1.2rem 3rem; }
+h2 { font-size: 1.25rem; margin: 1.6rem 0 .65rem; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin: 0; padding: 1rem 0; border-bottom: 1px solid #cdd7cc; }
+dt { color: #44584f; }
+dd { margin: .25rem 0 0; font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem; }
+article { background: #fff; padding: 1rem; border: 1px solid #cdd7cc; border-radius: 8px; display: flex; flex-direction: column; align-items: start; }
+article h3, article p { margin: 0 0 .5rem; }
+article .price { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+article del { margin-inline-start: .5rem; font-size: .9rem; color: #49554f; }
+article button { margin-top: auto; }
+button { border: 0; border-radius: 6px; background: #14594a; color: white; min-height: 44px; padding: .55rem 1rem; font: inherit; font-weight: 650; cursor: pointer; }
+button:hover { background: #104638; }
+button:disabled { opacity: .62; cursor: wait; }
+button:focus-visible { outline: 3px solid #98601e; outline-offset: 3px; }
+#order { padding-block: .1rem 1rem; border-bottom: 1px solid #cdd7cc; }
+#preview-note { padding-block: .5rem; color: #44584f; }
+#membership small, #history-list small { display: block; color: #44584f; font-size: .875rem; font-weight: 400; }
+#history-list { list-style: none; padding: 0; margin: 0 0 1rem; }
+#history-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .75rem; border-bottom: 1px solid #cdd7cc; }
+#history-list small { flex-basis: 100%; }
+#history-pages { display: flex; align-items: center; gap: 1rem; }
+::selection { background: #c7eadb; color: #182323; }
+@media (max-width: 36rem) { header { padding-block: 1.6rem; } h1 { font-size: 1.65rem; } }

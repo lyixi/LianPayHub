@@ -43,11 +43,16 @@ public class AdminLogController {
 
     @GetMapping("/app-logins")
     public ApiResponse<Page<AppLoginLog>> appLogins(@RequestParam(required = false) String appId,
+                                                    @RequestParam(required = false) String keyword,
                                                     @RequestParam(required = false) Long userId,
                                                     @RequestParam(required = false) String mobile,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "20") int size) {
         PageRequest pageRequest = pageRequest(page, size);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
+            return ApiResponse.ok(appLoginLogRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
+        }
         Page<AppLoginLog> result;
         if (userId != null) {
             result = appLoginLogRepository.findByUserId(userId, pageRequest);
@@ -65,9 +70,14 @@ public class AdminLogController {
 
     @GetMapping("/launches")
     public ApiResponse<Page<LaunchRecord>> launches(@RequestParam(required = false) String appId,
+                                                    @RequestParam(required = false) String keyword,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "20") int size) {
         PageRequest pageRequest = pageRequest(page, size);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
+            return ApiResponse.ok(launchRecordRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
+        }
         Page<LaunchRecord> result = appId == null || appId.trim().isEmpty()
                 ? launchRecordRepository.findAll(pageRequest)
                 : launchRecordRepository.findByAppId(appId, pageRequest);

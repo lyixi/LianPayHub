@@ -74,25 +74,37 @@ public class AlipayPaymentProvider implements PaymentProvider {
 
     @Override
     public PaymentCallbackResult parseCallback(String rawPayload) {
-        return parseCallbackFromParams(parsePayload(rawPayload), rawPayload);
+        return parseCallbackFromParams(parsePayload(rawPayload), rawPayload, null);
     }
 
-    private PaymentCallbackResult parseCallbackFromParams(Map<String, String> params, String rawPayload) {
+    private PaymentCallbackResult parseCallbackFromParams(Map<String, String> params, String rawPayload, String publicKey) {
         String orderNo = firstText(params.get("out_trade_no"), params.get("orderNo"), params.get("order_no"));
         String tradeNo = firstText(params.get("trade_no"), params.get("tradeNo"));
         String tradeStatus = params.get("trade_status");
         boolean success = "TRADE_SUCCESS".equals(tradeStatus) || "TRADE_FINISHED".equals(tradeStatus);
-        String publicKey = firstText(params.get("alipayPublicKey"), params.get("publicKey"));
-        boolean verified = success && (publicKey == null || verify(params, publicKey));
-        return new PaymentCallbackResult(verified, orderNo, tradeNo, tradeNo, rawPayload);
+        boolean verified = success && publicKey != null && verify(params, publicKey);
+        return new PaymentCallbackResult(verified, orderNo, tradeNo, tradeNo, rawPayload,
+                parseAmountCents(params.get("total_amount")));
+    }
+
+    private Integer parseAmountCents(String total) {
+        try {
+            if (total != null && total.matches("[0-9]{1,10}(\\.[0-9]{1,2})?"))
+                return new BigDecimal(total).movePointRight(2).intValueExact();
+        } catch (ArithmeticException ignored) {
+            // An out-of-range payment cannot match a local order.
+        }
+        return null;
     }
 
     @Override
     public PaymentCallbackResult parseCallback(PaymentChannelContext context, String rawPayload) {
         Map<String, String> params = parsePayload(rawPayload);
         AlipayConfig config = configFactory.create(context.channelConfig(), null);
-        params.put("alipayPublicKey", config.alipayPublicKey());
-        return parseCallbackFromParams(params, rawPayload);
+        if (!config.appId().equals(params.get("app_id"))) {
+            return new PaymentCallbackResult(false, params.get("out_trade_no"), null, null, rawPayload);
+        }
+        return parseCallbackFromParams(params, rawPayload, config.alipayPublicKey());
     }
 
     @Override
@@ -106,7 +118,9 @@ public class AlipayPaymentProvider implements PaymentProvider {
         try {
             AlipayTradeQueryResponse response = client(config).execute(request);
             Map<String, Object> raw = responseMap(response.getBody());
-            return new ChannelOrderResult(true, response.isSuccess(), response.getTradeNo(), response.getTradeStatus(), response.getSubMsg(), raw);
+            return new ChannelOrderResult(true, response.isSuccess(), response.getTradeNo(),
+                    response.getTradeStatus(), response.getSubMsg(), raw, response.getOutTradeNo(),
+                    parseAmountCents(response.getTotalAmount()));
         } catch (AlipayApiException ex) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "支付宝查单失败: " + ex.getErrMsg());
         }

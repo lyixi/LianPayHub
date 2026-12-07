@@ -166,7 +166,7 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | 账号 | POST | `/api/user/mobile/change` | 修改手机号 |
 | 账号 | POST | `/api/user/avatar` | 上传头像 |
 | 账号 | GET | `/api/user/login-logs` | 查询自己的登录记录 |
-| AI | GET | `/api/ai/models?appId=...` | 查询当前 APP 启用的模型与点数价格 |
+| AI | GET | `/api/ai/models?appId=...` | 查询当前 APP 默认平台的模型与点数价格 |
 | AI | GET | `/v1/models?appId=...` | OpenAI 格式模型列表 |
 | AI | GET | `/api/ai/points?appId=...` | 查询 AI 点数余额及累计收支 |
 | AI | GET | `/api/ai/points/transactions?appId=...` | 分页查询 AI 点数流水 |
@@ -453,23 +453,23 @@ Content-Type: application/json
 
 ### 5.4.1 AI 模型与点数
 
-客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两个接口均支持可选 `type` 参数，取值为 `chat`（文字，也接受 `text`）、`embedding`、`image`、`video`、`audio`、`search` 或 `3d`，例如 `GET /api/ai/models?appId=1003&type=chat`；不传则返回全部类型，未知类型返回参数错误。`audio` 当前同时包含音乐与语音。还可组合 `providerCode` 或 `platformId` 筛选接入平台；模型厂家由返回项的 `owned_by` 表示。两个模型列表接口均可在登录前匿名调用，只需提供已启用的 `appId`，不需要用户 JWT 或 APP Secret/签名。聊天、向量调用及点数接口继续使用各自的鉴权要求。
+客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两个接口均支持可选 `type` 参数，取值为 `chat`（文字，也接受 `text`）、`embedding`、`image`、`video`、`audio`、`search` 或 `3d`，例如 `GET /api/ai/models?appId=1003&type=chat`；不传则返回全部类型，未知类型返回参数错误。`audio` 当前同时包含音乐与语音。未传 `providerCode` 和 `platformId` 时只返回 APP 默认 AI 平台的模型；可显式指定 `platformId` 切换具体平台，或指定 `providerCode` 使用该供应商下优先设为默认的已启用平台。类型筛选在平台选择后生效，所选平台没有该类型时返回空列表，不自动合并其他平台；模型厂家由返回项的 `owned_by` 表示。两个模型列表接口均可在登录前匿名调用，只需提供已启用的 `appId`，不需要用户 JWT 或 APP Secret/签名。聊天、向量调用及点数接口继续使用各自的鉴权要求。
 
 模型项含 `id`、`name`、`type`、`provider`、`platformId` 与 `pricing`。同名模型可能由多个平台提供，客户端应保存所选的 `platformId` 并在调用时传回。ACE 的 `pricing` 按平台倍率展示：聊天模型同时显示 `inputPointsPerMillion` 和 `outputPointsPerMillion`，单位是每百万 token；向量模型只有输入 token 单价；其他模型显示 `minPoints`、`maxPoints` 和原始 `unit`（如 `per second`、`per generation`、`per image`、`per 1M characters`），表示**每单位**点数区间，不是整次请求总价。例如视频按秒计费时还需乘时长。`priceType` 为 `token_usage`、`fixed`、`range`、`estimated` 或 `unavailable`；`estimated` 与 `usageMetered` 保留 ACE 原始报价性质。`available` 表示目录有报价，`billable` 表示当前服务能够可靠计算并扣点。ACE 目录没有提供视频尺寸/清晰度对应的具体档位，`variantPricesAvailable=false`；不能把价格区间当作某个尺寸的确定价格。仅有区间、估算价或无法核验实际用量的模型目前 `billable=false`，调用前返回模型不可用，避免按区间上限误扣。最终聊天/向量点数仍按实际 token 用量计算。
 
-`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为十进制点数，最多 6 位小数；客户端应按十进制数处理，避免二进制浮点累加。点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。`data.modelSelection` 则按当前 APP 返回模型选择：`defaultModel`、`defaultPlatformId` 是 APP 默认；`preferredModel`、`preferredPlatformId` 是账号在此 APP 保存的首选；`selectedModel`、`platformId`、`providerCode` 是当前生效值。未配置可用模型时相应字段为 `null`。`GET /api/user/profile` 中的 `aiPoints` 也包含同样的 `modelSelection`。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。`deltaPoints` 与 `balanceAfter` 同样最多 6 位小数；正数入账、负数扣减。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
+`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为十进制点数，最多 6 位小数；客户端应按十进制数处理，避免二进制浮点累加。点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。`data.modelSelection` 则按当前 APP 返回模型选择：`defaultModels` 按类型返回 APP 默认，每项包含 `model` 和 `platformId`；`preferredModel`、`preferredPlatformId` 是账号在此 APP 保存的首选；`selectedModel`、`platformId`、`providerCode` 是当前生效值。未配置可用模型时相应字段为 `null`。`GET /api/user/profile` 中的 `aiPoints` 也包含同样的 `modelSelection`。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。`deltaPoints` 与 `balanceAfter` 同样最多 6 位小数；正数入账、负数扣减。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
 
 后台 `POST /admin/ai-points/grant` 的 `points` 与 `POST /admin/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
 
 账号首选模型使用当前用户 JWT 的 APP 作用域，不需要另传用户 ID 或 APP ID：`PUT /api/ai/model-preference` 请求体为 `{"model":"gpt-main","platformId":123}`，其中 `platformId` 可省略，省略时选择 APP 默认平台；模型必须属于该 APP 已启用的平台。`GET /api/ai/model-preference` 读取当前选择；`DELETE /api/ai/model-preference` 清除账号首选并恢复 APP 默认。账号跨 APP 共用时，各 APP 的模型首选彼此独立。
 
-`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。统一聊天请求是本服务的稳定 JSON 格式，不是原样透传的 OpenAI `/v1/chat/completions`：只要求 `appId` 和 `message`，可选 `model`、`platformId`、`providerCode`、`stream`、`imageUrl`。省略 `model` 时依次使用账号首选、APP 默认、所选平台配置的默认模型；仍没有可用模型时返回 `1404`。省略 `platformId` 时优先使用账号首选平台，再用 APP 默认平台。显式 `platformId` 可在提供同一模型的多个平台实例间切换，其余聊天字段保持不变；同时传 `providerCode` 时两者必须匹配。模型名只用于选择上游模型，不用于推断接口协议；后端按平台类型调用 ACE、API2D、DeepSeek、MoaCode 或通用 OpenAI 兼容适配器。通用兼容平台的 Base URL 应指向 `/v1`，支持 `/models` 与 `/chat/completions`，按后台配置的 token 价格扣点。
+`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。统一聊天请求是本服务的稳定 JSON 格式，不是原样透传的 OpenAI `/v1/chat/completions`：只要求 `appId` 和 `message`，可选 `model`、`platformId`、`providerCode`、`stream`、`imageUrl`。省略 `model` 时依次使用所选平台上的账号首选模型、所选平台的默认模型、APP 默认模型；仍没有可用模型时返回 `1404`。省略 `platformId` 和 `providerCode` 时使用 APP 默认平台。显式 `platformId` 可在提供同一模型的多个平台实例间切换，其余聊天字段保持不变；同时传 `providerCode` 时两者必须匹配。模型名只用于选择上游模型，不用于推断接口协议；后端按平台类型调用 ACE、API2D、DeepSeek、MoaCode 或通用 OpenAI 兼容适配器。通用兼容平台的 Base URL 应指向 `/v1`，支持 `/models` 与 `/chat/completions`，按后台配置的 token 价格扣点。
 
 API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 和通用兼容平台按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`platformId`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
 
-超时后用 `GET /api/ai/chat/requests?appId=...` 携带原 `Idempotency-Key` 查询；已拿到 `requestId` 时也可用 `GET /api/ai/chat/requests/{requestId}?appId=...`。状态为 `SUCCEEDED` 时 `data.result` 是原响应，`FAILED` 时查看 `errorCode`，`IN_PROGRESS` 或 `UNKNOWN` 时不得更换幂等键重发。`UNKNOWN` 表示上游或本地提交结果待人工核对，以避免重复扣费。聊天请求失败不会写扣点流水；`/api/ai/acedata/invoke` 仍无幂等保证，超时后不要自动重试。
+超时后用 `GET /api/ai/chat/requests?appId=...` 携带原 `Idempotency-Key` 查询；已拿到 `requestId` 时也可用 `GET /api/ai/chat/requests/{requestId}?appId=...`。状态为 `SUCCEEDED` 时 `data.result` 是原响应，`FAILED` 时查看 `errorCode`，`IN_PROGRESS` 或 `UNKNOWN` 时不得更换幂等键重发。`UNKNOWN` 表示上游或本地提交结果待人工核对，以避免重复扣费。聊天请求失败不会写扣点流水。
 
-客户端生成向量使用统一入口 `POST /api/ai/embeddings`，认证头与聊天接口相同，并必须带 `Idempotency-Key`（1–117 位字母、数字、点、下划线、冒号或横线）。请求体示例：`{"appId":"demo-app","model":"text-embedding-3-small","input":"待检索文本","platformId":123}`。`input` 可以是单条文本或最多 128 条文本的数组；可选 `dimensions`（1–3072）和 `encoding_format`（`float` 或 `base64`）。`platformId` 省略时优先选择 APP 默认平台（若支持该向量模型），否则选择 APP 已启用的第一个匹配平台；指定时可切换同一模型的不同平台实例。模型从 `GET /api/ai/models?appId=...` 的 `type=embedding` 且 `pricing.available=true` 条目选择。ACE 和通用 OpenAI 兼容平台可用同一入口；兼容平台需在后台填写向量模型 ID、输入 token 单价和支持 `/v1/embeddings` 的 Base URL。MoaCode 暂无向量适配器。
+客户端生成向量使用统一入口 `POST /api/ai/embeddings`，认证头与聊天接口相同，并必须带 `Idempotency-Key`（1–117 位字母、数字、点、下划线、冒号或横线）。请求体示例：`{"appId":"demo-app","model":"text-embedding-3-small","input":"待检索文本","platformId":123}`。`input` 可以是单条文本或最多 128 条文本的数组；可选 `dimensions`（1–3072）和 `encoding_format`（`float` 或 `base64`）。`platformId` 省略时使用 APP 默认平台，该平台没有指定的可计费向量模型时返回 `1404`；指定时可切换同一模型的不同平台实例。模型从 `GET /api/ai/models?appId=...&platformId=<已启用的向量平台>` 的 `type=embedding` 且 `pricing.available=true` 条目选择。ACE 和通用 OpenAI 兼容平台可用同一入口；兼容平台需在后台填写向量模型 ID、输入 token 单价和支持 `/v1/embeddings` 的 Base URL。MoaCode 暂无向量适配器。
 
 成功响应遵循固定的 `ApiResponse<AiEmbeddingResult>`：`data.data[]` 包含 `index` 和 `embedding`（数字数组或 base64 字符串）；`data.usage.inputTokens/totalTokens` 是用量；`data.billing` 包含 `unit=AI_POINT`、`pointsCharged`、`pointsRemaining`，ACE 另有 `aceCredits` 和 `multiplier`；`data.requestId`、`data.platformId`、`data.model` 表示实际调用。状态查询返回 `ApiResponse<AiEmbeddingRequestStatus>`，成功时 `data.result` 使用同一响应类型。同键同请求重试返回保存的原响应，不重复扣点；同键不同请求返回 `409`。超时后用 `GET /api/ai/embeddings/requests?appId=...` 并带原 `Idempotency-Key` 查询状态；`UNKNOWN` 时不要换键重发。向量只按输入 token 单价结算，不把返回的向量数组当作输出 token；缺少上游实际用量时保留待核对状态。
 
@@ -492,7 +492,7 @@ Content-Type: application/json
 
 客户端可按业务码处理：`1401` 重新登录，`1402` 点数不足，`1404` 模型不可用或无可靠报价，`1409` 聊天请求处理中或结果待确认，`1429` AI 限流。通用 `400`、`403`、`404`、`409`、`500` 仍可能出现；上游错误在未能确认执行结果时会保持 `UNKNOWN`。
 
-用户自行配置的 AI 供应商和 API Key 属于客户端侧配置：客户端直接按供应商提供的 API 地址和格式调用，不经过本后台，也不受 APP 的 AI 平台选择或后台 AI 点数机制影响。后台的 `/api/ai/models` 和 `/v1/models` 只列出管理员为 APP 启用的托管平台模型。
+用户自行配置的 AI 供应商和 API Key 属于客户端侧配置：客户端直接按供应商提供的 API 地址和格式调用，不经过本后台，也不受 APP 的 AI 平台选择或后台 AI 点数机制影响。后台的 `/api/ai/models` 和 `/v1/models` 默认只列出该 APP 默认托管平台的模型，显式指定平台时仅查询 APP 已启用的平台。
 
 P0 部署缺口：`claw.iwxyi.com` 的 API HTTPS 反向代理尚未就绪；生产环境须配置 TLS 及受控 CORS 来源。ACE 通用调用入口仍须补幂等机制。
 
@@ -1130,3 +1130,74 @@ curl http://localhost:8888/v3/api-docs -o lianpayhub-openapi.json
 | `docs/enterprise-payment-member-system.md` | 业务设计文档 |
 | `docs/cloud-sync-file-system.md` | 云同步设计说明 |
 | `docs/sql/mysql-5.7-init.sql` | 生产初始化 SQL |
+
+
+MoaCode / DeepSeek 协议选择、模型价格目录与点数计费见 [托管 AI 接入说明](moacode-deepseek.md)。
+
+
+模型发现与聊天沿用相同的 APP 默认平台：`/api/ai/models?appId=1003` 与 `/v1/models?appId=1003` 无需额外平台参数即可返回拾年默认 AI 平台的模型和价格。显式传入 `platformId` 或 `providerCode` 可查询其他已启用的平台；未设置默认平台时按聊天规则使用第一个已启用且平台本身启用的配置，无可用平台时返回空列表。账号首选模型不会影响匿名模型发现。
+
+
+### 统一路由和功能分类
+
+账号资料的 `data.aiPoints.modelSelection.defaultModels` 和点数接口的 `data.modelSelection.defaultModels` 按类型返回默认模型。每个条目包含 `platformId` 和 `model`，例如 `defaultModels.chat.model`、`defaultModels.image.model` 和 `defaultModels.embedding.model`。在「各类型默认平台」中先选择平台，再从该类型的可计费模型中选默认模型。只设置了平台时，非文本类型的 `model` 为 `null`；未配置的非文本类型可通过模型列表选择。旧的单值默认模型字段已移除。
+
+APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别选择文本、向量、图片、视频、音频、语音、音乐、搜索和 3D 平台。例如将文本设为 Moacode、向量设为 ACE Data 后，`GET /api/ai/models?appId=1003&type=chat` 查询 Moacode，`GET /api/ai/models?appId=1003&type=embedding` 查询 ACE Data。`/v1/models` 使用相同规则。聊天与向量调用省略 `platformId` 时也会走对应的类型默认平台，向量仍需传 `model`。显式指定平台时按该平台查询或调用。未设置类型默认时继承 APP 总默认，语音和音乐可先继承音频默认。不传 `type` 的模型列表查询 APP 总默认平台。
+
+客户端可在登录前调用 `GET /api/ai/platforms?appId=1003`。每个条目返回 `platformId`、`providerCode`、`name`、`default`、`modelTypes` 和 `supportsInvoke`。例如，可根据默认平台的 `modelTypes` 是否包含 `embedding` 来显示向量入口。再通过模型列表查询具体模型和价格。
+
+扩展调用可携带 `Idempotency-Key`（1–121 位字母、数字、点、下划线、冒号或横线）。同一用户与 APP 下，同键重试复用已完成的结果，修改参数后复用同一个键会返回冲突。携带键时，成功响应的 `data` 包含 `requestId`、`status` 和 `result`。超时后调用 `GET /api/ai/invoke/requests?appId=1003` 并携带原键。状态为 `IN_PROGRESS` 或 `UNKNOWN` 时请查询原请求，避免重复提交。同一规则也适用于 `/api/ai/acedata/invoke`。省略键时沿用原响应格式，超时后不要自动重试。
+
+聊天 `POST /api/ai/chat`、向量 `POST /api/ai/embeddings` 和扩展调用 `POST /api/ai/invoke` 均需登录并传入与会话一致的 `appId`。可选的 `platformId` 用于选择该 APP 已启用的平台，省略时使用 APP 默认平台（聊天仍支持旧的 `providerCode` 选择方式）。请求状态查询也需提供与会话一致的 `appId`。模型发现是匿名接口，需传 `appId`，可选传 `platformId`。平台不支持所选能力时返回 `1404`，不会切换供应商。向量仍需明确指定 `model`。扩展调用目前承载 ACE Data 的 `operation` 和 `parameters`，原路径 `/api/ai/acedata/invoke` 也可使用。
+
+三个调用接口均可在 JSON 请求体中传 `feature`，例如：
+
+```json
+{"appId":"1003","message":"分析这篇日记","feature":"jurnal/parse"}
+```
+
+`feature` 是客户端定义的功能路径，使用 `/` 分级，每级由 ASCII 字母、数字、下划线、点或连字符组成，最多 8 级、191 字符。聊天和向量的幂等重试须保持该字段相同。成功扣点后，点数流水和管理端使用记录返回原始 `feature` 与显示用的 `featureName`。
+
+在「AI 平台 → APP 可用平台 → 功能名称」配置字典。完整路径优先，例如 `jurnal/parse` 显示为「日记分析」。没有完整路径映射时逐段查找，例如单独配置 `jurnal` 为「日记」，结果为「日记 / parse」。流水保存扣费时的显示名。管理端可用 `GET /admin/ai-usage/feature-totals?appId=1003&feature=jurnal` 汇总指定路径及其下级的扣费次数和点数。
+
+### MoaCode 图像生成
+
+用 `GET /api/ai/models?appId=1003&type=image` 查询 APP 默认平台的图像模型。也可传 `platformId` 查询该 APP 已启用的其他平台。MoaCode 目录同步后会列出当前 Key 可用的 Nano Banana 模型及价格。
+
+带登录令牌和 `Idempotency-Key` 调用 `POST /api/ai/invoke`：
+
+```json
+{
+  "appId": "1003",
+  "operation": "image-generation",
+  "feature": "journal/illustration",
+  "parameters": {
+    "model": "gemini-3.1-flash-image-preview",
+    "prompt": "为这篇日记生成一张插画"
+  }
+}
+```
+
+编辑图片时可选传 `parameters.image`，值为 PNG、JPEG、GIF 或 WebP 的 Base64 data URL。成功后在 `data.result.image` 读取生成图片的 data URL，`data.result.usage` 和 `data.result.billing` 分别包含实际用量和结算信息。扣点使用该模型的目录价格，包括每次请求价和适用的 token 价格。
+
+### MoaCode 聊天协议
+
+客户端统一调用 `POST /api/ai/chat`，无需自行转换供应商协议。MoaCode 平台中 GPT 按后台设置使用 `/v1/responses`（默认）或 `/v1/chat/completions`；`claude-*` 使用 `/v1/messages`；`gemini-*` 使用 `/v1beta/models/{model}:generateContent`。客户端只需从对应 APP / 平台的模型目录选择模型；后台按该账号可用渠道获取价格，成功后统一结算点数。Gemini 输出用量包含思考 token，缓存输入按缓存价结算，完整说明见 [MoaCode / DeepSeek 托管 AI](moacode-deepseek.md)。
+# 会员商城
+
+商城人工下单和在线下单支持 `Idempotency-Key`。每次新的购买意图生成一个随机 UUID，请求超时或响应丢失时用原键和相同参数重试。键限 16 至 64 个 ASCII 字母、数字、下划线或连字符，按账号和 APP 隔离。相同键和参数返回原订单，改用不同方案、渠道或支付方式会返回业务码 `409`。在线订单待支付且未过期时会同时返回原支付参数。已支付、已关闭或超过支付有效期时应查询订单状态。
+
+客户端可以用登录令牌直接调用 `GET /api/purchase/catalog?appId=1003` 读取套餐与 `onlinePaymentChannels`，通过 `POST /api/purchase/checkout?appId=1003` 发起在线支付。例如请求体为 `{"planId":123,"payChannel":"ALIPAY","payMode":"APP"}`。响应包含 `order` 与 `paymentParams`。支付宝支持 `PAGE`、`APP`、`QR`。客户端支付完成后调用 `GET /api/purchase/orders/{orderNo}?appId=1003` 查询服务端支付结果。人工订单使用 `POST /api/purchase/orders?appId=1003`，请求体为 `{"planId":123}`。
+
+支付宝回调延迟时，系统自动超时关闭的商城订单仍可在验签通过且金额匹配后更新为 `PAID`。客户端支付 SDK 报告成功后应查询服务端订单状态，避免把短暂的 `PENDING` 或 `CANCELLED` 直接当作支付失败。管理员主动关闭的订单进入人工核对流程。
+
+管理员可以在订单列表查单。支付宝确认成功后，可通过 `POST /admin/orders/{id}/reconcile` 核对原订单号、交易号与金额并补发权益。响应的 `fulfilled` 表示本次是否完成发放，重复处理已支付订单返回 `false`。
+
+后台默认每分钟扫描一次已到期的支付宝商城订单，覆盖到期后 24 小时内仍待支付或由系统自动关闭的订单。每轮最多查 10 笔，同一订单自动查单至少间隔 15 分钟。确认收款后自动发放权益，并在订单时间线记录系统入账。超出扫描窗口仍可由管理员查单补发。部署时可通过 `lianpayhub.payment.shop-reconciliation-enabled` 关闭自动查单。
+
+1. 用户点击「会员与 AI 点数」时，如果尚未登录，先走 APP 登录流程。带当前 APP 的 `Authorization: Bearer <accessToken>` 和 `Content-Type: application/json` 调用 `POST /api/purchase/session`，请求体为 `{"appId":"1003"}`。后端校验账号与 APP 的绑定关系。
+2. 收到 `code: 0` 后，从 `data.url` 读取相对路径（形如 `/account-purchase/index.html#<购买凭证>`），以正式环境的 HTTPS API 地址解析，确认目标与 API 同源，再用系统浏览器打开。保留 URL 的 `#` 片段。页面自动以 `X-Purchase-Session` 请求头使用凭证，并从地址栏移除片段，用户无需再登录。
+3. `data.expiresIn` 单位为秒，当前为 `900`。凭证绑定账号与 APP，服务端存储其哈希，有效期内可重复使用。客户端只显示打开商城的入口，避免把完整链接写入日志、埋点或剪贴板。访问令牌与刷新令牌都留在客户端。刷新商城页面或购买凭证过期时，从 APP 重新申请链接。如果 APP 登录已失效，先按登录续期流程恢复。
+4. 网页加载当前 APP 的会员、点数套餐和购买记录。以服务端订单状态确认到账。人工收款订单由管理员在交易管理中确认，网页可刷新该订单并重新读取权益。
+5. APP 可用登录令牌调用 `GET /api/purchase/orders?appId=1003&page=0&size=20` 查看商城订单，或调用 `GET /api/purchase/point-batches?appId=1003&page=0&size=20` 查看当前钱包的购买批次。批次包含 `orderNo`、`grantedPoints`、`remainingPoints` 和 `expiresAt`。
+6. `GET /api/user/profile` 返回当前会员和 AI 点数摘要。会员状态包含类型、等级、范围和到期时间。`GET /api/ai/points` 和流水接口按 APP 选定的钱包读取。购买点数从确认支付开始计有效期，余额即时排除已过期的点数。

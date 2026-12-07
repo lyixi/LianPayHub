@@ -142,11 +142,12 @@ public class AppAccountScopeService {
         }
         jdbc.update("insert into user_storage_quota(user_id,app_id,used_bytes,quota_bytes,file_count) select ?,q.app_id,q.used_bytes,q.quota_bytes,q.file_count from user_storage_quota q where q.user_id=? and q.app_id=? on duplicate key update used_bytes=user_storage_quota.used_bytes+values(used_bytes),quota_bytes=greatest(user_storage_quota.quota_bytes,values(quota_bytes)),file_count=user_storage_quota.file_count+values(file_count)", targetId, sourceId, appId);
         jdbc.update("delete from user_storage_quota where user_id=? and app_id=?", sourceId, appId);
-        if (mergePoints) {
-            jdbc.update("insert into ai_point_account(user_id,app_id,balance_points,created_at,updated_at) select ?,a.app_id,a.balance_points,now(),now() from ai_point_account a where a.user_id=? and a.app_id='__ACCOUNT__' on duplicate key update balance_points=ai_point_account.balance_points+values(balance_points),updated_at=now()", targetId, sourceId);
-            jdbc.update("delete from ai_point_account where user_id=? and app_id='__ACCOUNT__'", sourceId);
-            jdbc.update("update ai_point_ledger set user_id=? where user_id=?", targetId, sourceId);
-        }
+        transferPointWallet(sourceId, targetId, appId);
+        if (mergePoints) transferPointWallet(sourceId, targetId, "__ACCOUNT__");
+        jdbc.update("update payment_order source join payment_order target on target.app_id=source.app_id "
+                + "and target.shop_request_key=source.shop_request_key and target.user_id=? "
+                + "set source.shop_request_key=null,source.shop_payment_params=null where source.user_id=? and source.app_id=?",
+                targetId, sourceId, appId);
         jdbc.update("update payment_order set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
         jdbc.update("update member_info set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
         jdbc.update("update user_file set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
@@ -157,15 +158,25 @@ public class AppAccountScopeService {
         jdbc.update("update app_login_log set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
         jdbc.update("update user_refresh_token set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
         jdbc.update("update device_info set user_id=? where user_id=? and app_id=?", targetId, sourceId, appId);
-        if (mergePoints) recalculatePointLedger(targetId);
+        if (mergePoints) {
+            jdbc.update("update member_info set user_id=? where user_id=? and app_id='__ACCOUNT__'", targetId, sourceId);
+        }
     }
 
-    private void recalculatePointLedger(Long userId) {
+    private void transferPointWallet(Long sourceId, Long targetId, String walletId) {
+        jdbc.update("insert into ai_point_account(user_id,app_id,balance_points,created_at,updated_at) "
+                + "select ?,app_id,balance_points,now(),now() from ai_point_account where user_id=? and app_id=? "
+                + "on duplicate key update balance_points=ai_point_account.balance_points+values(balance_points),updated_at=now()",
+                targetId, sourceId, walletId);
+        jdbc.update("delete from ai_point_account where user_id=? and app_id=?", sourceId, walletId);
+        jdbc.update("update ai_point_purchase_batch set user_id=? where user_id=? and wallet_id=?", targetId, sourceId, walletId);
+        jdbc.update("update ai_point_ledger set user_id=? where user_id=? and wallet_id=?", targetId, sourceId, walletId);
         List<Map<String, Object>> entries = jdbc.queryForList(
-                "select id,delta_points from ai_point_ledger where user_id=? order by created_at,id", userId);
-        long balance = 0L;
+                "select id,delta_points from ai_point_ledger where user_id=? and wallet_id=? order by created_at,id",
+                targetId, walletId);
+        java.math.BigDecimal balance = java.math.BigDecimal.ZERO;
         for (Map<String, Object> entry : entries) {
-            balance += ((Number) entry.get("delta_points")).longValue();
+            balance = balance.add((java.math.BigDecimal) entry.get("delta_points"));
             jdbc.update("update ai_point_ledger set balance_after=? where id=?", balance, entry.get("id"));
         }
     }

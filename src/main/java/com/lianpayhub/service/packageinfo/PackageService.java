@@ -53,4 +53,10 @@ public class PackageService {
     public List<PackageInfo> listByApp(String appId) {
         return packageInfoRepository.findByAppId(appId);
     }
+
+    @Transactional(readOnly = true)
+    public List<PackageInfo> listForAdmin(String appId) {
+        return appId == null || appId.trim().isEmpty()
+                ? packageInfoRepository.findAll() : packageInfoRepository.findByAppId(appId);
+    }
 }

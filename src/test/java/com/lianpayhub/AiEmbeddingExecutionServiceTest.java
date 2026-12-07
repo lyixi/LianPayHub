@@ -38,7 +38,7 @@ class AiEmbeddingExecutionServiceTest {
         AppAiProviderSetting setting = new AppAiProviderSetting("app-a", "acedata", 42L, true, false, false, 0L, 0L, null);
         AiProviderConfig platform = new AiProviderConfig("acedata", "ACE", null, null, "{}", "{}");
         org.springframework.test.util.ReflectionTestUtils.setField(platform, "id", 42L);
-        when(selection.requireSetting("app-a", null, null)).thenReturn(setting);
+        when(selection.requireSettingForType("app-a", null, null, "embedding")).thenReturn(setting);
         when(selection.platform(setting)).thenReturn(platform);
         when(adapter.supports("acedata")).thenReturn(true);
         Map<String, Object> price = Collections.singletonMap("available", true);
@@ -60,7 +60,7 @@ class AiEmbeddingExecutionServiceTest {
         assertEquals(0, new java.math.BigDecimal("1").compareTo(result.getBilling().getPointsCharged()));
         assertEquals(0, new java.math.BigDecimal("99").compareTo(result.getBilling().getPointsRemaining()));
         assertTrue(record.getResultJson().contains("embedding"));
-        verify(selection).requireSetting("app-a", null, null);
+        verify(selection).requireSettingForType("app-a", null, null, "embedding");
         verify(adapter).embed(eq(7L), eq("app-a"), eq(platform),
                 argThat(params -> "hello".equals(params.get("input"))), eq("request-1"));
     }
@@ -80,7 +80,7 @@ class AiEmbeddingExecutionServiceTest {
         AppAiProviderSetting setting = new AppAiProviderSetting("app-a", "acedata", 42L, true, false, false, 0L, 0L, null);
         AiProviderConfig platform = new AiProviderConfig("acedata", "ACE", null, null, "{}", "{}");
         org.springframework.test.util.ReflectionTestUtils.setField(platform, "id", 42L);
-        when(selection.requireSetting("app-a", null, null)).thenReturn(setting);
+        when(selection.requireSettingForType("app-a", null, null, "embedding")).thenReturn(setting);
         when(selection.platform(setting)).thenReturn(platform);
         when(adapter.supports("acedata")).thenReturn(true);
 

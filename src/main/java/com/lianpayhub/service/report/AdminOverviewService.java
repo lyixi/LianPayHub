@@ -17,6 +17,7 @@ public class AdminOverviewService {
     private final AdapterReportRepository adapterReportRepository;
     private final AppLoginLogRepository appLoginLogRepository;
     private final PaymentEventLogRepository paymentEventLogRepository;
+    private final UserAppBindingRepository bindings;
 
     public AdminOverviewService(AppInfoRepository appInfoRepository,
                                 UserInfoRepository userInfoRepository,
@@ -26,7 +27,7 @@ public class AdminOverviewService {
                                 LaunchRecordRepository launchRecordRepository,
                                 AdapterReportRepository adapterReportRepository,
                                 AppLoginLogRepository appLoginLogRepository,
-                                PaymentEventLogRepository paymentEventLogRepository) {
+                                PaymentEventLogRepository paymentEventLogRepository, UserAppBindingRepository bindings) {
         this.appInfoRepository = appInfoRepository;
         this.userInfoRepository = userInfoRepository;
         this.deviceInfoRepository = deviceInfoRepository;
@@ -36,10 +37,21 @@ public class AdminOverviewService {
         this.adapterReportRepository = adapterReportRepository;
         this.appLoginLogRepository = appLoginLogRepository;
         this.paymentEventLogRepository = paymentEventLogRepository;
+        this.bindings = bindings;
     }
 
     @Transactional(readOnly = true)
-    public AdminOverviewResult overview() {
+    public AdminOverviewResult overview(String appId) {
+        if (appId != null) {
+            Long amount = paymentOrderRepository.sumAmountCentsByAppIdAndPayStatus(appId, PayStatus.PAID);
+            return new AdminOverviewResult(appInfoRepository.existsByAppId(appId) ? 1 : 0,
+                    bindings.countByAppId(appId), deviceInfoRepository.countByAppId(appId),
+                    memberInfoRepository.countByAppId(appId), paymentOrderRepository.countByAppId(appId),
+                    paymentOrderRepository.countByAppIdAndPayStatus(appId, PayStatus.PAID),
+                    amount == null ? 0 : amount, launchRecordRepository.countByAppId(appId),
+                    adapterReportRepository.countByAppId(appId), appLoginLogRepository.countByAppId(appId),
+                    paymentEventLogRepository.countByAppId(appId));
+        }
         Long paidAmount = paymentOrderRepository.sumAmountCentsByPayStatus(PayStatus.PAID);
         return new AdminOverviewResult(
                 appInfoRepository.count(),

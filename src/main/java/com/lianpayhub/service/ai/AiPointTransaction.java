@@ -13,6 +13,7 @@ public class AiPointTransaction {
     private final String type;
     @Schema(description = "功能名称或 ACE 操作名称")
     private final String featureName;
+    private final String feature;
     private final String model;
     @Schema(description = "点数变化；入账为正，扣费为负")
     private final BigDecimal deltaPoints;
@@ -23,13 +24,14 @@ public class AiPointTransaction {
     private final String requestId;
     private final LocalDateTime createdAt;
 
-    public AiPointTransaction(Long id, String appId, String type, String featureName, String model, BigDecimal deltaPoints,
+    public AiPointTransaction(Long id, String appId, String type, String featureName, String feature, String model, BigDecimal deltaPoints,
                               BigDecimal balanceAfter, BigDecimal aceCredits, BigDecimal multiplier,
                               String requestId, LocalDateTime createdAt) {
         this.id = id;
         this.appId = appId;
         this.type = type;
         this.featureName = featureName;
+        this.feature = feature;
         this.model = model;
         this.deltaPoints = deltaPoints;
         this.balanceAfter = balanceAfter;
@@ -43,6 +45,7 @@ public class AiPointTransaction {
     public String getAppId() { return appId; }
     public String getType() { return type; }
     public String getFeatureName() { return featureName; }
+    public String getFeature() { return feature; }
     public String getModel() { return model; }
     public BigDecimal getDeltaPoints() { return deltaPoints; }
     public BigDecimal getBalanceAfter() { return balanceAfter; }

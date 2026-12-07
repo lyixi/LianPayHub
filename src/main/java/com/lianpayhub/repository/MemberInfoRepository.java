@@ -9,6 +9,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MemberInfoRepository extends JpaRepository<MemberInfo, Long> {
+    Optional<MemberInfo> findFirstByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndMembershipLevelOrderByExpireAtDesc(
+            String appId, MemberSubjectType subjectType, Long userId, String type, int level);
+
+    List<MemberInfo> findByAppIdInAndMemberSubjectTypeAndUserIdOrderByMembershipLevelDescExpireAtDesc(
+            List<String> appIds, MemberSubjectType subjectType, Long userId);
     Optional<MemberInfo> findFirstByAppIdAndMemberSubjectTypeAndUserIdOrderByExpireAtDesc(
             String appId, MemberSubjectType subjectType, Long userId);
 

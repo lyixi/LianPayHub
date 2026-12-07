@@ -10,6 +10,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface LaunchRecordRepository extends JpaRepository<LaunchRecord, Long> {
+    @org.springframework.data.jpa.repository.Query("select r from LaunchRecord r left join DeviceInfo d on d.id = r.deviceId "
+            + "where (?1 is null or r.appId = ?1) and (str(r.deviceId) = ?2 or str(r.userId) = ?2 or d.deviceCode = ?2)")
+    Page<LaunchRecord> searchByIdentifier(String appId, String keyword, Pageable pageable);
+
     Page<LaunchRecord> findByAppId(String appId, Pageable pageable);
     Page<LaunchRecord> findByAppIdAndDeviceId(String appId, Long deviceId, Pageable pageable);
     Page<LaunchRecord> findByAppIdAndUserId(String appId, Long userId, Pageable pageable);

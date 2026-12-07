@@ -7,12 +7,23 @@ import com.lianpayhub.domain.payment.PayStatus;
 import com.lianpayhub.domain.payment.PaymentOrder;
 import com.lianpayhub.repository.PaymentOrderRepository;
 import com.lianpayhub.service.payment.PaymentService;
+import com.lianpayhub.service.payment.ChannelOrderResult;
+import com.lianpayhub.service.payment.PaymentCallbackResult;
+import com.lianpayhub.service.payment.PaymentChannelContext;
+import com.lianpayhub.service.payment.PaymentChannelConfigService;
+import com.lianpayhub.service.payment.ShopPaymentReconciliationScheduler;
+import com.lianpayhub.service.payment.provider.AlipayPaymentProvider;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -21,6 +32,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -62,6 +81,119 @@ public class PaymentOrderLifecycleIntegrationTest {
     @Autowired
     private PaymentService paymentService;
 
+    @SpyBean
+    private AlipayPaymentProvider alipay;
+
+    @Autowired
+    private PaymentChannelConfigService channelConfigs;
+
+    @Test
+    public void scheduledReconciliationRetriesOnIntervalAndRecordsSystemFulfillment() {
+        PaymentOrder order = createAlipayShopFixture("SCHEDULED-SHOP", 987654326L);
+        jdbc.update("update payment_order set expire_at = ? where id = ?",
+                LocalDateTime.now().minusMinutes(2), order.getId());
+        paymentService.closeExpiredOrders();
+        doReturn(new ChannelOrderResult(true, true, null, "WAIT_BUYER_PAY", null, Collections.emptyMap()),
+                channelResult(order, "scheduled-trade", 990))
+                .when(alipay).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
+        ShopPaymentReconciliationScheduler scheduler =
+                new ShopPaymentReconciliationScheduler(paymentOrderRepository, paymentService);
+        scheduler.reconcileExpiredOrders();
+        scheduler.reconcileExpiredOrders();
+        verify(alipay, times(1)).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
+        assertEquals(PayStatus.CANCELLED, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+
+        jdbc.update("update payment_order set last_reconcile_at = ? where id = ?",
+                LocalDateTime.now().minusMinutes(16), order.getId());
+        scheduler.reconcileExpiredOrders();
+        assertEquals(PayStatus.PAID, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_event_log "
+                + "where order_id = ? and event_type = 'PAYMENT_SUCCESS' and operator_type = 'SYSTEM'",
+                Integer.class, order.getId()).intValue());
+    }
+
+    @Test
+    public void lateCallbackAndConcurrentReconciliationFulfillAnExpiredShopOrderOnce() throws Exception {
+        PaymentOrder order = createAlipayShopFixture("LATE-SHOP", 987654323L);
+        paymentService.closeExpiredOrders();
+        assertEquals(PayStatus.CANCELLED, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+        String payload = "out_trade_no=" + order.getOrderNo();
+        PaymentCallbackResult callback = new PaymentCallbackResult(
+                true, order.getOrderNo(), "late-trade", "late-trade", payload, 990);
+        doReturn(callback).when(alipay).parseCallback(any(PaymentChannelContext.class), eq(payload));
+        CountDownLatch querying = new CountDownLatch(1);
+        CountDownLatch releaseQuery = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            querying.countDown();
+            assertTrue(releaseQuery.await(5, TimeUnit.SECONDS));
+            return channelResult(order, "late-trade", 990);
+        }).when(alipay).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
+        FutureTask<Boolean> reconciliation = new FutureTask<>(
+                () -> (Boolean) paymentService.reconcileShopOrder(order.getId(), "admin").get("fulfilled"));
+        new Thread(reconciliation, "payment-reconciliation-test").start();
+        try {
+            assertTrue(querying.await(5, TimeUnit.SECONDS));
+            assertTrue(paymentService.handlePaymentNotify(PayChannel.ALIPAY, payload).processed());
+        } finally {
+            releaseQuery.countDown();
+        }
+        assertFalse(reconciliation.get(5, TimeUnit.SECONDS));
+        assertFalse(paymentService.handlePaymentNotify(PayChannel.ALIPAY, payload).processed());
+        PaymentOrder paid = paymentService.publicOrder(order.getOrderNo());
+        assertEquals(PayStatus.PAID, paid.getPayStatus());
+        assertNull(paid.getClosedAt());
+        assertEquals(1, jdbc.queryForObject("select count(*) from ai_point_purchase_batch where order_id = ?",
+                Integer.class, order.getId()).intValue());
+    }
+
+    @Test
+    public void reconciliationRejectsAmountMismatchAndRecoversMatchingPayment() throws Exception {
+        PaymentOrder order = createAlipayShopFixture("QUERY-SHOP", 987654324L);
+        String url = "/admin/orders/" + order.getId() + "/reconcile";
+        String token = adminToken();
+        doReturn(channelResult(order, "query-trade", 991), channelResult(order, "query-trade", 990))
+                .when(alipay).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
+        postCode(url, token, "{}", 409);
+        assertEquals(PayStatus.PENDING, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+        assertTrue(postOk(url, token, "{}").at("/data/fulfilled").asBoolean());
+        assertFalse(postOk(url, token, "{}").at("/data/fulfilled").asBoolean());
+        assertEquals(PayStatus.PAID, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+        assertEquals(1, jdbc.queryForObject("select count(*) from ai_point_purchase_batch where order_id = ?",
+                Integer.class, order.getId()).intValue());
+    }
+
+    @Test
+    public void administratorCloseReasonCannotMakeAnOrderRecoverable() throws Exception {
+        PaymentOrder order = createAlipayShopFixture("ADMIN-CLOSED-SHOP", 987654325L);
+        paymentService.closeOrderByAdmin(order.getId(), "订单超时自动关闭", "admin");
+        String payload = "out_trade_no=" + order.getOrderNo();
+        doReturn(new PaymentCallbackResult(true, order.getOrderNo(), "admin-closed-trade",
+                "admin-closed-trade", payload, 990))
+                .when(alipay).parseCallback(any(PaymentChannelContext.class), eq(payload));
+        postCode("/admin/orders/" + order.getId() + "/reconcile", adminToken(), "{}", 409);
+        postCode("/api/payment/notify/ALIPAY", null, "{\"payload\":\"" + payload + "\"}", 409);
+        assertEquals(PayStatus.CANCELLED, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+    }
+
+    private PaymentOrder createAlipayShopFixture(String number, long userId) {
+        String appId = number.toLowerCase(java.util.Locale.ROOT);
+        if (!channelConfigs.findByAppAndChannel(appId, PayChannel.ALIPAY).isPresent()) {
+            channelConfigs.create(null, PayChannel.ALIPAY, "alipay", null, "test", null, null, null);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        PaymentOrder order = PaymentOrder.manual(appId, userId, 0L, number, 990, 20, null, now.plusHours(1));
+        order.useOnlineShopChannel(PayChannel.ALIPAY, "alipay",
+                "LATE-SHOP".equals(number) ? now.minusMinutes(1) : now.plusHours(1));
+        order = paymentOrderRepository.save(order);
+        jdbc.update("update payment_order set shop_plan_id = ? where id = ?", 123L, order.getId());
+        return order;
+    }
+
+    private ChannelOrderResult channelResult(PaymentOrder order, String tradeNo, int amount) {
+        return new ChannelOrderResult(true, true, tradeNo, "TRADE_SUCCESS", null, Collections.emptyMap(),
+                order.getOrderNo(), amount);
+    }
+
     @Test
     public void pendingOrderCanBeClosedAndThenRejectsPaymentAndRefund() throws Exception {
         String token = adminToken();
@@ -89,6 +221,52 @@ public class PaymentOrderLifecycleIntegrationTest {
         JsonNode eventLogs = getOk("/admin/logs/payment-events", token,
                 "appId", APP_ID, "orderId", String.valueOf(orderId), "size", "20");
         assertTrue(eventLogs.toString().contains("ORDER_CLOSED"));
+    }
+
+    @Test
+    public void manualShopOrderOnlyGrantsOnceUsingPurchasedDuration() {
+        Long userId = 987654321L;
+        String appId = "manual-shop-test";
+        PaymentOrder order = paymentOrderRepository.save(PaymentOrder.manual(
+                appId, userId, 0L, "MANUAL-SHOP-LIFECYCLE", 1200, null, 30,
+                LocalDateTime.now().plusHours(1)));
+        org.junit.jupiter.api.Assertions.assertThrows(com.lianpayhub.common.error.BusinessException.class,
+                () -> paymentService.markPaidForTest(order.getOrderNo(), "debug"));
+        paymentService.markPaidByAdmin(order.getId(), "manual-1", "1");
+        LocalDateTime expires = memberService.getUserMemberStatus(appId, userId).getExpireAt();
+        assertTrue(expires.isAfter(LocalDateTime.now().plusDays(29)));
+        paymentService.markPaidByAdmin(order.getId(), "manual-2", "1");
+        assertEquals(expires, memberService.getUserMemberStatus(appId, userId).getExpireAt());
+        assertEquals("manual-1", paymentOrderRepository.findById(order.getId()).get().getTradeNo());
+    }
+
+    @Autowired
+    private com.lianpayhub.service.member.MemberService memberService;
+
+    @Autowired
+    private com.lianpayhub.service.ai.AiPointService pointService;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    public void purchasedPointsExpireAndAreSpentInExpiryOrder() {
+        long userId = 987654322L;
+        String appId = "manual-shop-test";
+        String wallet = "__ACCOUNT__";
+        LocalDateTime now = LocalDateTime.now();
+        pointService.grantPurchasedPoints(userId, appId, wallet, 10, 99001L, now.plusDays(2));
+        pointService.grantPurchasedPoints(userId, appId, wallet, 20, 99002L, now.plusDays(1));
+        pointService.grantPurchasedPoints(userId, appId, wallet, 20, 99002L, now.plusDays(1));
+        pointService.adjust(userId, appId, new java.math.BigDecimal("-5.125"), "manual-batch-test", "integration test");
+        assertEquals(0, new java.math.BigDecimal("14.875").compareTo(jdbc.queryForObject(
+                "select remaining_points from ai_point_purchase_batch where order_id = 99002", java.math.BigDecimal.class)));
+        jdbc.update("update ai_point_purchase_batch set expires_at = ? where order_id = 99002", now.minusDays(1));
+        assertEquals(0, new java.math.BigDecimal("10").compareTo(pointService.balance(userId, appId)));
+        pointService.adjust(userId, appId, new java.math.BigDecimal("-0.5"), "manual-batch-after-expiry", "integration test");
+        assertEquals(0, new java.math.BigDecimal("9.5").compareTo(pointService.balance(userId, appId)));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from ai_point_ledger where user_id = ? and entry_type = 'EXPIRE'", Integer.class, userId).intValue());
     }
 
     @Test

@@ -28,7 +28,7 @@ public class AdminTrendService {
     }
 
     @Transactional(readOnly = true)
-    public List<DailyTrendItem> dailyTrend(int days) {
+    public List<DailyTrendItem> dailyTrend(int days, String appId) {
         int safeDays = Math.min(Math.max(days, 1), 90);
         LocalDate startDate = LocalDate.now().minusDays(safeDays - 1L);
         List<DailyTrendItem> result = new ArrayList<>();
@@ -36,6 +36,15 @@ public class AdminTrendService {
             LocalDate date = startDate.plusDays(i);
             LocalDateTime start = date.atStartOfDay();
             LocalDateTime end = date.plusDays(1).atStartOfDay();
+            if (appId != null) {
+                Long amount = paymentOrderRepository.sumAmountCentsByAppIdAndPayStatusAndPaidAtBetween(appId, PayStatus.PAID, start, end);
+                result.add(new DailyTrendItem(date.toString(),
+                        paymentOrderRepository.countByAppIdAndCreatedAtBetween(appId, start, end),
+                        paymentOrderRepository.countByAppIdAndPayStatusAndPaidAtBetween(appId, PayStatus.PAID, start, end),
+                        amount == null ? 0L : amount, appLoginLogRepository.countByAppIdAndCreatedAtBetween(appId, start, end),
+                        launchRecordRepository.countByAppIdAndCreatedAtBetween(appId, start, end)));
+                continue;
+            }
             Long amount = paymentOrderRepository.sumAmountCentsByPayStatusAndPaidAtBetween(PayStatus.PAID, start, end);
             result.add(new DailyTrendItem(
                     date.toString(),

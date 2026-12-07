@@ -11,6 +11,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MemberService {
+    public static final String SHARED_SCOPE = "__ACCOUNT__";
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.lianpayhub.repository.AppInfoRepository apps;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final MemberInfoRepository memberInfoRepository;
 
@@ -20,8 +27,21 @@ public class MemberService {
 
     @Transactional(readOnly = true)
     public MemberStatusResult getUserMemberStatus(String appId, Long userId) {
-        return toStatus(memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndUserIdOrderByExpireAtDesc(
-                appId, MemberSubjectType.USER, userId));
+        java.util.List<String> scopes = SHARED_SCOPE.equals(scopeFor(appId))
+                ? java.util.Arrays.asList(appId, SHARED_SCOPE) : java.util.Collections.singletonList(appId);
+        java.util.List<MemberInfo> memberships = memberInfoRepository
+                .findByAppIdInAndMemberSubjectTypeAndUserIdOrderByMembershipLevelDescExpireAtDesc(
+                        scopes, MemberSubjectType.USER, userId);
+        LocalDateTime now = LocalDateTime.now();
+        Optional<MemberInfo> active = memberships.stream()
+                .filter(member -> member.getStatus() == MemberStatus.ACTIVE && member.getExpireAt().isAfter(now))
+                .findFirst();
+        return toStatus(active.isPresent() ? active : memberships.stream().findFirst());
+    }
+
+    public String scopeFor(String appId) {
+        return apps != null && apps.findByAppId(appId).map(com.lianpayhub.domain.app.AppInfo::isSharedMembership)
+                .orElse(false) ? SHARED_SCOPE : appId;
     }
 
     @Transactional(readOnly = true)
@@ -32,9 +52,17 @@ public class MemberService {
 
     @Transactional
     public MemberInfo activateOrExtend(ActivateMemberCommand command) {
+        return activateOrExtend(command, "vip", 1, null);
+    }
+
+    @Transactional
+    public MemberInfo activateOrExtend(ActivateMemberCommand command, String type, int level, Integer months) {
+        if (jdbc != null && command.subjectType() == MemberSubjectType.USER && command.userId() != null) {
+            jdbc.queryForList("select id from user_info where id = ? for update", Long.class, command.userId());
+        }
         Optional<MemberInfo> current = command.subjectType() == MemberSubjectType.USER
-                ? memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndUserIdOrderByExpireAtDesc(
-                        command.appId(), MemberSubjectType.USER, command.userId())
+                ? memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndMembershipLevelOrderByExpireAtDesc(
+                        command.appId(), MemberSubjectType.USER, command.userId(), type, level)
                 : memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndDeviceIdOrderByExpireAtDesc(
                         command.appId(), MemberSubjectType.DEVICE, command.deviceId());
 
@@ -42,7 +70,7 @@ public class MemberService {
         LocalDateTime startAt = current.map(MemberInfo::getExpireAt)
                 .filter(expireAt -> expireAt.isAfter(now))
                 .orElse(now);
-        LocalDateTime expireAt = startAt.plusDays(command.durationDays());
+        LocalDateTime expireAt = months == null ? startAt.plusDays(command.durationDays()) : startAt.plusMonths(months);
 
         if (current.isPresent()) {
             MemberInfo memberInfo = current.get();
@@ -50,7 +78,7 @@ public class MemberService {
             return memberInfo;
         }
 
-        return memberInfoRepository.save(new MemberInfo(
+        MemberInfo member = new MemberInfo(
                 command.appId(),
                 command.subjectType(),
                 command.userId(),
@@ -59,7 +87,9 @@ public class MemberService {
                 now,
                 expireAt,
                 command.orderId()
-        ));
+        );
+        member.setTerms(type, level);
+        return memberInfoRepository.save(member);
     }
 
     private MemberStatusResult toStatus(Optional<MemberInfo> memberInfo) {
@@ -68,7 +98,9 @@ public class MemberService {
         }
         MemberInfo member = memberInfo.get();
         boolean active = member.getStatus() == MemberStatus.ACTIVE && member.getExpireAt().isAfter(LocalDateTime.now());
-        return new MemberStatusResult(active, member.getStatus(), member.getExpireAt());
+        return new MemberStatusResult(active, member.getStatus(), member.getExpireAt(),
+                member.getMembershipType(), member.getMembershipLevel(),
+                SHARED_SCOPE.equals(member.getAppId()) ? "SHARED" : "APP");
     }
 
     @Transactional
@@ -87,6 +119,26 @@ public class MemberService {
                 command.durationDays(),
                 0L
         ));
+    }
+
+    @Transactional
+    public MemberInfo updateMembership(Long memberId, String type, int level, LocalDateTime expiresAt) {
+        MemberInfo member = memberInfoRepository.findById(memberId)
+                .orElseThrow(() -> new com.lianpayhub.common.error.BusinessException(
+                        com.lianpayhub.common.error.ErrorCode.NOT_FOUND, "会员记录不存在"));
+        String normalized = type.toLowerCase(java.util.Locale.ROOT);
+        if (member.getUserId() != null) {
+            jdbc.queryForList("select id from user_info where id = ? for update", Long.class, member.getUserId());
+            memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndMembershipLevelOrderByExpireAtDesc(
+                    member.getAppId(), MemberSubjectType.USER, member.getUserId(), normalized, level)
+                    .filter(existing -> !existing.getId().equals(memberId)).ifPresent(existing -> {
+                        throw new com.lianpayhub.common.error.BusinessException(
+                                com.lianpayhub.common.error.ErrorCode.CONFLICT, "该账号已存在同类型和等级的会员");
+                    });
+        }
+        member.setTerms(normalized, level);
+        member.extendTo(expiresAt, member.getPackageId(), member.getOrderId());
+        return member;
     }
 
     @Transactional

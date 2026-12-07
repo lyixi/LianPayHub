@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>会员与 AI 点数</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./shop.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap"><p id="app"></p><h1 id="title">会员与 AI 点数</h1><p id="subtitle" hidden></p></div></header>
+  <main class="wrap">
+    <p id="status" role="status" aria-live="polite">正在读取购买会话…</p>
+    <p id="preview-note" hidden>后台预览 · 登录 APP 后可查看本人权益与订单</p>
+    <section id="account" aria-label="当前权益" hidden>
+      <dl><div><dt>当前会员</dt><dd id="membership"></dd></div><div><dt>可用 AI 点数</dt><dd id="balance"></dd></div></dl>
+    </section>
+    <section id="order" aria-labelledby="order-title" hidden>
+      <h2 id="order-title">当前订单</h2>
+      <p id="order-state" role="status"></p>
+      <p id="order-number"></p>
+      <a id="pay-link" target="_blank" rel="noopener noreferrer" hidden>打开支付宝付款</a>
+      <button id="refresh" type="button">刷新订单状态</button>
+    </section>
+    <div id="plans"></div>
+    <section id="history" aria-labelledby="history-title" hidden>
+      <h2 id="history-title">购买记录</h2>
+      <p id="history-status" role="status"></p>
+      <ul id="history-list"></ul>
+      <nav id="history-pages" aria-label="购买记录分页" hidden>
+        <button id="history-prev" type="button">上一页</button>
+        <span id="history-page"></span>
+        <button id="history-next" type="button">下一页</button>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>

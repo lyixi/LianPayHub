@@ -15,6 +15,14 @@ public class UpdateAppRequest {
     private boolean enableUserAiKey;
     private Long defaultAiQuotaUnits;
     private String defaultAiProviderCode;
+    @javax.validation.Valid
+    private AdminAccountPurchaseController.Options purchase;
+    private java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> accountMergeChoices;
+
+    public AdminAccountPurchaseController.Options purchase() { return purchase; }
+    public java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> accountMergeChoices() {
+        return accountMergeChoices;
+    }
 
     public String appName() { return appName; }
     public boolean needMobileLogin() { return needMobileLogin; }

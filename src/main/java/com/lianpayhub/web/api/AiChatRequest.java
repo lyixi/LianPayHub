@@ -6,9 +6,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "后台托管 AI 聊天请求。使用管理员配置的平台凭据；用户自带 Key 应由客户端直连供应商")
 public class AiChatRequest {
-    @Schema(description = "APP 标识", example = "demo-app", required = true)
+    @Schema(description = "当前登录会话所属 APP", example = "1003", required = true)
     @NotBlank
+    @Size(max = 64)
     private String appId;
+    @Schema(description = "可选功能路径", example = "jurnal/parse")
+    private String feature;
+    public String getFeature() { return feature; }
     @Schema(description = "供应商代码；不传时使用 APP 默认平台", example = "acedata")
     private String providerCode;
     @Schema(description = "APP 已启用的平台配置 ID；同模型多平台时用于精确选择")

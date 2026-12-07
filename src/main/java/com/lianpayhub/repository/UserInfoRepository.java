@@ -26,11 +26,13 @@ public interface UserInfoRepository extends JpaRepository<UserInfo, Long> {
             "or u.openId like concat('%', :keyword, '%')) " +
             "and (:mobile is null or u.mobile = :mobile) " +
             "and (:username is null or u.username = :username) " +
-            "and (:status is null or u.status = :status)")
+            "and (:status is null or u.status = :status) " +
+            "and (:appId is null or exists (select b.id from UserAppBinding b where b.userId = u.id and b.appId = :appId))")
     Page<UserInfo> search(@Param("keyword") String keyword,
                           @Param("mobile") String mobile,
                           @Param("username") String username,
                           @Param("status") com.lianpayhub.domain.user.UserStatus status,
+                          @Param("appId") String appId,
                           Pageable pageable);
 
     long countByCreatedAtBetween(LocalDateTime start, LocalDateTime end);

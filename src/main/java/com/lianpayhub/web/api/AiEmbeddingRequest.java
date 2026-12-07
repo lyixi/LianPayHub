@@ -8,6 +8,10 @@ import javax.validation.constraints.Size;
 @Schema(description = "统一向量生成请求；model 从 GET /api/ai/models 的 embedding 类型选择")
 public class AiEmbeddingRequest {
     @NotBlank @Size(max = 64) private String appId;
+    @Schema(description = "可选功能路径", example = "summary/day")
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String feature;
+    public String getFeature() { return feature; }
     @NotBlank @Size(max = 191) private String model;
     private Long platformId;
     @Schema(description = "一条文本或文本数组；最多 128 条，总长度最多 128000 字符", required = true)

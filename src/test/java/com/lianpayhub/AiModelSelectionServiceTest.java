@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AiModelSelectionServiceTest {
+    private com.lianpayhub.repository.AppInfoRepository apps;
     private AppAiProviderSettingRepository settings;
     private UserAppBindingRepository bindings;
     private AiModelCatalogService catalog;
@@ -56,13 +57,28 @@ class AiModelSelectionServiceTest {
         model.put("id", "gpt-main");
         model.put("type", "chat");
         when(catalog.list("app-a", null, 11L)).thenReturn(Collections.singletonList(model));
-        service = new AiModelSelectionService(settings, platforms, bindings, policies, catalog, new ObjectMapper());
+        apps = mock(com.lianpayhub.repository.AppInfoRepository.class);
+        service = new AiModelSelectionService(settings, platforms, bindings, policies, catalog, new ObjectMapper(), apps);
+    }
+
+    @Test
+    void routesEachModelTypeIndependentlyAndHonorsExplicitPlatform() {
+        com.lianpayhub.domain.app.AppInfo app = mock(com.lianpayhub.domain.app.AppInfo.class);
+        when(apps.findByAppId("app-a")).thenReturn(Optional.of(app));
+        when(app.getAiTypeDefaults()).thenReturn("{\"chat\":10,\"embedding\":11}");
+        service.listModels("app-a", null, null, "chat");
+        service.listModels("app-a", null, null, "embedding");
+        service.listModels("app-a", null, 10L, "embedding");
+        verify(catalog).platformModels(10L, "chat");
+        verify(catalog).platformModels(11L, "embedding");
+        verify(catalog).platformModels(10L, "embedding");
+        assertSame(secondary, service.requireSettingForType("app-a", null, null, "embedding"));
     }
 
     @Test
     void usesAppDefaultUntilAccountChoosesPreference() {
         AiModelSelection initial = service.describe(7L, "app-a");
-        assertEquals("gpt-main", initial.getDefaultModel());
+        assertEquals("gpt-main", initial.getDefaultModels().get("chat").getModel());
         assertEquals("gpt-main", initial.getSelectedModel());
         assertEquals(Long.valueOf(10L), initial.getPlatformId());
         AiModelSelection switchedWithoutChangingModel = service.resolveForChat(7L, "app-a", null, 11L, null);

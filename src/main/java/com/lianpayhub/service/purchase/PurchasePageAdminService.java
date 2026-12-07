@@ -22,6 +22,9 @@ public class PurchasePageAdminService {
 
     @Transactional(readOnly = true)
     public List<PurchasePageConfig> list(String appId) {
+        if (appId == null || appId.trim().isEmpty()) {
+            return repository.findAll(org.springframework.data.domain.Sort.by("id").descending());
+        }
         return repository.findByAppIdOrderByIdDesc(appId);
     }
 

@@ -1,0 +1,47 @@
+package com.lianpayhub;
+
+import com.fasterxml.jackson.databind.*;
+import com.lianpayhub.common.error.BusinessException;
+import com.lianpayhub.domain.ai.AiProviderConfig;
+import com.lianpayhub.repository.AiProviderConfigRepository;
+import com.lianpayhub.service.ai.AiProviderAdminService;
+import com.lianpayhub.service.ai.provider.AiProviderRegistry;
+import java.util.Optional;
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class AiProviderAdminServiceTest {
+    ObjectMapper mapper = new ObjectMapper();
+    AiProviderConfigRepository repository;
+    AiProviderAdminService service;
+    static String j(String s) { return s.replace('\'', '"'); }
+    @BeforeEach void setup() {
+        repository = mock(AiProviderConfigRepository.class);
+        when(repository.save(any())).thenAnswer(c -> c.getArgument(0));
+        service = new AiProviderAdminService(repository, mock(AiProviderRegistry.class), mapper);
+    }
+    @Test void defaultsMoacodeToResponsesAndRemovesLegacyUniformTokenPrices() throws Exception {
+        AiProviderConfig p = service.create("moacode", "MoaCode", "https://vendor.test/v1", null,
+                j("{'customField':'keep','tokenPricing':{'models':{'default':{'prompt':999}}}}"), j("{'modelApiKey':'private'}"));
+        JsonNode config = mapper.readTree(p.getConfigJson());
+        assertEquals("responses", config.path("apiType").asText());
+        assertEquals("keep", config.path("customField").asText());
+        assertFalse(config.has("tokenPricing"));
+        assertEquals(100, config.path("modelPointPricing").path("currencyToPoints").asInt());
+    }
+    @Test void updateRetainsKeyWhenOmittedAndSupportsExplicitChatProtocol() throws Exception {
+        AiProviderConfig p = new AiProviderConfig("moacode", "MoaCode", "https://vendor.test/v1", null, "{}", j("{'apiKey':'private'}"));
+        when(repository.findById(1L)).thenReturn(Optional.of(p));
+        AiProviderConfig changed = service.update(1L, "New", p.getBaseUrl(), null, j("{'apiType':'chat_completions'}"), null);
+        assertEquals("chat_completions", mapper.readTree(changed.getConfigJson()).path("apiType").asText());
+        assertEquals("private", mapper.readTree(changed.getCredentialJson()).path("apiKey").asText());
+    }
+    @Test void rejectsInvalidProtocolOrPointConversionBeforeSaving() {
+        String key = j("{'apiKey':'key'}");
+        assertThrows(BusinessException.class, () -> service.create("moacode", "m", "https://vendor.test/v1", null, j("{'apiType':'invalid'}"), key));
+        assertThrows(BusinessException.class, () -> service.create("deepseek", "d", "https://api.deepseek.com/v1", null, j("{'modelPointPricing':{'currencyToPoints':0}}"), key));
+        assertThrows(BusinessException.class, () -> service.create("moacode", "m", "https://vendor.test/v1", null, "{}", "{}"));
+        verify(repository, never()).save(any());
+    }
+}

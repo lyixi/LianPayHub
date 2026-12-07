@@ -365,7 +365,8 @@ public class AppUserTokenIntegrationTest {
         JsonNode initial = apiOk(requestJson(get("/api/ai/points")
                 .header("X-App-Id", appId).header("X-App-Secret", secret)
                 .header("Authorization", "Bearer " + token).param("appId", appId), 200));
-        assertEquals("gpt-main", text(initial, "/data/modelSelection/defaultModel"));
+        assertEquals("gpt-main", text(initial, "/data/modelSelection/defaultModels/chat/model"));
+        assertTrue(initial.at("/data/modelSelection/defaultModel").isMissingNode());
         assertEquals("gpt-main", text(initial, "/data/modelSelection/selectedModel"));
         assertEquals(firstPlatform.longValue(), longValue(initial, "/data/modelSelection/platformId").longValue());
 

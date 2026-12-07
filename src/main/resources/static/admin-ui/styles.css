@@ -1586,7 +1586,7 @@ a:hover {
 .top-actions button, .top-actions select { align-self: center; }
 .top-actions .secondary { min-width: 76px; background: color-mix(in srgb, var(--panel-soft) 92%, transparent); }
 
-.toolbar label, .form-grid > label { display: flex; flex-direction: column; }
+.toolbar label:not(.inline-check), .form-grid > label:not(.inline-check) { display: flex; flex-direction: column; }
 .toolbar .field { min-width: 0; max-width: 240px; }
 .toolbar label input, .toolbar label select { margin-top: 9px; }
 .toolbar .field-hint, .form-grid .field-hint { max-width: 40ch; }
@@ -2063,12 +2063,17 @@ td,
   height: 34px;
 }
 
-.interactive-table tbody tr {
+.interactive-table tr[data-row-actions] {
   cursor: pointer;
 }
 
-.interactive-table tbody tr:hover {
+.interactive-table tr[data-row-actions]:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--table-hover) 74%, var(--primary-soft));
+}
+
+.interactive-table tr[data-row-actions]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .badge {

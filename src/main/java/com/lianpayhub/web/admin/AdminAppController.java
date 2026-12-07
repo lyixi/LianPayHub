@@ -84,7 +84,11 @@ public class AdminAppController {
     }
 
     @PutMapping("/{id}")
+    @org.springframework.transaction.annotation.Transactional
     public ApiResponse<AppInfo> update(@PathVariable Long id, @Valid @RequestBody UpdateAppRequest request) {
+        if (Boolean.FALSE.equals(request.singleAppAccount()) && request.accountMergeChoices() != null) {
+            appAccountScopeService.mergeAndDisable(id, request.accountMergeChoices());
+        }
         AppInfo updated = appService.updateApp(id, new UpdateAppCommand(
                 request.appName(),
                 request.needMobileLogin(),
@@ -98,6 +102,7 @@ public class AdminAppController {
                 request.defaultAiQuotaUnits(),
                 request.defaultAiProviderCode()
         ));
+        if (request.purchase() != null) request.purchase().applyTo(updated);
         return ApiResponse.ok(updated);
     }
 

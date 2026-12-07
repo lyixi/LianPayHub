@@ -27,15 +27,17 @@ public class AiModelCatalogService {
     private final AiProviderConfigRepository platforms;
     private final AceModelPriceRepository acePrices;
     private final ObjectMapper mapper;
+    private final ProviderModelCatalogService providerCatalogs;
     private final RestTemplate client;
     private final ConcurrentMap<Long, CachedModels> modelCache = new ConcurrentHashMap<Long, CachedModels>();
 
     public AiModelCatalogService(AppAiProviderSettingRepository settings, AiProviderConfigRepository platforms,
-                                 AceModelPriceRepository acePrices, ObjectMapper mapper) {
+                                 AceModelPriceRepository acePrices, ObjectMapper mapper, ProviderModelCatalogService providerCatalogs) {
         this.settings = settings;
         this.platforms = platforms;
         this.acePrices = acePrices;
         this.mapper = mapper;
+        this.providerCatalogs = providerCatalogs;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
@@ -50,10 +52,7 @@ public class AiModelCatalogService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(String appId, String providerCode, Long platformId, String type) {
         if (appId == null || appId.trim().isEmpty()) throw new BusinessException(ErrorCode.BAD_REQUEST, "appId 不能为空");
-        String selectedType = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
-        if ("text".equals(selectedType)) selectedType = "chat";
-        if (!selectedType.isEmpty() && !Arrays.asList("chat", "embedding", "image", "video", "audio", "search", "3d").contains(selectedType))
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的模型类型：" + type);
+        String selectedType = normalizeType(type);
         List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
         for (AppAiProviderSetting setting : settings.findByAppIdOrderByIdAsc(appId)) {
             if (!setting.isEnabled()) continue;
@@ -63,20 +62,94 @@ public class AiModelCatalogService {
                     ? platforms.findFirstByProviderCodeOrderByIdAsc(setting.getProviderCode()).orElse(null)
                     : platforms.findById(setting.getAiProviderConfigId()).orElse(null);
             if (platform == null || !platform.isEnabled()) continue;
-            if ("acedata".equalsIgnoreCase(platform.getProviderCode())) appendAce(result, platform);
-            else appendConfigured(result, platform);
+            appendPlatform(result, platform);
         }
         if (!selectedType.isEmpty()) {
             final String expectedType = selectedType;
-            result.removeIf(item -> !expectedType.equalsIgnoreCase(String.valueOf(item.get("type"))));
+            result.removeIf(item -> !matchesType(expectedType, item));
         }
         return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> platformModels(Long platformId, String type) {
+        AiProviderConfig platform = platforms.findById(platformId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 平台不存在"));
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        appendPlatform(result, platform);
+        return filterType(result, type);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> providerModels(String providerCode, String type) {
+        if (providerCode == null || providerCode.trim().isEmpty()) throw new BusinessException(ErrorCode.BAD_REQUEST, "providerCode 不能为空");
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (AiProviderConfig platform : platforms.findAll())
+            if (platform.isEnabled() && providerCode.trim().equalsIgnoreCase(platform.getProviderCode())) appendPlatform(result, platform);
+        return filterType(result, type);
+    }
+
+    private void appendPlatform(List<Map<String, Object>> result, AiProviderConfig platform) {
+        if ("acedata".equalsIgnoreCase(platform.getProviderCode())) appendAce(result, platform);
+        else if (ProviderModelCatalogService.managed(platform.getProviderCode())) appendManaged(result, platform);
+        else appendConfigured(result, platform);
+    }
+    private List<Map<String, Object>> filterType(List<Map<String, Object>> result, String type) {
+        String selected = normalizeType(type);
+        if (!selected.isEmpty()) result.removeIf(item -> !matchesType(selected, item));
+        return result;
+    }
+    static boolean matchesType(String type, Map<String, Object> model) {
+        String actual = String.valueOf(model.get("type"));
+        return type.equalsIgnoreCase(actual) || ("audio".equals(type) && ("speech".equals(actual) || "music".equals(actual)));
+    }
+
+    static String normalizeType(String type) {
+        String selected = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
+        if ("text".equals(selected)) selected = "chat";
+        if (!selected.isEmpty() && !Arrays.asList("chat", "embedding", "image", "video", "audio", "speech", "music", "search", "3d").contains(selected))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的模型类型：" + type);
+        return selected;
+    }
+
+    private void appendManaged(List<Map<String, Object>> result, AiProviderConfig platform) {
+        for (JsonNode model : providerCatalogs.models(platform)) {
+            Map<String, Object> item = base(model.path("id").asText(), model.path("type").asText("chat"),
+                    model.path("owned_by").asText(platform.getDisplayName()), platform);
+            Map<String, Object> pricing = new LinkedHashMap<String, Object>();
+            JsonNode rates = model.path("rates");
+            BigDecimal conversion = providerCatalogs.currencyToPoints(platform);
+            BigDecimal multiplier = providerCatalogs.multiplier(platform);
+            boolean available = providerCatalogs.modelUsable(platform, model) && rates.path("prompt").isNumber() && rates.path("completion").isNumber()
+                    && conversion.signum() > 0 && multiplier.signum() > 0;
+            pricing.put("available", available);
+            pricing.put("billable", available);
+            pricing.put("source", "provider_model_catalog");
+            pricing.put("sourceUrl", model.path("source").asText());
+            pricing.put("unit", "1M tokens");
+            pricing.put("priceType", "token_usage");
+            pricing.put("currency", rates.path("currency").asText());
+            pricing.put("currencyToPoints", conversion);
+            pricing.put("billingMultiplier", multiplier);
+            pricing.put("rates", rates.isObject() ? mapper.convertValue(rates, Map.class) : Collections.emptyMap());
+            for (String[] field : new String[][] {{"prompt", "inputPointsPerMillion"}, {"completion", "outputPointsPerMillion"},
+                    {"cacheHit", "cacheReadPointsPerMillion"}, {"cacheWrite", "cacheWritePointsPerMillion"}, {"requestCost", "requestPoints"}}) {
+                if (rates.path(field[0]).isNumber()) pricing.put(field[1], rates.path(field[0]).decimalValue().multiply(conversion).multiply(multiplier));
+            }
+            item.put("pricing", pricing); result.add(item);
+        }
     }
 
     private void appendAce(List<Map<String, Object>> result, AiProviderConfig platform) {
         BigDecimal multiplier = multiplier(platform);
         for (AceModelPrice model : acePrices.findByActiveTrueOrderByModalityAscModelNameAsc()) {
-            Map<String, Object> item = base(model.getModelName(), model.getModality(), model.getProviderName(), platform);
+            String type = model.getModality();
+            if ("audio".equals(type)) {
+                String identity = (model.getProviderName() + " " + model.getModelName()).toLowerCase(Locale.ROOT);
+                if (identity.matches(".*(suno|producer|music).*")) type = "music";
+                else if (identity.matches(".*(fish|tts|speech).*")) type = "speech";
+            }
+            Map<String, Object> item = base(model.getModelName(), type, model.getProviderName(), platform);
             item.put("unit", model.getUnit());
             item.put("pricing", pricing(model, multiplier));
             result.add(item);

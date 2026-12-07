@@ -28,6 +28,7 @@ public class AiChatIdempotencyService {
     public AiChatResult chat(Long userId, AiChatRequest request, String key) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Idempotency-Key 必须为 1-128 位字母、数字、点、下划线、冒号或横线");
+        AiUsageFeatures.validate(request.getFeature());
         String hash = payloadHash(request);
         AiChatRequestRecord record;
         try {
@@ -59,6 +60,7 @@ public class AiChatIdempotencyService {
 
     public AiChatRequestStatus status(Long userId, String appId, String requestId) {
         AiChatRequestRecord record = repository.findByUserIdAndAppIdAndRequestId(userId, appId, requestId)
+                .filter(item -> !item.getIdempotencyKey().startsWith("invoke/"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 请求不存在"));
         return new AiChatRequestStatus(requestId, record.getStatus(),
                 "SUCCEEDED".equals(record.getStatus()) ? parseResult(record.getResultJson()) : null,
@@ -66,6 +68,8 @@ public class AiChatIdempotencyService {
     }
 
     public AiChatRequestStatus statusByKey(Long userId, String appId, String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Idempotency-Key 格式错误");
         AiChatRequestRecord record = repository.findByUserIdAndAppIdAndIdempotencyKey(userId, appId, key)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 请求不存在"));
         return status(userId, appId, record.getRequestId());
@@ -88,6 +92,7 @@ public class AiChatIdempotencyService {
             payload.put("platformId", request.platformId()); payload.put("model", request.model());
             payload.put("message", request.message()); payload.put("stream", request.stream());
             payload.put("imageUrl", request.imageUrl());
+            if (request.getFeature() != null) payload.put("feature", request.getFeature());
             byte[] bytes = MessageDigest.getInstance("SHA-256")
                     .digest(mapper.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();

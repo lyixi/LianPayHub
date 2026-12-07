@@ -80,7 +80,7 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
     private boolean isPublicModelRequest(HttpServletRequest request) {
         String uri = request.getRequestURI();
         return "GET".equalsIgnoreCase(request.getMethod())
-                && ("/api/ai/models".equals(uri) || "/v1/models".equals(uri));
+                && ("/api/ai/models".equals(uri) || "/api/ai/platforms".equals(uri) || "/v1/models".equals(uri));
     }
 
     private boolean isRefreshTokenAuthRequest(HttpServletRequest request) {

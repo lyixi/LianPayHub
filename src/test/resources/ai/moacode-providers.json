@@ -1,0 +1,99 @@
+{
+  "providers": [
+    {
+      "id": 3,
+      "protocols": [
+        "google"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "gemini-3-pro-image",
+        "gemini-3.1-flash-image-preview"
+      ],
+      "rate_multiplier": 1
+    },
+    {
+      "id": 12,
+      "protocols": [
+        "claude"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "claude-fable-5",
+        "claude-opus-4-8",
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-haiku-4-5-20251001",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-fable-5-1",
+        "claude-haiku-5-5"
+      ],
+      "rate_multiplier": 1.2
+    },
+    {
+      "id": 13,
+      "protocols": [
+        "openai"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "gpt-5.6-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra"
+      ],
+      "rate_multiplier": 0.6
+    },
+    {
+      "id": 29,
+      "protocols": [
+        "openai"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "gpt-image-2"
+      ],
+      "rate_multiplier": 1
+    },
+    {
+      "id": 33,
+      "protocols": [
+        "google"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "gemini-3-flash-preview",
+        "gemini-3-pro-preview",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3.6-flash",
+        "gemini-3.7-flash",
+        "gemini-3.8-flash",
+        "gemini-4-argon",
+        "gemini-4-hydrogen",
+        "gemini-4-neon"
+      ],
+      "rate_multiplier": 1.2
+    },
+    {
+      "id": 34,
+      "protocols": [
+        "openai"
+      ],
+      "is_enabled": true,
+      "allowed_models": [
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ],
+      "rate_multiplier": 0.9
+    }
+  ]
+}

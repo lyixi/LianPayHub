@@ -11,4 +11,5 @@ public interface AdapterReportRepository extends JpaRepository<AdapterReport, Lo
     Page<AdapterReport> findByAppIdAndSourceId(String appId, String sourceId, Pageable pageable);
     long countByCreatedAtBetween(LocalDateTime start, LocalDateTime end);
     long countByAppIdAndCreatedAtBetween(String appId, LocalDateTime start, LocalDateTime end);
+    long countByAppId(String appId);
 }

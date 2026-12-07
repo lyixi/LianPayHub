@@ -16,10 +16,12 @@ public class AiChatExecutionService {
     private final AiChatRequestRepository repository;
     private final AiModelSelectionService modelSelectionService;
     private final ObjectMapper mapper;
+    private final AiPointService points;
     public AiChatExecutionService(AiGatewayService gateway, AiChatRequestRepository repository,
-                                  AiModelSelectionService modelSelectionService, ObjectMapper mapper) {
+                                  AiModelSelectionService modelSelectionService, ObjectMapper mapper, AiPointService points) {
         this.gateway = gateway; this.repository = repository;
         this.modelSelectionService = modelSelectionService; this.mapper = mapper;
+        this.points = points;
     }
 
     @Transactional
@@ -31,6 +33,7 @@ public class AiChatExecutionService {
         AiChatResult result = gateway.chat(userId, request.appId(), selection.getProviderCode(), selection.getPlatformId(),
                 selection.getSelectedModel(), request.message(), request.stream(), request.imageUrl(), requestId)
                 .withPlatformId(selection.getPlatformId());
+        points.classifyUsage(requestId, request.appId(), request.getFeature());
         try {
             record.succeed(mapper.writeValueAsString(result));
         } catch (JsonProcessingException ex) {

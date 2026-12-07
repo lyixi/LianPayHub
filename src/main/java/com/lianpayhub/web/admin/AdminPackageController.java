@@ -33,8 +33,8 @@ public class AdminPackageController {
     }
 
     @GetMapping
-    public ApiResponse<List<PackageInfo>> list(@RequestParam String appId) {
-        return ApiResponse.ok(packageService.listByApp(appId));
+    public ApiResponse<List<PackageInfo>> list(@RequestParam(required = false) String appId) {
+        return ApiResponse.ok(packageService.listForAdmin(appId));
     }
 
     @PutMapping("/{id}")

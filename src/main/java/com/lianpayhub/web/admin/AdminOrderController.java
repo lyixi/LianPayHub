@@ -6,6 +6,7 @@ import com.lianpayhub.service.payment.ChannelOrderResult;
 import com.lianpayhub.service.payment.PaymentService;
 import com.lianpayhub.service.admin.AdminAggregateService;
 import javax.validation.Valid;
+import java.util.Map;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +35,13 @@ public class AdminOrderController {
     @GetMapping("/{id}/channel-query")
     public ApiResponse<ChannelOrderResult> channelQuery(@PathVariable Long id) {
         return ApiResponse.ok(paymentService.queryChannelOrder(id));
+    }
+
+    @PostMapping("/{id}/reconcile")
+    public ApiResponse<Map<String, Object>> reconcile(@PathVariable Long id,
+                                                       @AuthenticationPrincipal AdminPrincipal principal) {
+        return ApiResponse.ok(paymentService.reconcileShopOrder(
+                id, principal == null ? null : String.valueOf(principal.getAdminId())));
     }
 
     @PostMapping("/{id}/mark-paid")

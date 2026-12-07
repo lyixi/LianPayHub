@@ -54,6 +54,7 @@ public class AiEmbeddingExecutionService {
         if (request.getEncodingFormat() != null) parameters.put("encoding_format", request.getEncodingFormat());
         AiEmbeddingResult result = normalize(adapter.embed(userId, request.getAppId(), platform, parameters, requestId),
                 request, requestId, platform, userId);
+        if (request.getFeature() != null) points.classifyUsage(requestId, request.getAppId(), request.getFeature());
         try { record.succeed(mapper.writeValueAsString(result)); }
         catch (JsonProcessingException ex) { throw new BusinessException(ErrorCode.SERVER_ERROR, "向量响应保存失败"); }
         return result;
@@ -67,14 +68,10 @@ public class AiEmbeddingExecutionService {
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "该平台没有可计费的向量模型");
             return setting;
         }
-        AppAiProviderSetting fallback = selection.requireSetting(appId, null, null);
+        AppAiProviderSetting fallback = selection.requireSettingForType(appId, null, null, "embedding");
         AiProviderConfig fallbackPlatform = selection.platform(fallback);
         if (fallbackPlatform != null && available(appId, request.getModel(), fallbackPlatform.getId())) return fallback;
-        for (Map<String, Object> item : catalog.list(appId, null, null)) {
-            if (modelMatches(item, request.getModel()) && item.get("platformId") instanceof Number)
-                return selection.requireSetting(appId, null, ((Number) item.get("platformId")).longValue());
-        }
-        throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "APP 未启用该向量模型");
+        throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "APP 默认平台没有该可计费向量模型");
     }
 
     private boolean available(String appId, String model, Long platformId) {
@@ -124,7 +121,7 @@ public class AiEmbeddingExecutionService {
         long totalTokens = usage.path("total_tokens").asLong(inputTokens);
         JsonNode charged = root.path("_billing");
         BigDecimal remaining = charged.path("pointsRemaining").isNumber()
-                ? charged.path("pointsRemaining").decimalValue() : points.balance(userId);
+                ? charged.path("pointsRemaining").decimalValue() : points.balance(userId, request.getAppId());
         AiEmbeddingResult.Billing billing = new AiEmbeddingResult.Billing("AI_POINT",
                 charged.path("pointsCharged").isNumber() ? charged.path("pointsCharged").decimalValue() : BigDecimal.ZERO,
                 remaining,

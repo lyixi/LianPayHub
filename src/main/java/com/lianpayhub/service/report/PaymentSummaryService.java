@@ -19,9 +19,12 @@ public class PaymentSummaryService {
     }
 
     @Transactional(readOnly = true)
-    public PaymentSummaryResult summary() {
+    public PaymentSummaryResult summary(String appId) {
         List<PaymentSummaryItem> byApp = toItems(paymentOrderRepository.summarizeByApp(PayStatus.PAID));
-        List<PaymentSummaryItem> byPayChannel = toItems(paymentOrderRepository.summarizeByPayChannel(PayStatus.PAID));
+        if (appId != null) byApp.removeIf(item -> !appId.equals(item.getDimension()));
+        List<PaymentSummaryItem> byPayChannel = toItems(appId == null
+                ? paymentOrderRepository.summarizeByPayChannel(PayStatus.PAID)
+                : paymentOrderRepository.summarizeAppByPayChannel(PayStatus.PAID, appId));
         sortByAmountDesc(byApp);
         sortByAmountDesc(byPayChannel);
         return new PaymentSummaryResult(byApp, byPayChannel);

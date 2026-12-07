@@ -11,9 +11,13 @@ import java.time.LocalDateTime;
         @Index(name = "idx_payment_order_no", columnList = "order_no", unique = true),
         @Index(name = "idx_payment_order_app", columnList = "app_id"),
         @Index(name = "idx_payment_order_user", columnList = "user_id"),
-        @Index(name = "idx_payment_order_device", columnList = "device_id")
+        @Index(name = "idx_payment_order_device", columnList = "device_id"),
+        @Index(name = "uk_payment_order_shop_request", columnList = "app_id,user_id,shop_request_key", unique = true)
 })
 public class PaymentOrder extends BaseEntity {
+    @Column(name = "last_reconcile_at", insertable = false, updatable = false)
+    private LocalDateTime lastReconcileAt;
+
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -33,6 +37,99 @@ public class PaymentOrder extends BaseEntity {
 
     @Column(name = "ai_credit_amount")
     private Integer aiCreditAmount;
+
+    @Column(name = "membership_duration_days")
+    private Integer membershipDurationDays;
+
+    @Column(name = "point_validity_days")
+    private Integer pointValidityDays;
+
+    @Column(name = "point_wallet_id", length = 64)
+    private String pointWalletId;
+
+    public String getPointWalletId() { return pointWalletId; }
+
+    public void setPointWalletId(String value) { pointWalletId = value; }
+
+    @Column(name = "membership_scope", length = 64)
+    private String membershipScope;
+
+    @Column(name = "shop_plan_id")
+    private Long shopPlanId;
+    @Column(name = "shop_request_key", length = 64)
+    private String shopRequestKey;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shop_pay_mode", length = 16)
+    private PayMode shopPayMode;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "shop_payment_params", columnDefinition = "LONGTEXT")
+    private String shopPaymentParams;
+
+    public void recordShopRequest(String key, PayMode mode) {
+        shopRequestKey = key;
+        shopPayMode = mode;
+    }
+
+    public PayMode getShopPayMode() { return shopPayMode; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getShopPaymentParams() { return shopPaymentParams; }
+
+    public void recordShopPaymentParams(String value) { shopPaymentParams = value; }
+    @Column(name = "shop_plan_name", length = 128)
+    private String shopPlanName;
+    @Column(name = "original_price_cents")
+    private Integer originalPriceCents;
+    @Column(name = "membership_type", length = 64)
+    private String membershipType;
+    @Column(name = "membership_level")
+    private Integer membershipLevel;
+    @Column(name = "duration_months")
+    private Integer durationMonths;
+
+    public void snapshotPlan(com.lianpayhub.domain.product.ProductPlan plan, boolean points) {
+        shopPlanId = plan.getId();
+        shopPlanName = plan.getPlanName();
+        originalPriceCents = plan.getOriginalPriceCents();
+        if (!points) {
+            membershipType = plan.getMembershipType();
+            membershipLevel = plan.getMembershipLevel();
+            durationMonths = plan.getDurationMonths();
+        }
+    }
+    public Long getShopPlanId() { return shopPlanId; }
+    public String getShopPlanName() { return shopPlanName; }
+    public Integer getOriginalPriceCents() { return originalPriceCents; }
+    public String getMembershipType() { return membershipType; }
+    public Integer getMembershipLevel() { return membershipLevel; }
+    public Integer getDurationMonths() { return durationMonths; }
+
+    public String getMembershipScope() { return membershipScope; }
+
+    public void setMembershipScope(String value) { membershipScope = value; }
+
+    public Integer getPointValidityDays() { return pointValidityDays; }
+
+    public void setPointValidityDays(int days) { pointValidityDays = days; }
+
+    public Integer getMembershipDurationDays() { return membershipDurationDays; }
+
+    public static PaymentOrder manual(String appId, Long userId, Long packageId, String orderNo,
+                                      int amountCents, Integer points, Integer durationDays, LocalDateTime expireAt) {
+        PaymentOrder order = new PaymentOrder(appId, userId, null, packageId, orderNo, amountCents,
+                PayChannel.OTHER, "manual-shop", expireAt, points);
+        order.membershipDurationDays = durationDays;
+        return order;
+    }
+
+    public boolean isManualShopOrder() { return "manual-shop".equals(payProvider); }
+    public boolean isShopOrder() { return shopPlanId != null || isManualShopOrder(); }
+
+    public void useOnlineShopChannel(PayChannel channel, String provider, LocalDateTime expires) {
+        payChannel = channel;
+        payProvider = provider;
+        expireAt = expires;
+    }
 
     @Column(name = "order_no", nullable = false, length = 64, unique = true)
     private String orderNo;
@@ -220,6 +317,15 @@ public class PaymentOrder extends BaseEntity {
         this.callbackCount++;
         this.payStatus = PayStatus.PAID;
         this.paidAt = LocalDateTime.now();
+    }
+
+    public void restoreAfterAutomaticClose() {
+        if (!isShopOrder() || payChannel != PayChannel.ALIPAY || payStatus != PayStatus.CANCELLED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前订单不允许恢复");
+        }
+        this.payStatus = PayStatus.PENDING;
+        this.closedAt = null;
+        this.closeReason = null;
     }
 
     public void close(String reason) {

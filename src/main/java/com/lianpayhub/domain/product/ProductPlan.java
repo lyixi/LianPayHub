@@ -36,6 +36,23 @@ public class ProductPlan extends BaseEntity {
     @Column(name = "duration_days")
     private Integer durationDays;
 
+    @Column(name = "duration_months")
+    private Integer durationMonths;
+    @Column(name = "membership_type", nullable = false, length = 64, columnDefinition = "varchar(64) default 'vip'")
+    private String membershipType = "vip";
+    @Column(name = "membership_level", nullable = false, columnDefinition = "int default 1")
+    private int membershipLevel = 1;
+
+    public Integer getDurationMonths() { return durationMonths; }
+    public String getMembershipType() { return membershipType; }
+    public int getMembershipLevel() { return membershipLevel; }
+
+    public void setMembershipTerms(String type, Integer level, Integer months) {
+        membershipType = type == null ? "vip" : type.trim().toLowerCase(java.util.Locale.ROOT);
+        membershipLevel = level == null ? 1 : level;
+        durationMonths = months;
+    }
+
     @Column(name = "credit_amount")
     private Integer creditAmount;
 

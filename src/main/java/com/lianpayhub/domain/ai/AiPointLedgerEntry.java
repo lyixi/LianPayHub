@@ -6,7 +6,10 @@ import javax.persistence.*;
 @Entity
 @Table(name = "ai_point_ledger", indexes = {
         @Index(name = "uk_ai_point_ledger_request", columnList = "request_key", unique = true),
-        @Index(name = "idx_ai_point_ledger_user_app", columnList = "user_id,app_id,created_at")
+        @Index(name = "idx_ai_point_ledger_user_app", columnList = "user_id,app_id,created_at"),
+        @Index(name = "idx_ai_usage_type_id", columnList = "entry_type,id"),
+        @Index(name = "idx_ai_usage_platform_type", columnList = "platform_id,entry_type,id"),
+        @Index(name = "idx_ai_usage_app_type", columnList = "app_id,entry_type,id")
 })
 public class AiPointLedgerEntry extends BaseEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -15,12 +18,32 @@ public class AiPointLedgerEntry extends BaseEntity {
     private Long userId;
     @Column(name = "app_id", nullable = false, length = 64)
     private String appId;
+    @Column(name = "wallet_id", nullable = false, length = 64, columnDefinition = "varchar(64) default '__ACCOUNT__'")
+    private String walletId = "__ACCOUNT__";
+
+    public AiPointLedgerEntry inWallet(String id) {
+        walletId = id;
+        return this;
+    }
     @Column(name = "platform_id")
     private Long platformId;
     @Column(name = "request_key", nullable = false, length = 128)
     private String requestKey;
     @Column(name = "operation_id", length = 128)
     private String operationId;
+
+    @Column(name = "feature_path", length = 191)
+    private String featurePath;
+
+    @Column(name = "feature_label", length = 1024)
+    private String featureLabel;
+
+    public String getFeaturePath() { return featurePath; }
+    public String getFeatureLabel() { return featureLabel; }
+    public void classify(String path, String label) {
+        this.featurePath = path;
+        this.featureLabel = label;
+    }
     @Column(name = "model_name", length = 191)
     private String modelName;
     @Column(name = "ace_credits", precision = 18, scale = 8)

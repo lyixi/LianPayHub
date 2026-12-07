@@ -2,14 +2,13 @@ package com.lianpayhub.web.api;
 
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.security.AppUserPrincipal;
-import com.lianpayhub.service.ai.AiGatewayService;
+import com.lianpayhub.service.ai.AiInvokeRequests;
 import com.lianpayhub.service.ai.AiChatIdempotencyService;
 import com.lianpayhub.service.ai.AiChatResult;
 import com.lianpayhub.service.ai.AiChatRequestStatus;
 import com.lianpayhub.service.ai.AiEmbeddingIdempotencyService;
 import com.lianpayhub.service.ai.AiEmbeddingResult;
 import com.lianpayhub.service.ai.AiEmbeddingRequestStatus;
-import com.lianpayhub.service.ai.AiModelCatalogService;
 import com.lianpayhub.service.ai.AiModelSelection;
 import com.lianpayhub.service.ai.AiModelSelectionService;
 import com.lianpayhub.service.ai.AiPointService;
@@ -22,37 +21,37 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/ai")
 public class AiGatewayController {
-    private final AiGatewayService aiGatewayService;
     private final AppUserAccessService appUserAccessService;
     private final AiPointService aiPointService;
-    private final AiModelCatalogService aiModelCatalogService;
     private final AiChatIdempotencyService chatIdempotencyService;
     private final AiModelSelectionService modelSelectionService;
     private final AiEmbeddingIdempotencyService embeddingService;
     private final AppService appService;
+    private final AiInvokeRequests invokeRequests;
 
-    public AiGatewayController(AiGatewayService aiGatewayService, AppUserAccessService appUserAccessService,
-                               AiPointService aiPointService, AiModelCatalogService aiModelCatalogService,
+    public AiGatewayController(AppUserAccessService appUserAccessService,
+                               AiPointService aiPointService,
                                AiChatIdempotencyService chatIdempotencyService,
                                AiModelSelectionService modelSelectionService,
-                               AiEmbeddingIdempotencyService embeddingService, AppService appService) {
-        this.aiGatewayService = aiGatewayService;
+                               AiEmbeddingIdempotencyService embeddingService, AppService appService,
+                               AiInvokeRequests invokeRequests) {
         this.appUserAccessService = appUserAccessService;
         this.aiPointService = aiPointService;
-        this.aiModelCatalogService = aiModelCatalogService;
         this.chatIdempotencyService = chatIdempotencyService;
         this.modelSelectionService = modelSelectionService;
         this.embeddingService = embeddingService;
         this.appService = appService;
+        this.invokeRequests = invokeRequests;
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "获取 APP 默认 AI 平台的模型与价格；可显式指定 platformId 或 providerCode 切换平台")
     @GetMapping("/models")
     public ApiResponse<java.util.Map<String, Object>> models(@RequestParam String appId,
                     @RequestParam(required = false) String providerCode,
                     @RequestParam(required = false) Long platformId,
                     @RequestParam(required = false) String type) {
         appService.requireEnabledApp(appId);
-        java.util.List<java.util.Map<String, Object>> models = aiModelCatalogService.list(appId, providerCode, platformId, type);
+        java.util.List<java.util.Map<String, Object>> models = modelSelectionService.listModels(appId, providerCode, platformId, type);
         java.util.Map<String, Object> result = new java.util.LinkedHashMap<String, Object>();
         result.put("object", "list");
         result.put("data", models);
@@ -63,9 +62,7 @@ public class AiGatewayController {
     public ApiResponse<AiChatResult> chat(@Valid @RequestBody AiChatRequest request,
                                           @RequestHeader("Idempotency-Key") String idempotencyKey,
                                           @AuthenticationPrincipal AppUserPrincipal principal) {
-        if (principal == null || principal.getUserId() == null) throw new com.lianpayhub.common.error.BusinessException(
-                com.lianpayhub.common.error.ErrorCode.FORBIDDEN, "请先登录");
-        appUserAccessService.requireUserAccessWhenNeeded(request.appId(), principal == null ? null : principal.getUserId(), principal);
+        requireAiAccess(request.appId(), principal);
         return ApiResponse.ok(chatIdempotencyService.chat(principal.getUserId(), request, idempotencyKey));
     }
 
@@ -73,23 +70,21 @@ public class AiGatewayController {
     public ApiResponse<AiChatRequestStatus> chatRequestStatus(@PathVariable String requestId,
                                                                @RequestParam String appId,
                                                                @AuthenticationPrincipal AppUserPrincipal principal) {
-        appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
+        requireAiAccess(appId, principal);
         return ApiResponse.ok(chatIdempotencyService.status(principal.getUserId(), appId, requestId));
     }
 
     @PostMapping("/embeddings")
     public ApiResponse<AiEmbeddingResult> embeddings(@Valid @RequestBody AiEmbeddingRequest request,
             @RequestHeader("Idempotency-Key") String key, @AuthenticationPrincipal AppUserPrincipal principal) {
-        requireUser(principal);
-        appUserAccessService.requireUserAccessWhenNeeded(request.getAppId(), principal.getUserId(), principal);
+        requireAiAccess(request.getAppId(), principal);
         return ApiResponse.ok(embeddingService.embed(principal.getUserId(), request, key));
     }
 
     @GetMapping("/embeddings/requests")
     public ApiResponse<AiEmbeddingRequestStatus> embeddingRequest(@RequestParam String appId,
             @RequestHeader("Idempotency-Key") String key, @AuthenticationPrincipal AppUserPrincipal principal) {
-        requireUser(principal);
-        appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
+        requireAiAccess(appId, principal);
         return ApiResponse.ok(embeddingService.status(principal.getUserId(), appId, key));
     }
 
@@ -97,14 +92,29 @@ public class AiGatewayController {
     public ApiResponse<AiChatRequestStatus> chatRequestStatusByKey(@RequestParam String appId,
                                                                    @RequestHeader("Idempotency-Key") String key,
                                                                    @AuthenticationPrincipal AppUserPrincipal principal) {
-        appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
+        requireAiAccess(appId, principal);
         return ApiResponse.ok(chatIdempotencyService.statusByKey(principal.getUserId(), appId, key));
     }
-    @PostMapping("/acedata/invoke")
+    @GetMapping("/platforms")
+    public ApiResponse<java.util.List<java.util.Map<String, Object>>> platforms(@RequestParam String appId) {
+        appService.requireEnabledApp(appId);
+        return ApiResponse.ok(modelSelectionService.listPlatforms(appId));
+    }
+
+    @PostMapping({"/invoke", "/acedata/invoke"})
     public ApiResponse<Object> aceData(@Valid @RequestBody AceDataRequest request,
+                                      @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                       @AuthenticationPrincipal AppUserPrincipal principal) {
-        appUserAccessService.requireUserAccessWhenNeeded(request.appId, principal == null ? null : principal.getUserId(), principal);
-        return ApiResponse.ok(aiGatewayService.aceData(principal == null ? null : principal.getUserId(), request.appId, request.platformId, request.operation, request.parameters));
+        requireAiAccess(request.appId, principal);
+        return ApiResponse.ok(invokeRequests.invoke(principal.getUserId(), request.appId, request.platformId,
+                request.operation, request.parameters, request.feature, key));
+    }
+
+    @GetMapping("/invoke/requests")
+    public ApiResponse<java.util.Map<String, Object>> invokeStatus(@RequestParam String appId,
+            @RequestHeader("Idempotency-Key") String key, @AuthenticationPrincipal AppUserPrincipal principal) {
+        requireAiAccess(appId, principal);
+        return ApiResponse.ok(invokeRequests.status(principal.getUserId(), appId, key));
     }
 
     @GetMapping("/points")
@@ -147,11 +157,14 @@ public class AiGatewayController {
         if (principal == null || principal.getUserId() == null) throw new com.lianpayhub.common.error.BusinessException(
                 com.lianpayhub.common.error.ErrorCode.FORBIDDEN, "请先登录");
         appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
-        return ApiResponse.ok(aiPointService.transactions(principal.getUserId(), page, size));
+        return ApiResponse.ok(aiPointService.transactions(principal.getUserId(), appId, page, size));
     }
 
     public static class AceDataRequest {
-        @javax.validation.constraints.NotBlank public String appId;
+        @javax.validation.constraints.NotBlank
+        @javax.validation.constraints.Size(max = 64) public String appId;
+        @io.swagger.v3.oas.annotations.media.Schema(description = "可选功能路径", example = "jurnal/parse")
+        public String feature;
         @javax.validation.constraints.NotBlank public String operation;
         public Long platformId;
         public java.util.Map<String, Object> parameters;
@@ -166,6 +179,14 @@ public class AiGatewayController {
         if (principal == null || principal.getUserId() == null)
             throw new com.lianpayhub.common.error.BusinessException(
                     com.lianpayhub.common.error.ErrorCode.FORBIDDEN, "请先登录");
+    }
+
+    private void requireAiAccess(String appId, AppUserPrincipal principal) {
+        requireUser(principal);
+        if (!appId.equals(principal.getAppId()))
+            throw new com.lianpayhub.common.error.BusinessException(
+                    com.lianpayhub.common.error.ErrorCode.FORBIDDEN, "请求 APP 与登录会话不匹配");
+        appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
     }
 
 }

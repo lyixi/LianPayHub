@@ -62,6 +62,53 @@ public class AppInfo extends BaseEntity {
     @Column(name = "default_ai_group_id", length = 128)
     private String defaultAiGroupId;
 
+    @Column(name = "ai_feature_labels", columnDefinition = "TEXT")
+    private String aiFeatureLabels;
+
+    @Column(name = "vip_purchase_enabled", nullable = false)
+    private boolean vipPurchaseEnabled;
+
+    @Column(name = "points_purchase_enabled", nullable = false)
+    private boolean pointsPurchaseEnabled;
+
+    @Column(name = "point_validity_days", nullable = false, columnDefinition = "int default 365")
+    private int pointValidityDays = 365;
+
+    @Column(name = "independent_point_wallet", nullable = false, columnDefinition = "bit(1) default 0")
+    private boolean independentPointWallet;
+
+    public boolean isIndependentPointWallet() { return independentPointWallet; }
+
+    public void setIndependentPointWallet(boolean value) { independentPointWallet = value; }
+
+    @Column(name = "shared_membership", nullable = false, columnDefinition = "bit(1) default 0")
+    private boolean sharedMembership;
+
+    public boolean isSharedMembership() { return sharedMembership; }
+
+    public void setSharedMembership(boolean value) { sharedMembership = value; }
+
+    public int getPointValidityDays() { return pointValidityDays > 0 ? pointValidityDays : 365; }
+
+    public void setPointValidityDays(int days) { pointValidityDays = days; }
+
+    public boolean isVipPurchaseEnabled() { return vipPurchaseEnabled; }
+    public boolean isPointsPurchaseEnabled() { return pointsPurchaseEnabled; }
+
+    public void setPurchaseOptions(boolean vip, boolean points) {
+        vipPurchaseEnabled = vip;
+        pointsPurchaseEnabled = points;
+    }
+
+    @Column(name = "ai_type_defaults", columnDefinition = "TEXT")
+    private String aiTypeDefaults;
+
+    public String getAiTypeDefaults() { return aiTypeDefaults; }
+    public void setAiTypeDefaults(String defaults) { aiTypeDefaults = defaults; }
+
+    public String getAiFeatureLabels() { return aiFeatureLabels; }
+    public void setAiFeatureLabels(String labels) { aiFeatureLabels = labels; }
+
     @Column(name = "default_ai_daily_limit", nullable = false)
     private Long defaultAiDailyLimit = 0L;
 

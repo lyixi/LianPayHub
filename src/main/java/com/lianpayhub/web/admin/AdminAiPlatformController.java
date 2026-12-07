@@ -12,13 +12,32 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/admin/ai-platforms")
 public class AdminAiPlatformController {
     private final AiProviderAdminService service;
+    private final com.lianpayhub.service.ai.AiModelCatalogService models;
+    private final com.lianpayhub.service.ai.ProviderModelCatalogService catalogs;
 
-    public AdminAiPlatformController(AiProviderAdminService service) {
+    public AdminAiPlatformController(AiProviderAdminService service, com.lianpayhub.service.ai.ProviderModelCatalogService catalogs,
+                                     com.lianpayhub.service.ai.AiModelCatalogService models) {
         this.service = service;
+        this.catalogs = catalogs;
+        this.models = models;
     }
 
     @GetMapping
     public ApiResponse<List<AiProviderConfig>> list() { return ApiResponse.ok(service.list()); }
+
+    @io.swagger.v3.oas.annotations.Operation(summary = "已有同类平台的模型与价格，用于新建平台选择模型")
+    @GetMapping("/models")
+    public ApiResponse<List<java.util.Map<String, Object>>> providerModels(@RequestParam String providerCode,
+            @RequestParam(required = false) String type) {
+        return ApiResponse.ok(models.providerModels(providerCode, type));
+    }
+
+    @io.swagger.v3.oas.annotations.Operation(summary = "平台模型与价格；独立于 APP 绑定，包含计量单位、原币单价和点数价格")
+    @GetMapping("/{id}/models")
+    public ApiResponse<List<java.util.Map<String, Object>>> models(@PathVariable Long id,
+            @RequestParam(required = false) String type) {
+        return ApiResponse.ok(models.platformModels(id, type));
+    }
 
     @GetMapping("/{id}")
     public ApiResponse<AiProviderConfig> detail(@PathVariable Long id) { return ApiResponse.ok(service.detail(id)); }
@@ -44,9 +63,19 @@ public class AdminAiPlatformController {
         return ApiResponse.ok(null);
     }
 
+    @GetMapping("/{id}/model-catalog")
+    public ApiResponse<java.util.Map<String, Object>> modelCatalog(@PathVariable Long id) {
+        return ApiResponse.ok(catalogs.status(id));
+    }
+
+    @PostMapping("/{id}/model-catalog/refresh")
+    public ApiResponse<java.util.Map<String, Object>> refreshModelCatalog(@PathVariable Long id) {
+        return ApiResponse.ok(catalogs.refresh(id));
+    }
+
     @GetMapping("/{id}/moacode/pricing")
     public ApiResponse<java.util.Map<String, Object>> moacodePricing(@PathVariable Long id) {
-        return ApiResponse.ok(service.moacodePricing(id));
+        return ApiResponse.ok(catalogs.status(id));
     }
 
     @GetMapping("/{id}/moacode/usage")

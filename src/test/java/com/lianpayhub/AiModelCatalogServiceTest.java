@@ -35,7 +35,7 @@ class AiModelCatalogServiceTest {
         settings = mock(AppAiProviderSettingRepository.class);
         platforms = mock(AiProviderConfigRepository.class);
         prices = mock(AceModelPriceRepository.class);
-        service = new AiModelCatalogService(settings, platforms, prices, new ObjectMapper());
+        service = new AiModelCatalogService(settings, platforms, prices, new ObjectMapper(), mock(com.lianpayhub.service.ai.ProviderModelCatalogService.class));
     }
 
     @Test void listsOnlyEnabledAppPlatformsAndConvertsAceTokenPriceToPoints() {
@@ -157,4 +157,18 @@ class AiModelCatalogServiceTest {
         assertEquals(new java.math.BigDecimal("30.0000"), pricing.get("inputPointsPerMillion"));
         assertNull(pricing.get("outputPointsPerMillion"));
     }
+    @Test void adminModelSelectionWorksBeforeAppBindingAndIncludesPointPrices() {
+        AiProviderConfig ace = new AiProviderConfig("acedata", "ACE", null, null, "{\"acePointPricing\":{\"creditToPoints\":1.5}}", "{}");
+        ReflectionTestUtils.setField(ace, "id", 55L);
+        when(platforms.findById(55L)).thenReturn(Optional.of(ace));
+        when(prices.findByActiveTrueOrderByModalityAscModelNameAsc()).thenReturn(Collections.singletonList(
+                new AceModelPrice("chat:choice", "choice", "vendor", "chat", "1M tokens", "tokens", "{\"kind\":\"tokens\",\"input_credits\":2,\"output_credits\":4}")));
+        List<Map<String, Object>> rows = service.platformModels(55L, "text");
+        assertEquals(1, rows.size());
+        assertEquals("choice", rows.get(0).get("id"));
+        assertEquals(0, new java.math.BigDecimal("3").compareTo((java.math.BigDecimal) ((Map<?, ?>) rows.get(0).get("pricing")).get("inputPointsPerMillion")));
+        verifyNoInteractions(settings);
+        assertThrows(BusinessException.class, () -> service.platformModels(999L, "chat"));
+    }
+
 }

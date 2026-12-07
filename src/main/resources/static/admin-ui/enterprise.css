@@ -390,6 +390,7 @@ textarea { height: auto; }
 .top-actions { flex-wrap: nowrap; gap: 7px; }
 .theme-select { display: none; }
 .top-actions button { height: 34px; }
+#appScopeSelect { width: clamp(86px, 13vw, 160px); height: 34px; min-width: 0; }
 .top-actions .icon-action { width: 34px; min-width: 34px; }
 .site-link { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel-solid); color: var(--text); text-decoration: none; font-weight: 650; }
 .site-link:hover { border-color: var(--text); }
@@ -514,12 +515,64 @@ textarea { height: auto; }
 .field-note,
 .risk-box { border-radius: var(--radius-sm); }
 
-.modal-mask { background: rgba(7, 13, 11, .68); backdrop-filter: blur(3px); }
+.modal-mask { z-index: 100; background: rgba(7, 13, 11, .68); backdrop-filter: blur(3px); }
 .modal { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel-solid); box-shadow: 0 24px 80px rgba(0,0,0,.32); }
 .modal-head,
 .modal-footer { background: var(--panel-soft); }
 .modal-head { border-bottom: 1px solid var(--line); }
 .modal-footer { border-top: 1px solid var(--line); }
+.modal .form-grid > .inline-check,
+.toolbar .inline-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 36px;
+}
+.modal .form-grid > .inline-check > input,
+.toolbar .inline-check > input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+}
+.modal .commerce-edit-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: end;
+}
+.commerce-edit-form > .textarea-field { grid-column: 1 / -1; }
+.commerce-edit-form > .field > :is(input, select) { width: 100%; min-height: 36px; }
+.app-edit-form {
+  display: grid;
+  gap: 16px;
+}
+.app-edit-form fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.app-edit-form fieldset:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.app-edit-form legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.app-edit-form .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  align-items: center;
+  gap: 10px 16px;
+}
+.app-edit-form input,
+.app-edit-form select {
+  max-width: 100%;
+}
 .modal h2 { font-size: 16px; }
 
 .ai-platform-form { display: grid; gap: 14px; }
@@ -618,6 +671,7 @@ textarea { height: auto; }
 }
 
 @media (max-width: 440px) {
+  .topbar #accentSelect { display: none; }
   .main { padding: 12px; }
   .topbar { margin: -12px -12px 12px; padding: 10px 12px; }
   .top-actions { gap: 5px; }
@@ -661,3 +715,16 @@ textarea { height: auto; }
 .app-ai-provider-form .field-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .app-ai-provider-form .field-section:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
 .app-ai-provider-form .field-note { grid-column: 1 / -1; }
+
+/* Keep modal content above navigation and nested dialogs above their parent. */
+#subModalMask { z-index: 110; }
+.toast { z-index: 120; }
+
+.ai-model-picker { min-width: 0; }
+.ai-model-picker-controls { display: flex; gap: 6px; min-width: 0; }
+.ai-model-picker-controls select { flex: 1 1 0; min-width: 0; width: 100%; }
+.ai-model-picker-controls button { flex: 0 0 auto; }
+.ai-model-picker > input { width: 100%; min-width: 0; }
+.ai-usage-toolbar > input { flex: 1 1 240px; min-width: 0; }
+.ai-usage-summary { margin: 10px 0; color: var(--muted); }
+@media (max-width: 600px) { .ai-usage-toolbar > input { flex-basis: 100%; width: 100%; } }

@@ -1,0 +1,214 @@
+{
+  "models": [
+    {
+      "cache_creation_token_price": 15,
+      "cache_read_token_price": 1.2,
+      "description": "Claude model for creative writing, analysis, and controlled agent workflows",
+      "display_name": "Claude Fable 5",
+      "id": "12-claude-fable-5",
+      "input_token_price": 12,
+      "media": null,
+      "metadata": {
+        "description": "Claude model for creative writing, analysis, and controlled agent workflows",
+        "family": "claude-fable",
+        "context_window": 1000000,
+        "max_output_tokens": 128000,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "reasoning": true,
+        "tool_call": true,
+        "attachment": true,
+        "structured_output": true,
+        "open_weights": false,
+        "knowledge_cutoff": "2026-01-31",
+        "release_date": "2026-06-07",
+        "source": "models.dev",
+        "source_id": "anthropic/claude-fable-5"
+      },
+      "model_name": "claude-fable-5",
+      "output_token_price": 60,
+      "provider_display": "ClaudeMax20_Discount(Client_limited)",
+      "provider_id": 12,
+      "provider_name": "(Beta)",
+      "rate_multiplier": 1.2,
+      "request_price": 0,
+      "supports_video_generation": false,
+      "task_price": 0,
+      "vendor": "anthropic",
+      "video_duration_price_per_second": 0
+    },
+    {
+      "cache_creation_token_price": 1.5,
+      "cache_read_token_price": 0.06,
+      "description": "An efficient reasoning model for everyday work, multistep agentic workflows, and coding.",
+      "display_name": "GPT-6.2 Sol",
+      "id": "13-gpt-6.2-sol",
+      "input_token_price": 1.2,
+      "media": null,
+      "metadata": {
+        "description": "An efficient reasoning model for everyday work, multistep agentic workflows, and coding.",
+        "family": "gpt-sol",
+        "context_window": 1050000,
+        "max_output_tokens": 128000,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "reasoning": true,
+        "tool_call": true,
+        "attachment": true,
+        "structured_output": true,
+        "open_weights": false,
+        "knowledge_cutoff": "2026-06-01",
+        "release_date": "2026-11-17",
+        "source": "models.dev",
+        "source_id": "openai/gpt-6.2-sol"
+      },
+      "model_name": "gpt-6.2-sol",
+      "output_token_price": 6,
+      "provider_display": "Codex Pro",
+      "provider_id": 13,
+      "provider_name": "Codex-0.2",
+      "rate_multiplier": 0.6,
+      "request_price": 0,
+      "supports_video_generation": false,
+      "task_price": 0,
+      "vendor": "openai",
+      "video_duration_price_per_second": 0
+    },
+    {
+      "cache_creation_token_price": 0,
+      "cache_read_token_price": 1.25,
+      "description": "Image model for prompt-driven generation, editing, and visual design workflows",
+      "display_name": "gpt-image-2",
+      "id": "29-gpt-image-2",
+      "input_token_price": 5,
+      "media": null,
+      "metadata": {
+        "description": "Image model for prompt-driven generation, editing, and visual design workflows",
+        "family": "gpt-image",
+        "input_modalities": [
+          "text",
+          "image"
+        ],
+        "output_modalities": [
+          "image"
+        ],
+        "reasoning": false,
+        "tool_call": false,
+        "attachment": true,
+        "open_weights": false,
+        "release_date": "2026-04-21",
+        "source": "models.dev",
+        "source_id": "openai/gpt-image-2"
+      },
+      "model_name": "gpt-image-2",
+      "output_token_price": 30,
+      "provider_display": "GPT-IMAGE-2",
+      "provider_id": 29,
+      "provider_name": "GPT-GEN-TEST",
+      "rate_multiplier": 1,
+      "request_price": 0.17,
+      "supports_video_generation": false,
+      "task_price": 0,
+      "vendor": "openai",
+      "video_duration_price_per_second": 0
+    },
+    {
+      "cache_creation_token_price": 2.25,
+      "cache_read_token_price": 0.18000000000000002,
+      "description": "Balanced GPT-5.6 model for capable, cost-efficient everyday work",
+      "display_name": "GPT-5.6 Terra",
+      "id": "34-gpt-5.6-terra",
+      "input_token_price": 1.8,
+      "media": null,
+      "metadata": {
+        "description": "Balanced GPT-5.6 model for capable, cost-efficient everyday work",
+        "family": "gpt-terra",
+        "context_window": 1050000,
+        "max_output_tokens": 128000,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "reasoning": true,
+        "tool_call": true,
+        "attachment": true,
+        "structured_output": true,
+        "open_weights": false,
+        "knowledge_cutoff": "2026-02-16",
+        "release_date": "2026-07-09",
+        "source": "models.dev",
+        "source_id": "openai/gpt-5.6-terra"
+      },
+      "model_name": "gpt-5.6-terra",
+      "output_token_price": 10.8,
+      "provider_display": "GPT（Official）",
+      "provider_id": 34,
+      "provider_name": "GPT(Official)",
+      "rate_multiplier": 0.9,
+      "request_price": 0,
+      "supports_video_generation": false,
+      "task_price": 0,
+      "vendor": "openai",
+      "video_duration_price_per_second": 0
+    },
+    {
+      "cache_creation_token_price": 2.25,
+      "cache_read_token_price": 0.09000000000000001,
+      "description": "An efficient reasoning model for everyday work, multistep agentic workflows, and coding.",
+      "display_name": "GPT-6.2 Sol",
+      "id": "34-gpt-6.2-sol",
+      "input_token_price": 1.8,
+      "media": null,
+      "metadata": {
+        "description": "An efficient reasoning model for everyday work, multistep agentic workflows, and coding.",
+        "family": "gpt-sol",
+        "context_window": 1050000,
+        "max_output_tokens": 128000,
+        "input_modalities": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "reasoning": true,
+        "tool_call": true,
+        "attachment": true,
+        "structured_output": true,
+        "open_weights": false,
+        "knowledge_cutoff": "2026-06-01",
+        "release_date": "2026-11-17",
+        "source": "models.dev",
+        "source_id": "openai/gpt-6.2-sol"
+      },
+      "model_name": "gpt-6.2-sol",
+      "output_token_price": 9,
+      "provider_display": "GPT（Official）",
+      "provider_id": 34,
+      "provider_name": "GPT(Official)",
+      "rate_multiplier": 0.9,
+      "request_price": 0,
+      "supports_video_generation": false,
+      "task_price": 0,
+      "vendor": "openai",
+      "video_duration_price_per_second": 0
+    }
+  ]
+}

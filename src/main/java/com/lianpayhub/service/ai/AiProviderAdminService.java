@@ -51,6 +51,10 @@ public class AiProviderAdminService {
         if ("acedata".equals(safeProviderCode)) { baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null; validateAceKey(credentialJson); }
         if ("api2d".equals(safeProviderCode)) validateApi2dKey(credentialJson);
         if ("compatible".equals(safeProviderCode)) validateCompatible(baseUrl, credentialJson);
+        if (ProviderModelCatalogService.managed(safeProviderCode)) {
+            validateCompatible(baseUrl, managedCredential(credentialJson));
+            configJson = normalizeManagedConfig(safeProviderCode, configJson);
+        }
         return repository.save(new AiProviderConfig(safeProviderCode, displayName, baseUrl, consoleBaseUrl, configJson, credentialJson));
     }
 
@@ -66,6 +70,10 @@ public class AiProviderAdminService {
         if ("compatible".equalsIgnoreCase(config.getProviderCode())) {
             validateCompatible(baseUrl, credentialJson == null ? config.getCredentialJson() : credentialJson);
         }
+        if (ProviderModelCatalogService.managed(config.getProviderCode())) {
+            validateCompatible(baseUrl, managedCredential(credentialJson == null || credentialJson.trim().isEmpty() ? config.getCredentialJson() : credentialJson));
+            configJson = normalizeManagedConfig(config.getProviderCode(), configJson == null ? config.getConfigJson() : configJson);
+        }
         config.update(displayName, baseUrl, consoleBaseUrl, configJson, credentialJson);
         return repository.save(config);
     }
@@ -80,41 +88,6 @@ public class AiProviderAdminService {
     @Transactional
     public void delete(Long id) {
         repository.delete(detail(id));
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> moacodePricing(Long id) {
-        AiProviderConfig config = requireMoacode(id);
-        Map<String, Object> result = new LinkedHashMap<String, Object>();
-        Map<String, Object> modelsRaw = getJson(accountBaseUrl(config) + "/api/v1/public/models", null);
-        Map<String, Object> providersRaw;
-        try {
-            providersRaw = getJson(accountBaseUrl(config) + "/api/v1/public/providers", null);
-        } catch (BusinessException ex) {
-            providersRaw = new LinkedHashMap<String, Object>();
-        }
-        Map<String, Object> availableProvidersRaw = new LinkedHashMap<String, Object>();
-        String cookie = credential(config, "usageCookie", "forwardKey", "cookie");
-        if (cookie != null) {
-            try {
-                availableProvidersRaw = getJson(accountBaseUrl(config) + "/api/v1/user/available-providers", cookie);
-            } catch (BusinessException ex) {
-                availableProvidersRaw = new LinkedHashMap<String, Object>();
-            }
-        }
-        Map<String, Object> pricingIndex = moacodePricingIndex(rows(modelsRaw, "models"), rows(providersRaw, "providers"),
-                availableProvidersRaw, config.getProviderCode());
-        result.put("providerCode", config.getProviderCode());
-        result.put("billingContext", pricingIndex.get("billingContext"));
-        result.put("billingContextCandidates", pricingIndex.get("billingContextCandidates"));
-        result.put("models", pricingIndex.get("models"));
-        result.put("providers", rows(providersRaw, "providers"));
-        Map<String, Object> raw = new LinkedHashMap<String, Object>();
-        raw.put("models", modelsRaw);
-        raw.put("providers", providersRaw);
-        raw.put("availableProviders", availableProvidersRaw);
-        result.put("raw", raw);
-        return result;
     }
 
     @Transactional(readOnly = true)
@@ -186,6 +159,51 @@ public class AiProviderAdminService {
         result.put("raw", raw);
         result.put("fetchedAt", System.currentTimeMillis());
         return result;
+    }
+
+    private String managedCredential(String json) {
+        try {
+            JsonNode root = objectMapper.readTree(json == null ? "{}" : json);
+            if (root == null || !root.isObject()) throw new IllegalArgumentException();
+            String key = "";
+            for (String field : new String[] {"modelApiKey", "apiKey", "adminApiKey"}) {
+                String candidate = root.path(field).asText("").trim();
+                if (!candidate.isEmpty()) { key = candidate; break; }
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode result = objectMapper.createObjectNode();
+            result.put("apiKey", key); return result.toString();
+        } catch (Exception ex) { throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写模型 API Key"); }
+    }
+
+    private String normalizeManagedConfig(String provider, String json) {
+        try {
+            JsonNode parsed = objectMapper.readTree(json == null || json.trim().isEmpty() ? "{}" : json);
+            if (parsed == null || !parsed.isObject()) throw new IllegalArgumentException();
+            com.fasterxml.jackson.databind.node.ObjectNode root = (com.fasterxml.jackson.databind.node.ObjectNode) parsed;
+            if ("moacode".equals(provider)) {
+                com.lianpayhub.service.ai.provider.MoacodeEndpoints.validate(root);
+                root.put("apiType", com.lianpayhub.service.ai.provider.MoacodeEndpoints.gptApiType(root));
+            }
+            JsonNode existing = root.path("modelPointPricing");
+            if (!existing.isMissingNode() && !existing.isObject()) throw new IllegalArgumentException();
+            com.fasterxml.jackson.databind.node.ObjectNode pricing = existing.isObject()
+                    ? (com.fasterxml.jackson.databind.node.ObjectNode) existing : objectMapper.createObjectNode();
+            for (String field : new String[] {"currencyToPoints", "billingMultiplier"}) {
+                java.math.BigDecimal fallback = new java.math.BigDecimal("billingMultiplier".equals(field) ? "1.5" : "100");
+                JsonNode value = pricing.path(field);
+                if (!value.isMissingNode() && !value.isNumber()) throw new IllegalArgumentException();
+                java.math.BigDecimal decimal = value.isNumber() ? value.decimalValue() : fallback;
+                if (decimal.signum() <= 0 || decimal.compareTo(new java.math.BigDecimal("1000000000")) > 0)
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "点数折算和倍率必须大于 0 且不超过 1000000000");
+                pricing.put(field, decimal);
+            }
+            root.set("modelPointPricing", pricing);
+            root.remove("tokenPricing");
+            root.put("supportsStreaming", false);
+            root.put("billingMode", "internal_ledger");
+            return objectMapper.writeValueAsString(root);
+        } catch (BusinessException ex) { throw ex;
+        } catch (Exception ex) { throw new BusinessException(ErrorCode.BAD_REQUEST, "模型计费配置格式错误"); }
     }
 
     private void validateAceKey(String credentialJson) {
@@ -271,136 +289,6 @@ public class AiProviderAdminService {
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "AI 平台余额查询失败: " + ex.getMessage());
         }
-    }
-
-    private Map<String, Object> moacodePricingIndex(List<Map<String, Object>> modelRows, List<Map<String, Object>> providerRows,
-                                                    Map<String, Object> availableProvidersRaw, String providerCode) {
-        Map<String, Object> availableData = data(availableProvidersRaw);
-        Map<String, Object> priorityRoot = map(availableData.get("provider_priority_by_context"));
-        List<String> billingContextCandidates = moacodeBillingContextCandidates(providerCode);
-        Map<String, List<Map<String, Object>>> priorityEntriesByContext = new LinkedHashMap<String, List<Map<String, Object>>>();
-        String billingContext = null;
-        for (String candidate : billingContextCandidates) {
-            Map<String, Object> contextPriority = map(priorityRoot.get(candidate));
-            List<Map<String, Object>> priorityEntries = new ArrayList<Map<String, Object>>();
-            for (Map.Entry<String, Object> entry : contextPriority.entrySet()) {
-                List<Integer> providerIds = new ArrayList<Integer>();
-                if (entry.getValue() instanceof List) {
-                    for (Object item : (List<?>) entry.getValue()) {
-                        Double number = number(item);
-                        if (number != null) providerIds.add(number.intValue());
-                    }
-                }
-                if (!providerIds.isEmpty()) {
-                    Map<String, Object> priority = new LinkedHashMap<String, Object>();
-                    priority.put("type", entry.getKey());
-                    priority.put("providerIds", providerIds);
-                    priorityEntries.add(priority);
-                }
-            }
-            if (!priorityEntries.isEmpty()) {
-                billingContext = candidate;
-                priorityEntriesByContext.put(candidate, priorityEntries);
-                break;
-            }
-        }
-        Map<Integer, Map<String, Object>> providerById = new LinkedHashMap<Integer, Map<String, Object>>();
-        for (Map<String, Object> row : providerRows) {
-            Double id = number(value(row, "id"));
-            if (id == null) continue;
-            Map<String, Object> item = new LinkedHashMap<String, Object>();
-            item.put("id", id.intValue());
-            item.put("type", firstText(value(row, "type")));
-            item.put("name", firstText(value(row, "name")));
-            item.put("displayName", firstText(value(row, "display_name"), value(row, "displayName")));
-            providerById.put(id.intValue(), item);
-        }
-        Map<String, List<Map<String, Object>>> byModel = new LinkedHashMap<String, List<Map<String, Object>>>();
-        Map<String, Map<String, Object>> selectedByModel = new LinkedHashMap<String, Map<String, Object>>();
-        for (Map<String, Object> row : modelRows) {
-            Map<String, Object> item = new LinkedHashMap<String, Object>();
-            item.put("modelName", firstText(value(row, "model_name"), value(row, "modelName"), value(row, "name")));
-            item.put("displayName", firstText(value(row, "display_name"), value(row, "displayName"), value(row, "model_name")));
-            item.put("providerName", firstText(value(row, "provider_name"), value(row, "providerName")));
-            item.put("providerDisplay", firstText(value(row, "provider_display"), value(row, "providerDisplay")));
-            item.put("providerId", number(value(row, "provider_id")) == null ? null : number(value(row, "provider_id")).intValue());
-            item.put("rateMultiplier", value(row, "rate_multiplier"));
-            item.put("inputTokenPrice", value(row, "input_token_price"));
-            item.put("outputTokenPrice", value(row, "output_token_price"));
-            item.put("cacheCreationTokenPrice", value(row, "cache_creation_token_price"));
-            item.put("cacheReadTokenPrice", value(row, "cache_read_token_price"));
-            item.put("requestPrice", value(row, "request_price"));
-            String normalizedModel = String.valueOf(item.get("modelName")).toLowerCase();
-            List<Map<String, Object>> entries = byModel.get(normalizedModel);
-            if (entries == null) {
-                entries = new ArrayList<Map<String, Object>>();
-                byModel.put(normalizedModel, entries);
-            }
-            entries.add(item);
-        }
-        for (Map.Entry<String, List<Map<String, Object>>> entry : byModel.entrySet()) {
-            Map<String, Object> selected = null;
-            List<Map<String, Object>> priorityEntries = priorityEntriesByContext.get(billingContext);
-            if (priorityEntries != null) {
-                for (Map<String, Object> priority : priorityEntries) {
-                    Object providerIdsValue = priority.get("providerIds");
-                    if (!(providerIdsValue instanceof List)) continue;
-                    for (Object providerIdValue : (List<?>) providerIdsValue) {
-                        Double providerId = number(providerIdValue);
-                        if (providerId == null) continue;
-                        Map<String, Object> candidate = null;
-                        for (Map<String, Object> pricing : entry.getValue()) {
-                            Double rowProviderId = number(pricing.get("providerId"));
-                            if (rowProviderId != null && rowProviderId.intValue() == providerId.intValue()) {
-                                candidate = pricing;
-                                break;
-                            }
-                        }
-                        if (candidate == null) continue;
-                        Map<String, Object> provider = providerById.get(providerId.intValue());
-                        String expectedType = String.valueOf(priority.get("type"));
-                        if (provider == null || expectedType.equals(provider.get("type"))) {
-                            selected = candidate;
-                            break;
-                        }
-                    }
-                    if (selected != null) break;
-                }
-            }
-            if (selected == null && !entry.getValue().isEmpty()) {
-                selected = entry.getValue().get(0);
-            }
-            if (selected != null) {
-                selectedByModel.put(entry.getKey(), selected);
-            }
-        }
-        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
-        for (Map.Entry<String, List<Map<String, Object>>> entry : byModel.entrySet()) {
-            Map<String, Object> selected = selectedByModel.get(entry.getKey());
-            for (Map<String, Object> row : entry.getValue()) {
-                Map<String, Object> item = new LinkedHashMap<String, Object>(row);
-                item.put("billingContext", billingContext);
-                item.put("billingSelected", selected != null && selected.get("providerId") != null && selected.get("providerId").equals(row.get("providerId")));
-                item.put("billingProviderId", selected == null ? null : selected.get("providerId"));
-                item.put("billingProviderDisplay", selected == null ? null : selected.get("providerDisplay"));
-                item.put("billingRateMultiplier", selected == null ? null : selected.get("rateMultiplier"));
-                result.add(item);
-            }
-        }
-        Map<String, Object> index = new LinkedHashMap<String, Object>();
-        index.put("billingContext", billingContext);
-        index.put("billingContextCandidates", billingContextCandidates);
-        index.put("models", result);
-        return index;
-    }
-
-    private List<String> moacodeBillingContextCandidates(String providerCode) {
-        List<String> result = new ArrayList<String>();
-        result.add("subscription");
-        result.add("pay_as_you_go");
-        result.add("payg");
-        result.add("pay");
-        return result;
     }
 
     private Map<String, Object> balanceSummary(Map<String, Object> raw) {

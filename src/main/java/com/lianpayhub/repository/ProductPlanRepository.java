@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface ProductPlanRepository extends JpaRepository<ProductPlan, Long> {
+    boolean existsByProductId(Long productId);
     List<ProductPlan> findByProductIdOrderBySortOrderAscIdAsc(Long productId);
     List<ProductPlan> findByAppIdOrderBySortOrderAscIdAsc(String appId);
     boolean existsByProductIdAndPlanCode(Long productId, String planCode);

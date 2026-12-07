@@ -6,6 +6,7 @@ var state = {
   view: localStorage.getItem("lph_view") || "dashboard",
   pageByView: {},
   filtersByView: {},
+  appScope: "",
   channelsTab: localStorage.getItem("lph_channels_tab") || "payment",
   commerceTab: localStorage.getItem("lph_commerce_tab") || "products",
   logTab: "admin-operations",
@@ -164,9 +165,9 @@ var aiPlatformDefaults = {
     publicId: "official-deepseek",
     publicName: "DeepSeek",
     publicFamily: "DeepSeek",
-    defaultModel: "deepseek-chat",
+    defaultModel: "deepseek-flash",
     authScheme: "bearer",
-    billingMode: "provider_balance",
+    billingMode: "internal_ledger",
     supportsChatCompletions: true,
     supportsStreaming: false,
     supportsImages: false,
@@ -174,12 +175,12 @@ var aiPlatformDefaults = {
   },
   moacode: {
     displayName: "MoaCode",
-    baseUrl: "https://api.moacode.com/v1",
-    consoleBaseUrl: "",
+    baseUrl: "https://moacode.org/v1",
+    consoleBaseUrl: "https://moacode.org",
     publicId: "moacode",
     publicName: "MoaCode",
     publicFamily: "MoaCode",
-    defaultModel: "gpt-5.3-codex",
+    defaultModel: "gpt-6.2-sol",
     authScheme: "bearer",
     billingMode: "internal_ledger",
     supportsChatCompletions: true,
@@ -347,6 +348,10 @@ function init() {
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("contextmenu", handleDocumentContextMenu);
   document.addEventListener("keydown", function (e) {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr[data-row-actions]") && !e.repeat) {
+      e.preventDefault();
+      e.target.click();
+    }
     if (e.key === "Escape") closeRowMenu();
     if (e.key === "Escape") closeModal();
   });
@@ -363,6 +368,8 @@ function handleDocumentClick(event) {
   }
   var row = event.target.closest("tr[data-row-actions]");
   if (!row || event.target.closest("button,a,input,select,textarea,label")) return;
+  var selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.containsNode(row, true)) return;
   var first = rowActions(row)[0];
   if (first && first.onclick) {
     event.preventDefault();
@@ -745,7 +752,7 @@ function table(columns, rows) {
   var head = visibleColumns.map(function (c) { return "<th>" + c.title + "</th>"; }).join("");
   var body = rows.map(function (row) {
     var actionsHtml = actionColumnIndex >= 0 ? renderCell(columns[actionColumnIndex], row) : "";
-    var actionsAttr = actionsHtml ? ' data-row-actions="' + escapeAttr(actionsHtml) + '"' : "";
+    var actionsAttr = actionsHtml ? ' tabindex="0" data-row-actions="' + escapeAttr(actionsHtml) + '"' : "";
     return "<tr" + actionsAttr + ">" + visibleColumns.map(function (c) {
       var val = typeof c.render === "function" ? c.render(row) : formatValue(row[c.key]);
       return "<td>" + val + "</td>";
@@ -1349,7 +1356,8 @@ function bindNotificationEditProvider(item) {
 function select(id, label, values, value, meta) {
   meta = normalizeFieldMeta(meta);
   if (/(Filter|logTab)$/.test(String(id || ""))) meta.showBadge = false;
-  var html = '<label class="' + fieldClass(id) + '">' + fieldLabel(label, meta) + '<select id="' + id + '">';
+  var scoped = state.appScope && label === "APP" && value === state.appScope;
+  var html = '<label class="' + fieldClass(id) + '">' + fieldLabel(label, meta) + '<select id="' + id + '"' + (scoped ? ' disabled' : '') + '>';
   html += values.map(function (item) {
     var selected = item.value === value ? " selected" : "";
     return '<option value="' + escapeHtml(item.value) + '"' + selected + '>' + escapeHtml(item.label) + '</option>';
@@ -1367,11 +1375,12 @@ function scopedCheckbox(id, label, checked, visible) {
 }
 
 function queryFilters(view) {
-  return state.filtersByView[view] || {};
+  return Object.assign({}, state.filtersByView[view], { appId: state.appScope });
 }
 
 function setFilters(view, filters) {
-  state.filtersByView[view] = filters || {};
+  state.filtersByView[view] = Object.assign({}, filters);
+  delete state.filtersByView[view].appId;
 }
 
 function setPage(view, page) {
@@ -1391,6 +1400,7 @@ function showApp() {
   $("loginView").classList.add("hidden");
   $("appView").classList.remove("hidden");
   switchView(state.view);
+  loadApps().catch(function (err) { toast(err.message); });
 }
 
 function login(e) {
@@ -1511,7 +1521,7 @@ function renderChannels() {
   if (state.channelsTab === "payment") return renderPaymentConfigs(currentPage("paymentConfigs"));
   if (state.channelsTab === "sms") return renderSmsConfigs(currentPage("smsConfigs"));
   if (state.channelsTab === "email") return renderEmailConfigs(currentPage("emailConfigs"));
-  if (state.channelsTab === "ai") return renderAiPlatforms();
+  if (state.channelsTab === "ai") return state.showAiUsage ? renderAiUsage(currentPage("aiUsage")) : renderAiPlatforms();
   if (state.channelsTab === "storage") return renderStorageConfigs();
   return renderSearchPlatforms();
 }
@@ -1591,15 +1601,44 @@ function closeSubModalToProduct(productId) {
 
 function openPlanEdit(planId, encoded, productId) {
   var plan = JSON.parse(decodeURIComponent(String(encoded || "{}")));
-  openSubModal("编辑方案", editPlanBody(plan), '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="savePlanEdit(' + planId + ',' + productId + ')">保存</button>');
+  openSubModal("编辑方案", editPlanBody(plan), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + productId + ',' + planId + ')">删除方案</button><button class="secondary" type="button" onclick="openPlanCopy(' + productId + ',' + planId + ')">复制方案</button><button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="savePlanEdit(' + planId + ',' + productId + ')">保存</button>');
+}
+
+function confirmCatalogDelete(productId, planId) {
+  var label = planId == null ? "商品" : "方案";
+  var message = planId == null ? "删除商品前需先删除该商品的所有方案。" : "删除后，此方案将从商城移除，历史订单仍可查询。";
+  openSubModal("删除" + label, '<div class="risk-box">' + message + '</div>',
+    '<button class="secondary" type="button" onclick="closeSubModal()">取消</button>' +
+    '<button class="danger" type="button" onclick="deleteCatalogItem(' + productId + ',' + planId + ',this)">确认删除</button>');
+}
+
+function deleteCatalogItem(productId, planId, button) {
+  button.disabled = true;
+  var path = "/admin/products/" + (planId == null ? productId : "plans/" + planId);
+  api(path, { method: "DELETE" }).then(function () {
+    closeSubModal();
+    if (planId != null) {
+      toast("方案已删除");
+      return openProductDetail(productId);
+    }
+    closeModal();
+    toast("商品已删除");
+    return renderProducts();
+  }).catch(function (err) {
+    if (button.isConnected) button.disabled = false;
+    toast(err.message);
+  });
 }
 
 function editPlanBody(plan) {
-  return '<div class="form-grid">' +
+  return '<div class="form-grid commerce-edit-form">' +
     input("editPlanName", "方案名", plan.planName || "") +
     input("editPlanPrice", "价格(元)", yuanInputFromCents(plan.priceCents || 0), { required: true, type: "number", hint: "单位：元" }) +
     input("editPlanOriginPrice", "原价(元)", yuanInputFromCents(plan.originalPriceCents || ""), { required: false, type: "number", hint: "单位：元" }) +
     input("editPlanDays", "时长(天)", plan.durationDays || "", { required: false, type: "number" }) +
+    input("editPlanMonths", "时长（月，优先）", plan.durationMonths || "", { required: false, type: "number" }) +
+    input("editPlanMemberType", "会员类型", plan.membershipType || "vip", { required: false }) +
+    input("editPlanMemberLevel", "会员等级", plan.membershipLevel || 1, "number") +
     input("editPlanCredits", "算力量", plan.creditAmount || "", { required: false, type: "number" }) +
     input("editPlanBadge", "标签", plan.badgeText || "", { required: false }) +
     textarea("editPlanBenefits", "方案权益", plan.benefitsText || "", { required: false }) +
@@ -1644,18 +1683,13 @@ function renderDashboard() {
     periods: periods
   });
   return Promise.all([
-    api("/admin/reports/overview"),
-    api("/admin/reports/trend?days=14"),
-    api("/admin/reports/payment-summary"),
-    api(analyticsPath),
-    loadApps()
+    api("/admin/reports/overview" + queryString({appId: state.appScope})),
+    api("/admin/reports/trend" + queryString({days: 14, appId: state.appScope})),
+    api("/admin/reports/payment-summary" + queryString({appId: state.appScope})),
+    api(analyticsPath)
   ]).then(function (res) {
-    var overview = res[0], trend = res[1], summary = res[2] || {}, analytics = res[3] || {}, apps = res[4] || [];
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
+    var overview = res[0], trend = res[1], summary = res[2] || {}, analytics = res[3] || {};
     var analyticsBar = '<div class="toolbar analytics-toolbar">' +
-      select("analyticsAppFilter", "APP", appOptions, appId) +
       select("analyticsGranularityFilter", "粒度", analyticsGranularityOptions(), granularity) +
       select("analyticsMetricFilter", "指标", analyticsMetricOptions(), metricName) +
       input("analyticsPeriodsFilter", "周期数", periods, "number") +
@@ -1707,7 +1741,6 @@ function metric(label, value) {
 
 function applyAnalyticsFilter() {
   setFilters("dashboard", {
-    appId: $("analyticsAppFilter").value,
     granularity: $("analyticsGranularityFilter").value,
     metric: $("analyticsMetricFilter").value,
     periods: $("analyticsPeriodsFilter").value
@@ -1786,12 +1819,23 @@ function analyticsDisplayValue(value, isAmount) {
 
 function loadApps() {
   return api("/admin/apps").then(function (rows) {
+    var picker = $("appScopeSelect");
+    picker.replaceChildren(new Option("全部 APP", ""));
+    (rows || []).forEach(function (app) { picker.add(new Option(app.appName, app.appId)); });
+    picker.value = state.appScope;
+    picker.onchange = function () {
+      state.appScope = picker.value;
+      state.pageByView = {};
+      closeAllModals();
+      renderCurrent();
+    };
     return rows || [];
   });
 }
 
 function renderApps() {
   return loadApps().then(function (rows) {
+    if (state.appScope) rows = rows.filter(function (app) { return app.appId === state.appScope; });
     $("apps").innerHTML =
       panelTitleActions("APP 列表",
         '<button type="button" onclick="openAppCreate()">新建 APP</button>' +
@@ -1912,29 +1956,54 @@ function openAppEdit(id) {
   api("/admin/apps").then(function (rows) {
     var item = findById(rows, id);
     if (!item) throw new Error("APP 不存在");
-    openModal("编辑 APP", '<div class="form-grid">' +
-      input("editAppName", "APP 名称", item.appName) +
+    var section = function (name, fields) {
+      return '<fieldset><legend>' + name + '</legend><div class="form-grid">' + fields + '</div></fieldset>';
+    };
+    var basic = section("基本信息", input("editAppName", "APP 名称", item.appName));
+    var account = section("账号与登录",
       checkbox("editNeedMobileLogin", "手机号登录", !!item.needMobileLogin) +
       checkbox("editAllowPasswordLogin", "密码登录", !!item.allowPasswordLogin) +
       checkbox("editSingleAppAccount", "APP 单独账号", !!item.singleAppAccount) +
-      checkbox("editAllowAvatarUpload", "头像上传", item.allowAvatarUpload !== false) +
+      checkbox("editAllowAvatarUpload", "头像上传", item.allowAvatarUpload !== false));
+    var session = section("会话有效期",
       input("editAccessTokenMinutes", "Access Token 时长(分钟)", item.accessTokenMinutes || 30, { required: false, type: "number" }) +
-      input("editRefreshTokenMinutes", "Refresh Token 时长(分钟)", item.refreshTokenMinutes || 43200, { required: false, type: "number" }) +
-      checkbox("editNeedDeviceVip", "设备会员", !!item.needDeviceVip) +
-      "</div>",
+      input("editRefreshTokenMinutes", "Refresh Token 时长(分钟)", item.refreshTokenMinutes || 43200, { required: false, type: "number" }));
+    var device = section("设备权益", checkbox("editNeedDeviceVip", "设备会员", !!item.needDeviceVip));
+    var purchase = item.appType === "DEVICE_ONLY" ? "" :
+      section("会员购买",
+        checkbox("purchaseVip", "开放会员购买", item.vipPurchaseEnabled) +
+        select("purchaseMembershipScope", "会员范围", [
+          { value: "app", label: "APP 专属会员" }, { value: "shared", label: "通用会员" }
+        ], item.sharedMembership ? "shared" : "app")) +
+      section("AI 点数", checkbox("purchasePoints", "开放点数购买", item.pointsPurchaseEnabled) +
+        select("purchaseWalletScope", "点数钱包", [
+          { value: "shared", label: "账号共享钱包" }, { value: "app", label: "APP 独立钱包" }
+        ], item.independentPointWallet ? "app" : "shared") +
+        input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number"));
+    openModal("编辑 APP", '<form id="appEditForm" class="app-edit-form">' +
+      basic + account + purchase + device + session + '</form>',
       '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-      '<button type="button" onclick="saveAppEdit(' + id + ')">保存</button>');
+      '<button id="saveAppEdit" type="submit" form="appEditForm">保存</button>');
+    $("editAppName").required = true;
+    if ($("purchaseValidityDays")) {
+      Object.assign($("purchaseValidityDays"), { min: "1", max: "3650", required: true });
+    }
+    $("appEditForm").onsubmit = function (event) {
+      event.preventDefault();
+      saveAppEdit(item);
+    };
   }).catch(function (err) { toast(err.message); });
 }
 
-function saveAppEdit(id) {
-  var save = function (singleAppAccount, current) { return api("/admin/apps/" + id, {
-    method: "PUT",
-    body: {
+async function saveAppEdit(current) {
+  var button = $("saveAppEdit");
+  if (button.disabled) return;
+  var id = current.id;
+  var body = {
       appName: $("editAppName").value,
       needMobileLogin: $("editNeedMobileLogin").checked,
       allowPasswordLogin: $("editAllowPasswordLogin").checked,
-      singleAppAccount: singleAppAccount,
+      singleAppAccount: $("editSingleAppAccount").checked,
       allowAvatarUpload: $("editAllowAvatarUpload").checked,
       accessTokenMinutes: $("editAccessTokenMinutes").value ? Number($("editAccessTokenMinutes").value) : 30,
       refreshTokenMinutes: $("editRefreshTokenMinutes").value ? Number($("editRefreshTokenMinutes").value) : 43200,
@@ -1942,32 +2011,49 @@ function saveAppEdit(id) {
       enableUserAiKey: !!(current && current.enableUserAiKey),
       defaultAiQuotaUnits: current ? current.defaultAiQuotaUnits : 0,
       defaultAiProviderCode: current ? current.defaultAiProviderCode : null
+  };
+  if ($("purchaseVip")) {
+    body.purchase = {
+      vip: $("purchaseVip").checked,
+      points: $("purchasePoints").checked,
+      sharedMembership: $("purchaseMembershipScope").value === "shared",
+      independentPointWallet: $("purchaseWalletScope").value === "app",
+      pointValidityDays: $("purchaseValidityDays").valueAsNumber
+    };
+  }
+  var save = async function () {
+    button.disabled = true;
+    var confirm = $("confirmAppAccountMerge");
+    if (confirm) confirm.disabled = true;
+    try {
+      await api("/admin/apps/" + id, { method: "PUT", body: body });
+      closeAllModals();
+      toast("APP 已更新");
+      renderApps();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+      if (confirm) confirm.disabled = false;
     }
-  }); };
-  api("/admin/apps").then(function (apps) {
-    var current = findById(apps, id);
-    var requestedSingle = $("editSingleAppAccount").checked;
-    if (current && current.singleAppAccount && !requestedSingle) {
-      save(true, current).then(function () {
-        return api("/admin/apps/" + id + "/account-scope/preview");
-      }).then(function (preview) {
-        showAccountScopeMergeDialog(id, preview, function (choices) {
-          api("/admin/apps/" + id + "/account-scope/merge", { method: "POST", body: choices }).then(function () {
-            toast("账号已合并并关闭 APP 单独账号"); closeModal(); renderApps();
-          }).catch(function (err) { toast(err.message); });
-        });
-      }).catch(function (err) { toast(err.message); });
-      return;
-    }
-    save(requestedSingle, current).then(function () {
-    toast("APP 已更新");
-    closeModal();
-    renderApps();
-    }).catch(function (err) { toast(err.message); });
-  }).catch(function (err) { toast(err.message); });
+  };
+  if (!current.singleAppAccount || body.singleAppAccount) return save();
+  button.disabled = true;
+  try {
+    var preview = await api("/admin/apps/" + id + "/account-scope/preview");
+    if (!button.isConnected) return;
+    showAccountScopeMergeDialog(preview, function (choices) {
+      body.accountMergeChoices = choices;
+      return save();
+    });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
-function showAccountScopeMergeDialog(appId, preview, onConfirm) {
+function showAccountScopeMergeDialog(preview, onConfirm) {
   var conflicts = preview.conflicts || [];
   var usernameConflicts = preview.usernameConflicts || [];
   if (!conflicts.length && !usernameConflicts.length) {
@@ -1986,13 +2072,13 @@ function showAccountScopeMergeDialog(appId, preview, onConfirm) {
       ' / ' + escapeHtml(item.globalUsername) + '</td><td><input id="accountReplacementUsername' + index +
       '" value="' + escapeHtml(item.sourceUsername + "_app") + '" placeholder="输入新的全局用户名" /></td></tr>';
   }).join("");
-  openModal("合并 APP 独立账号", '<p>同手机号账号将合并到全局账号；用户名冲突账号不会合并身份，请为 APP 账号指定新的全局用户名。</p>' +
+  openSubModal("合并 APP 独立账号", '<p>同手机号账号将合并到全局账号；用户名冲突账号不会合并身份，请为 APP 账号指定新的全局用户名。</p>' +
     '<p>账号密码以全局账号为准；数据优先级用于配置和文件冲突。</p>' +
     '<div class="table-wrap"><table><thead><tr><th>手机号</th><th>APP 账号</th><th>全局账号</th><th>数据优先级</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>',
-    '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-    '<button type="button" onclick="confirmAccountScopeMerge(' + appId + ',' + (conflicts.length + usernameConflicts.length) + ')">确认合并</button>');
-  window.__accountScopeMergeConfirm = function () {
+    '<button class="secondary" type="button" onclick="closeSubModal()">返回编辑</button>' +
+    '<button id="confirmAppAccountMerge" type="button">确认合并并保存</button>');
+  $("confirmAppAccountMerge").onclick = function () {
     var choices = conflicts.map(function (item, index) { return {
       sourceUserId: item.sourceUserId, targetUserId: item.globalUserId,
       dataPolicy: $("accountMergePolicy" + index).value
@@ -2001,13 +2087,8 @@ function showAccountScopeMergeDialog(appId, preview, onConfirm) {
       sourceUserId: item.sourceUserId,
       replacementUsername: $("accountReplacementUsername" + index).value
     }); });
-    onConfirm(choices);
+    if (window.confirm("将处理 " + choices.length + " 个账号冲突。合并不可自动撤销，继续？")) onConfirm(choices);
   };
-}
-
-function confirmAccountScopeMerge(appId, count) {
-  if (!window.confirm("将处理 " + count + " 个账号冲突，并迁移该 APP 的会员、订单、点数和配置数据。此操作不可自动撤销。继续？")) return;
-  if (window.__accountScopeMergeConfirm) window.__accountScopeMergeConfirm();
 }
 
 function toggleApp(id, status) {
@@ -2700,43 +2781,66 @@ function sendEmailMessage() {
 }
 
 function renderProducts() {
-  return loadApps().then(function (apps) {
-    var current = queryFilters("products").appId || (apps[0] && apps[0].appId) || "";
-    setFilters("products", { appId: current });
-    return api("/admin/products?appId=" + encodeURIComponent(current)).then(function (rows) {
-      $("products").innerHTML = panelTitleActions("商品列表",
-        '<button type="button" onclick="openProductCreate()">新建商品</button>') +
-        table([
-          { title: "APP", key: "appId" },
-          { title: "商品编码", key: "productCode" },
-          { title: "商品名", key: "productName" },
-          { title: "类型", key: "productType" },
-          { title: "履约", key: "fulfillmentType" },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openProductDetail(' + r.id + ')">详情</button><button class="small" onclick="openPlanCreate(' + r.id + ')">加方案</button></div>'; } }
-        ], rows || []) + '</div>';
-    });
+  var target = $("products");
+  var current = queryFilters("products").appId || "";
+  return api("/admin/products?appId=" + encodeURIComponent(current)).then(function (rows) {
+    if (!target || !target.isConnected || (queryFilters("products").appId || "") !== current) return;
+    target.innerHTML = panelTitleActions("商品列表",
+      '<button type="button" onclick="openProductCreate()">新建商品</button>') +
+      table([
+        { title: "APP", key: "appId" },
+        { title: "商品编码", key: "productCode" },
+        { title: "商品名", key: "productName" },
+        { title: "类型", key: "productType" },
+        { title: "履约", key: "fulfillmentType" },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openProductDetail(' + r.id + ')">详情</button><button class="small" onclick="openPlanCreate(' + r.id + ')">加方案</button></div>'; } }
+      ], rows || []) + '</div>';
   });
 }
 
-function openProductCreate() {
-  loadApps().then(function (apps) {
-    openModal("新建商品", '<div class="form-grid">' +
-      select("productAppId", "APP", apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; }), apps[0] && apps[0].appId || "") +
-      input("productCode", "商品编码", "vip") +
-      input("productName", "商品名", "会员") +
-      select("productType", "商品类型", [optionOf("VIP"), optionOf("AI_CREDITS"), optionOf("FEATURE"), optionOf("OTHER")], "VIP") +
-      select("fulfillmentType", "履约类型", [optionOf("MEMBERSHIP_DURATION"), optionOf("CREDIT_GRANT"), optionOf("MANUAL")], "MEMBERSHIP_DURATION") +
-      textarea("productDesc", "描述", "", { required: false }) +
-      textarea("productBenefits", "权益说明", "", { required: false }) +
-      input("productSort", "排序", "0", "number") +
-      '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="saveProductCreate()">创建</button>');
-  });
+function nextCopyCode(code, existingCodes) {
+  var base = Array.from(code.replace(/_\d+$/, "") || code);
+  var used = new Set(existingCodes.map(function (value) { return value.toLowerCase(); }));
+  for (var index = 1; ; index++) {
+    var suffix = "_" + index;
+    var candidate = base.slice(0, 64 - suffix.length).join("") + suffix;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+function openProductCopy(id) {
+  api("/admin/products/" + id).then(function (detail) {
+    return openProductCreate(detail.product);
+  }).catch(function (err) { toast(err.message); });
+}
+
+function openProductCreate(source) {
+  var appId = source ? source.appId : queryFilters("products").appId;
+  return Promise.all([loadApps(), source ? api("/admin/products?appId=" + encodeURIComponent(appId)) : []]).then(function (results) {
+    var apps = results[0];
+    var product = source || { productName: "会员", productType: "VIP", fulfillmentType: "MEMBERSHIP_DURATION" };
+    var code = source ? nextCopyCode(source.productCode, results[1].map(function (row) { return row.productCode; })) : "vip";
+    openModal(source ? "复制商品" : "新建商品", '<div class="form-grid commerce-edit-form">' +
+      select("productAppId", "APP", apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; }), appId || (apps[0] && apps[0].appId) || "") +
+      input("productCode", "商品编码", code) +
+      input("productName", "商品名", product.productName) +
+      select("productType", "商品类型", [optionOf("VIP"), optionOf("AI_CREDITS"), optionOf("FEATURE"), optionOf("OTHER")], product.productType) +
+      select("fulfillmentType", "履约类型", [optionOf("MEMBERSHIP_DURATION"), optionOf("CREDIT_GRANT"), optionOf("MANUAL")], product.fulfillmentType) +
+      input("productSort", "排序", String(product.sortOrder || 0), "number") +
+      textarea("productDesc", "描述", product.description, { required: false }) +
+      textarea("productBenefits", "权益说明", product.benefitsText, { required: false }) +
+    '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button id="saveProductCreateButton" type="button" onclick="saveProductCreate()">保存</button>');
+    if (source) $("productAppId").disabled = true;
+  }).catch(function (err) { toast(err.message); });
 }
 
 function saveProductCreate() {
+  var button = $("saveProductCreateButton");
+  var appId = $("productAppId").value;
+  button.disabled = true;
   api("/admin/products", { method: "POST", body: {
-    appId: $("productAppId").value,
+    appId: appId,
     productCode: $("productCode").value,
     productName: $("productName").value,
     productType: $("productType").value,
@@ -2744,26 +2848,25 @@ function saveProductCreate() {
     description: $("productDesc").value,
     benefitsText: $("productBenefits").value,
     sortOrder: Number($("productSort").value || 0)
-  }}).then(function () { closeModal(); renderProducts(); }).catch(function (err) { toast(err.message); });
+  }}).then(function () {
+    if (button.isConnected) closeModal();
+    toast("商品已保存");
+    if (state.view === "commerce" && state.commerceTab === "products") {
+      return renderProducts().catch(function (err) { toast("商品已保存，列表刷新失败：" + err.message); });
+    }
+  }).catch(function (err) { toast(err.message); })
+    .finally(function () { button.disabled = false; });
 }
 
-function openProductPreview(encoded) {
-  var detail = JSON.parse(decodeURIComponent(String(encoded || "{}")));
-  var product = detail.product || {};
-  var slug = encodeURIComponent(product.productCode || "preview");
-  var previewUrl = "/purchase-ui/index.html?preview=1&name=" + encodeURIComponent(product.productName || "") +
-    "&desc=" + encodeURIComponent(product.description || "") +
-    "&benefits=" + encodeURIComponent(product.benefitsText || "") +
-    "&plans=" + encodeURIComponent(JSON.stringify(detail.plans || [])) +
-    "#" + slug;
-  var win = window.open(previewUrl, "_blank", "noopener");
-  if (!win) toast("浏览器拦截了预览窗口");
+function accountPurchasePreviewUrl(appId, key, id) {
+  return "/account-purchase/index.html?preview=1&appId=" + encodeURIComponent(appId).replace(/'/g, "%27") +
+    "&" + key + "=" + encodeURIComponent(id);
 }
 
 function openProductDetail(id) {
-  api("/admin/products/" + id).then(function (data) {
+  return api("/admin/products/" + id).then(function (data) {
     var product = data.product || {};
-    openModal("编辑商品", '<div class="form-grid">' +
+    openModal("编辑商品", '<div class="form-grid commerce-edit-form">' +
       input("editProductCode", "商品编码", product.productCode || "", { required: false, hint: "编码当前只读展示" }) +
       input("editProductName", "商品名", product.productName || "") +
       input("editProductType", "商品类型", labelOf(product.productType), { required: false }) +
@@ -2771,7 +2874,7 @@ function openProductDetail(id) {
       textarea("editProductDesc", "描述", product.description || "", { required: false }) +
       textarea("editProductBenefits", "权益", product.benefitsText || "", { required: false }) +
       input("editProductSort", "排序", product.sortOrder || 0, "number") +
-      '</div>' + sectionBlock("方案", compactTable([
+      '</div>' + sectionBlock("方案", table([
         { title: "方案编码", key: "planCode" },
         { title: "名称", key: "planName" },
         { title: "价格(元)", render: function (r) { return formatMoney(r.priceCents); } },
@@ -2779,7 +2882,7 @@ function openProductDetail(id) {
         { title: "算力", key: "creditAmount" },
         { title: "状态", render: function (r) { return badge(r.status); } },
         { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openPlanEdit(' + r.id + ',\'' + encodeURIComponent(JSON.stringify(r)).replace(/'/g, "%27") + '\',' + product.id + ')">编辑</button></div>'; } }
-      ], data.plans || [])), '<button class="secondary" type="button" onclick="openProductPreview(\'' + encodeURIComponent(JSON.stringify(data)).replace(/'/g, "%27") + '\')">预览</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button type="button" onclick="saveProductEdit(' + product.id + ')">保存商品</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+      ], data.plans || [])), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + product.id + ',null)">删除商品</button><button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(product.appId, "productId", product.id) + '\', \'_blank\', \'noopener\')">预览</button><button class="secondary" type="button" onclick="openProductCopy(' + product.id + ')">复制商品</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button type="button" onclick="saveProductEdit(' + product.id + ')">保存商品</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
     var code = $("editProductCode"); if (code) code.disabled = true;
     var type = $("editProductType"); if (type) type.disabled = true;
     var fulfill = $("editFulfillmentType"); if (fulfill) fulfill.disabled = true;
@@ -2795,32 +2898,53 @@ function saveProductEdit(productId) {
   }}).then(function () { toast("商品已更新"); openProductDetail(productId); }).catch(function (err) { toast(err.message); });
 }
 
-function openPlanCreate(productId) {
-  openSubModal("新建方案", '<div class="form-grid">' +
-    input("planCode", "方案编码", "vip_month") +
-    input("planName", "方案名", "月度会员") +
-    input("planPrice", "价格(元)", "9.90", { required: true, type: "number", hint: "单位：元" }) +
-    input("planOriginPrice", "原价(元)", "12.90", { required: false, type: "number", hint: "单位：元" }) +
-    input("planDays", "时长(天)", "30", { required: false, type: "number" }) +
-    input("planCredits", "算力量", "", { required: false, type: "number" }) +
-    input("planBadge", "标签", "热门", { required: false }) +
-    textarea("planBenefits", "方案权益", "", { required: false }) +
-    input("planSort", "排序", "0", "number") +
-    '</div>', '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="savePlanCreate(' + productId + ')">创建</button>');
+function openPlanCopy(productId, planId) {
+  api("/admin/products/" + productId).then(function (detail) {
+    var source = findById(detail.plans, planId);
+    if (!source) throw new Error("方案不存在");
+    var code = nextCopyCode(source.planCode, detail.plans.map(function (plan) { return plan.planCode; }));
+    openPlanCreate(productId, source, code);
+  }).catch(function (err) { toast(err.message); });
 }
 
-function savePlanCreate(productId) {
+function openPlanCreate(productId, source, copyCode) {
+  var plan = source || { planName: "月度会员", priceCents: 990, originalPriceCents: 1290, durationMonths: 1, badgeText: "热门" };
+  openSubModal(source ? "复制方案" : "新建方案", '<div class="form-grid commerce-edit-form">' +
+    input("planCode", "方案编码", copyCode || "vip_month") +
+    input("planName", "方案名", plan.planName) +
+    input("planPrice", "售价（元）", yuanInputFromCents(plan.priceCents), { type: "number", step: "0.01" }) +
+    input("planOriginPrice", "原价（元）", yuanInputFromCents(plan.originalPriceCents), { required: false, type: "number", step: "0.01" }) +
+    input("planDays", "时长（天）", plan.durationDays, { required: false, type: "number" }) +
+    input("planMonths", "时长（月，优先）", plan.durationMonths, { required: false, type: "number" }) +
+    input("planMemberType", "会员类型", plan.membershipType || "vip", { required: false }) +
+    input("planMemberLevel", "会员等级", plan.membershipLevel || 1, "number") +
+    input("planCredits", "AI 点数", plan.creditAmount, { required: false, type: "number" }) +
+    input("planBadge", "标签", plan.badgeText, { required: false }) +
+    input("planSort", "排序", String(plan.sortOrder || 0), "number") +
+    textarea("planBenefits", "方案权益", plan.benefitsText, { required: false }) +
+    '</div>', '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button id="savePlanCreateButton" type="button">保存</button>');
+  $("savePlanCreateButton").onclick = function () { savePlanCreate(productId, plan.legacyPackageId); };
+}
+
+function savePlanCreate(productId, legacyPackageId) {
+  var button = $("savePlanCreateButton");
+  button.disabled = true;
   api("/admin/products/" + productId + "/plans", { method: "POST", body: {
+    legacyPackageId: legacyPackageId,
     planCode: $("planCode").value,
     planName: $("planName").value,
     priceCents: centsFromYuanInput($("planPrice").value) || 0,
     originalPriceCents: centsFromYuanInput($("planOriginPrice").value),
     durationDays: $("planDays").value ? Number($("planDays").value) : null,
+    durationMonths: $("planMonths").value ? Number($("planMonths").value) : null,
+    membershipType: $("planMemberType").value.trim() || null,
+    membershipLevel: Number($("planMemberLevel").value || 1),
     creditAmount: $("planCredits").value ? Number($("planCredits").value) : null,
     badgeText: $("planBadge").value,
     benefitsText: $("planBenefits").value,
     sortOrder: Number($("planSort").value || 0)
-  }}).then(function () { closeSubModalToProduct(productId); }).catch(function (err) { toast(err.message); });
+  }}).then(function () { closeSubModalToProduct(productId); }).catch(function (err) { toast(err.message); })
+    .finally(function () { button.disabled = false; });
 }
 
 function savePlanEdit(planId, productId) {
@@ -2829,6 +2953,9 @@ function savePlanEdit(planId, productId) {
     priceCents: centsFromYuanInput($("editPlanPrice").value) || 0,
     originalPriceCents: centsFromYuanInput($("editPlanOriginPrice").value),
     durationDays: $("editPlanDays").value ? Number($("editPlanDays").value) : null,
+    durationMonths: $("editPlanMonths").value ? Number($("editPlanMonths").value) : null,
+    membershipType: $("editPlanMemberType").value.trim() || null,
+    membershipLevel: Number($("editPlanMemberLevel").value || 1),
     creditAmount: $("editPlanCredits").value ? Number($("editPlanCredits").value) : null,
     badgeText: $("editPlanBadge").value,
     benefitsText: $("editPlanBenefits").value,
@@ -2837,9 +2964,8 @@ function savePlanEdit(planId, productId) {
 }
 
 function renderPurchasePages() {
-  return loadApps().then(function (apps) {
-    var current = queryFilters("purchasePages").appId || (apps[0] && apps[0].appId) || "";
-    setFilters("purchasePages", { appId: current });
+  return loadApps().then(function () {
+    var current = queryFilters("purchasePages").appId || "";
     return api("/admin/purchase-pages?appId=" + encodeURIComponent(current)).then(function (rows) {
       $("purchasePages").innerHTML = panelTitleActions("购买页列表", '<button type="button" onclick="openPurchasePageCreate()">新建购买页</button>') +
         table([
@@ -2888,7 +3014,7 @@ function purchasePageBody() {
 function openPurchasePageCreate() {
   loadApps().then(function (apps) {
     var appOptions = apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; });
-    openModal("新建购买页", purchasePageForm({}, appOptions), '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="savePurchasePageCreate()">创建</button>');
+    openModal("新建购买页", purchasePageForm({appId: state.appScope}, appOptions), '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="savePurchasePageCreate()">创建</button>');
   });
 }
 
@@ -2899,7 +3025,7 @@ function savePurchasePageCreate() {
 function openPurchasePageDetail(id) {
   api("/admin/purchase-pages/" + id).then(function (item) {
     var appOptions = [{ value: item.appId, label: item.appId + " / 当前 APP" }];
-    openModal("编辑购买页", purchasePageForm(item, appOptions), '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(location.origin + '/p/' + item.pageSlug) + '\')">复制预览地址</button><button class="secondary" type="button" onclick="window.open(\'/p/' + item.pageSlug + '\', \'_blank\')">打开预览</button><button type="button" onclick="savePurchasePageEdit(' + item.id + ')">保存</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+    openModal("编辑购买页", purchasePageForm(item, appOptions), '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(location.origin + accountPurchasePreviewUrl(item.appId, 'pageId', item.id)) + '\')">复制预览地址</button><button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(item.appId, "pageId", item.id) + '\', \'_blank\', \'noopener\')">打开预览</button><button type="button" onclick="savePurchasePageEdit(' + item.id + ')">保存</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
     var app = $("pageAppId"); if (app) app.disabled = true;
     var slug = $("pageSlug"); if (slug) slug.disabled = true;
   }).catch(function (err) { toast(err.message); });
@@ -2910,50 +3036,37 @@ function savePurchasePageEdit(id) {
 }
 
 function renderPackages() {
-  return loadApps().then(function (apps) {
-    var current = queryFilters("packages").appId || (apps[0] && apps[0].appId) || "";
-    setFilters("packages", { appId: current });
-    return loadPackagesByApp(current).then(function (rows) {
-      var filterBar = '<div class="toolbar">' +
-        select("pkgAppFilter", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), current) +
-        '<button class="secondary" type="button" onclick="applyPackageFilter()">筛选</button>' +
-        '<button type="button" onclick="openPackageCreate()">创建套餐</button>' +
-        '<button class="secondary" type="button" onclick="exportPackages()">导出</button>' +
-        "</div>";
+  var current = state.appScope;
+  return loadPackagesByApp(current).then(function (rows) {
+    var filterBar = '<div class="toolbar">' +
+      '<button type="button" onclick="openPackageCreate()">创建套餐</button>' +
+      '<button class="secondary" type="button" onclick="exportPackages()">导出</button>' +
+      "</div>";
 
-      $("packages").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
-        panel("套餐列表", table([
-          { title: "ID", key: "id" },
-          { title: "APP", key: "appId" },
-          { title: "名称", key: "packageName" },
-          { title: "类型", key: "packageType" },
-          { title: "价格(元)", render: function (r) { return formatMoney(r.priceCents); } },
-          { title: "天数", key: "durationDays" },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          {
-            title: "操作",
-            render: function (r) {
-              return '<div class="actions">' +
-                '<button class="small" onclick="openPackageEdit(' + r.id + ')">编辑</button>' +
-                '<button class="small" onclick="togglePackage(' + r.id + ', \'' + r.status + '\')">启停</button>' +
-                '</div>';
-            }
+    $("packages").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
+      panel("套餐列表", table([
+        { title: "ID", key: "id" },
+        { title: "APP", key: "appId" },
+        { title: "名称", key: "packageName" },
+        { title: "类型", key: "packageType" },
+        { title: "价格(元)", render: function (r) { return formatMoney(r.priceCents); } },
+        { title: "天数", key: "durationDays" },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        {
+          title: "操作",
+          render: function (r) {
+            return '<div class="actions">' +
+              '<button class="small" onclick="openPackageEdit(' + r.id + ')">编辑</button>' +
+              '<button class="small" onclick="togglePackage(' + r.id + ', \'' + r.status + '\')">启停</button>' +
+              '</div>';
           }
-        ], rows));
-    });
+        }
+      ], rows));
   });
 }
 
-function applyPackageFilter() {
-  setFilters("packages", { appId: $("pkgAppFilter").value });
-  renderPackages();
-}
-
 function loadPackagesByApp(appId) {
-  if (!appId) return Promise.resolve([]);
-  return api("/admin/packages?appId=" + encodeURIComponent(appId)).then(function (rows) {
+  return api("/admin/packages" + queryString({ appId: appId })).then(function (rows) {
     return rows || [];
   });
 }
@@ -3045,6 +3158,7 @@ function renderUsers(page) {
   var sortBy = filters.sortBy || "id";
   var sortDirection = filters.sortDirection || "desc";
   var qs = ["page=" + page, "size=20"];
+  if (filters.appId) qs.push("appId=" + encodeURIComponent(filters.appId));
   if (filters.keyword) qs.push("keyword=" + encodeURIComponent(filters.keyword));
   qs.push("sortBy=" + encodeURIComponent(sortBy));
   qs.push("sortDirection=" + encodeURIComponent(sortDirection));
@@ -3345,7 +3459,7 @@ function saveUserPointAdjust(userId) {
 function openUserLogs(userId, mobile) {
   setPage("logs", 0);
   state.logTab = "app-logins";
-  setFilters("logs", { appId: "", orderId: "", userId: userId, mobile: mobile || "", adminId: "" });
+  setFilters("logs", { keyword: String(userId || mobile || "") });
   closeModal();
   switchView("logs");
 }
@@ -3383,67 +3497,56 @@ function toggleUser(id, status) {
 function renderBindings(page) {
   if (typeof page === "number") setPage("bindings", page);
   page = currentPage("bindings");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("bindings");
-    setFilters("bindings", {
-      appId: filters.appId || "",
-      userId: filters.userId || "",
-      status: filters.status || ""
-    });
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
-    var createAppOptions = apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    });
-    var qs = ["page=" + page, "size=20"];
-    if (filters.appId) qs.push("appId=" + encodeURIComponent(filters.appId));
-    if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
-    if (filters.status) qs.push("status=" + encodeURIComponent(filters.status));
-    return api("/admin/user-bindings?" + qs.join("&")).then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("bindingAppFilter", "APP", appOptions, filters.appId || "") +
-        input("bindingUserFilter", "用户 ID", filters.userId || "") +
-        select("bindingStatusFilter", "状态", [
-          { value: "", label: "全部状态" },
-          optionOf("ENABLED"),
-          optionOf("DISABLED")
-        ], filters.status || "") +
-        '<button class="secondary" type="button" onclick="applyBindingFilter()">筛选</button>' +
-        '</div>';
-      $("bindings").innerHTML =
-        panel("", filterBar) +
-        '<div style="height:12px"></div>' +
-        panelTitleActions("绑定列表",
-          '<button type="button" onclick="openBindingCreate()">新建绑定</button>' +
-          '<button class="secondary" type="button" onclick="exportBindings()">导出</button>') +
-        table([
-          { title: "ID", key: "id" },
-          { title: "用户 ID", key: "userId" },
-          { title: "APP", key: "appId" },
-          { title: "类型", key: "bindType" },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          { title: "绑定时间", key: "bindAt" },
-          {
-            title: "操作",
-            render: function (r) {
-              return '<div class="actions">' +
-                '<button class="small" onclick="openBindingDetail(' + r.id + ')">详情</button>' +
-                '<button class="small" onclick="toggleBinding(' + r.id + ', \'' + r.status + '\')">启停</button>' +
-                '</div>';
-            }
+  var filters = queryFilters("bindings");
+  setFilters("bindings", {
+        userId: filters.userId || "",
+    status: filters.status || ""
+  });
+  var qs = ["page=" + page, "size=20"];
+  if (filters.appId) qs.push("appId=" + encodeURIComponent(filters.appId));
+  if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
+  if (filters.status) qs.push("status=" + encodeURIComponent(filters.status));
+  return api("/admin/user-bindings?" + qs.join("&")).then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<div class="toolbar">' +
+      input("bindingUserFilter", "用户 ID", filters.userId || "") +
+      select("bindingStatusFilter", "状态", [
+        { value: "", label: "全部状态" },
+        optionOf("ENABLED"),
+        optionOf("DISABLED")
+      ], filters.status || "") +
+      '<button class="secondary" type="button" onclick="applyBindingFilter()">筛选</button>' +
+      '</div>';
+    $("bindings").innerHTML =
+      panel("", filterBar) +
+      '<div style="height:12px"></div>' +
+      panelTitleActions("绑定列表",
+        '<button type="button" onclick="openBindingCreate()">新建绑定</button>' +
+        '<button class="secondary" type="button" onclick="exportBindings()">导出</button>') +
+      table([
+        { title: "ID", key: "id" },
+        { title: "用户 ID", key: "userId" },
+        { title: "APP", key: "appId" },
+        { title: "类型", key: "bindType" },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        { title: "绑定时间", key: "bindAt" },
+        {
+          title: "操作",
+          render: function (r) {
+            return '<div class="actions">' +
+              '<button class="small" onclick="openBindingDetail(' + r.id + ')">详情</button>' +
+              '<button class="small" onclick="toggleBinding(' + r.id + ', \'' + r.status + '\')">启停</button>' +
+              '</div>';
           }
-        ], rows) +
-        renderPager("bindings", pageMeta(data), "renderBindings") +
-        '</div>';
-    });
+        }
+      ], rows) +
+      renderPager("bindings", pageMeta(data), "renderBindings") +
+      '</div>';
   });
 }
 
 function applyBindingFilter() {
   setFilters("bindings", {
-    appId: $("bindingAppFilter").value,
     userId: $("bindingUserFilter").value,
     status: $("bindingStatusFilter").value
   });
@@ -3513,63 +3616,43 @@ function toggleBinding(id, status) {
 function renderDevices(page) {
   if (typeof page === "number") setPage("devices", page);
   page = currentPage("devices");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("devices");
-    var currentApp = filters.appId || (apps[0] && apps[0].appId) || "";
-    setFilters("devices", {
-      appId: currentApp,
-      userId: filters.userId || "",
-      deviceCode: filters.deviceCode || ""
-    });
-    var qs = ["page=" + page, "size=20", "appId=" + encodeURIComponent(currentApp)];
-    if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
-    if (filters.deviceCode) qs.push("deviceCode=" + encodeURIComponent(filters.deviceCode));
-    return api("/admin/devices?" + qs.join("&")).then(function (data) {
-      var rows = pageContent(data);
-      state.deviceRows = rows;
-      var filterBar = '<div class="toolbar">' +
-        select("deviceAppFilter", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), currentApp) +
-        input("deviceUserFilter", "用户 ID", filters.userId || "") +
-        input("deviceCodeFilter", "设备码", filters.deviceCode || "") +
-        '<button class="secondary" type="button" onclick="applyDeviceFilter()">筛选</button>' +
-        '<button class="secondary" type="button" onclick="exportDevices()">导出</button>' +
-        "</div>";
-      $("devices").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
-        panel("设备列表", table([
-          { title: "ID", key: "id" },
-          { title: "APP", key: "appId" },
-          { title: "设备码", key: "deviceCode" },
-          { title: "设备名", key: "deviceName" },
-          { title: "类型", key: "deviceType" },
-          { title: "用户 ID", key: "userId" },
-          { title: "绑定状态", render: function (r) { return badge(r.bindStatus); } },
-          { title: "最近启动", key: "lastLaunchAt" },
-          {
-            title: "操作",
-            render: function (r) {
-            return '<div class="actions">' +
-                '<button class="small" onclick="openDeviceDetail(' + r.id + ')">详情</button>' +
-                '<button class="small" onclick="openDeviceCodeEdit(' + r.id + ')">改设备码</button>' +
-                '<button class="small" onclick="openDeviceBindUser(' + r.id + ')">绑定用户</button>' +
-                '<button class="small danger" onclick="unbindDevice(' + r.id + ')">解绑</button>' +
-                '<button class="small ' + (r.bindStatus === "BLACKLISTED" ? "" : "danger") + '" onclick="toggleDeviceBlacklist(' + r.id + ', \'' + r.bindStatus + '\')">' + (r.bindStatus === "BLACKLISTED" ? "解除拉黑" : "拉黑") + '</button>' +
-                '</div>';
-            }
+  var filters = queryFilters("devices");
+  return api("/admin/devices" + queryString({ appId: filters.appId, keyword: filters.keyword, page: page, size: 20 })).then(function (data) {
+    var rows = pageContent(data);
+    state.deviceRows = rows;
+    var filterBar = '<form class="toolbar" onsubmit="event.preventDefault(); applyDeviceFilter()">' +
+      input("deviceKeyword", "用户 ID、设备 ID 或设备码", filters.keyword || "", {required: false, type: "search"}) +
+      '<button class="secondary" type="submit">搜索</button>' +
+      '<button class="secondary" type="button" onclick="exportDevices()">导出</button></form>';
+    $("devices").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
+      panel("设备列表", table([
+        { title: "ID", key: "id" },
+        { title: "APP", key: "appId" },
+        { title: "设备码", key: "deviceCode" },
+        { title: "设备名", key: "deviceName" },
+        { title: "类型", key: "deviceType" },
+        { title: "用户 ID", key: "userId" },
+        { title: "绑定状态", render: function (r) { return badge(r.bindStatus); } },
+        { title: "最近启动", key: "lastLaunchAt" },
+        {
+          title: "操作",
+          render: function (r) {
+          return '<div class="actions">' +
+              '<button class="small" onclick="openDeviceDetail(' + r.id + ')">详情</button>' +
+              '<button class="small" onclick="openDeviceCodeEdit(' + r.id + ')">改设备码</button>' +
+              '<button class="small" onclick="openDeviceBindUser(' + r.id + ')">绑定用户</button>' +
+              '<button class="small danger" onclick="unbindDevice(' + r.id + ')">解绑</button>' +
+              '<button class="small ' + (r.bindStatus === "BLACKLISTED" ? "" : "danger") + '" onclick="toggleDeviceBlacklist(' + r.id + ', \'' + r.bindStatus + '\')">' + (r.bindStatus === "BLACKLISTED" ? "解除拉黑" : "拉黑") + '</button>' +
+              '</div>';
           }
-        ], rows)) +
-        renderPager("devices", pageMeta(data), "renderDevices");
-    });
+        }
+      ], rows)) +
+      renderPager("devices", pageMeta(data), "renderDevices");
   });
 }
 
 function applyDeviceFilter() {
-  setFilters("devices", {
-    appId: $("deviceAppFilter").value,
-    userId: $("deviceUserFilter").value,
-    deviceCode: $("deviceCodeFilter").value
-  });
+  setFilters("devices", { keyword: $("deviceKeyword").value.trim() });
   renderDevices(0);
 }
 
@@ -3669,47 +3752,35 @@ function unbindDevice(id) {
 function renderMembers(page) {
   if (typeof page === "number") setPage("members", page);
   page = currentPage("members");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("members");
-    var currentApp = filters.appId || (apps[0] && apps[0].appId) || "";
-    setFilters("members", { appId: currentApp });
-    return api("/admin/members?appId=" + encodeURIComponent(currentApp) + "&page=" + page + "&size=20").then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("memberAppFilter", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), currentApp) +
-        '<button class="secondary" type="button" onclick="applyMemberFilter()">筛选</button>' +
-        '<button type="button" onclick="openGrantMember()">赠送会员</button>' +
-        '<button class="secondary" type="button" onclick="exportMembers()">导出</button>' +
-        "</div>";
-      $("members").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
-        panel("会员列表", table([
-          { title: "ID", key: "id" },
-          { title: "APP", key: "appId" },
-          { title: "主体", key: "memberSubjectType" },
-          { title: "用户", key: "userId" },
-          { title: "设备", key: "deviceId" },
-          { title: "到期", key: "expireAt" },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          {
-            title: "操作",
-            render: function (r) {
-              return '<div class="actions">' +
-                '<button class="small" onclick="openMemberDetail(' + r.id + ')">详情</button>' +
-                '<button class="small danger" onclick="cancelMember(' + r.id + ')">取消</button>' +
-                '</div>';
-            }
+  var filters = queryFilters("members");
+  var currentApp = filters.appId || "";
+  return api("/admin/members?appId=" + encodeURIComponent(currentApp) + "&page=" + page + "&size=20").then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<div class="toolbar">' +
+      '<button type="button" onclick="openGrantMember()">赠送会员</button>' +
+      '<button class="secondary" type="button" onclick="exportMembers()">导出</button>' +
+      "</div>";
+    $("members").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
+      panel("会员列表", table([
+        { title: "ID", key: "id" },
+        { title: "APP", key: "appId" },
+        { title: "主体", key: "memberSubjectType" },
+        { title: "用户", key: "userId" },
+        { title: "设备", key: "deviceId" },
+        { title: "到期", key: "expireAt" },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        {
+          title: "操作",
+          render: function (r) {
+            return '<div class="actions">' +
+              '<button class="small" onclick="openMemberDetail(' + r.id + ')">详情</button>' +
+              '<button class="small danger" onclick="cancelMember(' + r.id + ')">取消</button>' +
+              '</div>';
           }
-        ], rows)) +
-        renderPager("members", pageMeta(data), "renderMembers");
-    });
+        }
+      ], rows)) +
+      renderPager("members", pageMeta(data), "renderMembers");
   });
-}
-
-function applyMemberFilter() {
-  setFilters("members", { appId: $("memberAppFilter").value });
-  renderMembers(0);
 }
 
 function openGrantMember() {
@@ -3752,9 +3823,7 @@ function saveGrantMember() {
 }
 
 function openMemberDetail(id) {
-  api("/admin/members?appId=" + encodeURIComponent(queryFilters("members").appId || "") + "&page=0&size=100").then(function (data) {
-    var item = findById(pageContent(data), id);
-    if (!item) throw new Error("会员不存在");
+  api("/admin/members/" + id).then(function (item) {
     openModal("会员详情", detailList({
       "ID": item.id,
       "APP": item.appId,
@@ -3766,7 +3835,22 @@ function openMemberDetail(id) {
       "到期时间": item.expireAt,
       "状态": item.status,
       "订单 ID": item.orderId
-    }), '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+    }) + '<div class="form-grid">' +
+      input("memberEditType", "会员类型", item.membershipType) +
+      input("memberEditLevel", "会员等级", item.membershipLevel, "number") +
+      input("memberEditExpiry", "到期时间", String(item.expireAt || "").slice(0, 16), "datetime-local") +
+      '</div>', '<button id="saveMemberDetail" type="button">保存</button>');
+    $("saveMemberDetail").onclick = function () {
+      var button = this;
+      button.disabled = true;
+      api("/admin/members/" + id, { method: "PATCH", body: {
+        membershipType: $("memberEditType").value.trim(),
+        membershipLevel: Number($("memberEditLevel").value),
+        expireAt: $("memberEditExpiry").value
+      }}).then(function () { closeModal(); renderMembers(currentPage("members")); })
+        .catch(function (err) { toast(err.message); })
+        .finally(function () { button.disabled = false; });
+    };
   }).catch(function (err) { toast(err.message); });
 }
 
@@ -3783,56 +3867,53 @@ function cancelMember(id) {
 function renderOrders(page) {
   if (typeof page === "number") setPage("orders", page);
   page = currentPage("orders");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("orders");
-    var currentApp = filters.appId || (apps[0] && apps[0].appId) || "";
-    setFilters("orders", { appId: currentApp, keyword: filters.keyword || "" });
-    var orderQs = ["appId=" + encodeURIComponent(currentApp), "page=" + page, "size=20"];
-    if (filters.keyword) orderQs.push("keyword=" + encodeURIComponent(filters.keyword));
-    return api("/admin/orders?" + orderQs.join("&")).then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("orderAppFilter", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), currentApp) +
-        input("orderKeywordFilter", "订单/设备/交易/手机号", filters.keyword || "", { required: false }) +
-        '<button class="secondary" type="button" onclick="applyOrderFilter()">筛选</button>' +
-        '<button type="button" onclick="openOrderCreate()">创建订单</button>' +
-        '<button class="secondary" type="button" onclick="exportOrders()">导出</button>' +
-        "</div>";
-      $("orders").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
-        panel("订单列表", table([
-          { title: "ID", key: "id" },
-          { title: "订单号", key: "orderNo" },
-          { title: "APP", key: "appId" },
-          { title: "用户", key: "userId" },
-          { title: "设备", key: "deviceId" },
-          { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
-          { title: "退款(元)", render: function (r) { return formatMoney(r.refundedAmountCents); } },
-          { title: "渠道", render: function (r) { return formatValue(r.payChannel); } },
-          { title: "状态", render: function (r) { return badge(r.payStatus); } },
-          {
-            title: "操作",
-            render: function (r) {
-              var actions = '<button class="small" onclick="openOrderDetail(' + r.id + ')">详情</button>' +
-                '<button class="small" onclick="queryChannelOrder(' + r.id + ')">查单</button>';
-              if (r.payStatus === "PENDING") {
-                actions += '<button class="small" onclick="markPaid(' + r.id + ')">标记支付</button>' +
-                  '<button class="small danger" onclick="closeOrder(' + r.id + ')">关闭</button>';
-              }
-              return '<div class="actions">' +
-                actions +
-                '</div>';
+  var filters = queryFilters("orders");
+  var currentApp = filters.appId || "";
+  setFilters("orders", { keyword: filters.keyword || "" });
+  var orderQs = ["appId=" + encodeURIComponent(currentApp), "page=" + page, "size=20"];
+  if (filters.keyword) orderQs.push("keyword=" + encodeURIComponent(filters.keyword));
+  return api("/admin/orders?" + orderQs.join("&")).then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<div class="toolbar">' +
+      input("orderKeywordFilter", "订单/设备/交易/手机号", filters.keyword || "", { required: false }) +
+      '<button class="secondary" type="button" onclick="applyOrderFilter()">筛选</button>' +
+      '<button type="button" onclick="openOrderCreate()">创建订单</button>' +
+      '<button class="secondary" type="button" onclick="exportOrders()">导出</button>' +
+      "</div>";
+    $("orders").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
+      panel("订单列表", table([
+        { title: "ID", key: "id" },
+        { title: "订单号", key: "orderNo" },
+        { title: "APP", key: "appId" },
+        { title: "用户", key: "userId" },
+        { title: "设备", key: "deviceId" },
+        { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
+        { title: "退款(元)", render: function (r) { return formatMoney(r.refundedAmountCents); } },
+        { title: "渠道", render: function (r) { return formatValue(r.payChannel); } },
+        { title: "状态", render: function (r) { return badge(r.payStatus); } },
+        {
+          title: "操作",
+          render: function (r) {
+            var actions = '<button class="small" onclick="openOrderDetail(' + r.id + ')">详情</button>' +
+              '<button class="small" onclick="queryChannelOrder(' + r.id + ',' +
+                (r.payChannel === "ALIPAY" && r.shopPlanId != null &&
+                  (r.payStatus === "PENDING" || r.payStatus === "CANCELLED")) + ')">查单</button>';
+            if (r.payStatus === "PENDING") {
+              actions += '<button class="small" onclick="markPaid(' + r.id + ')">标记支付</button>' +
+                '<button class="small danger" onclick="closeOrder(' + r.id + ')">关闭</button>';
             }
+            return '<div class="actions">' +
+              actions +
+              '</div>';
           }
-        ], rows)) +
-        renderPager("orders", pageMeta(data), "renderOrders");
-    });
+        }
+      ], rows)) +
+      renderPager("orders", pageMeta(data), "renderOrders");
   });
 }
 
 function applyOrderFilter() {
-  setFilters("orders", { appId: $("orderAppFilter").value, keyword: $("orderKeywordFilter").value });
+  setFilters("orders", { keyword: $("orderKeywordFilter").value });
   renderOrders(0);
 }
 
@@ -3899,17 +3980,33 @@ function openPaymentResult(data) {
   openModal("支付参数", body, footer);
 }
 
-function queryChannelOrder(id) {
+function queryChannelOrder(id, canReconcile) {
   api("/admin/orders/" + id + "/channel-query").then(function (data) {
+    var footer = '<button class="secondary" type="button" onclick="closeModal()">关闭</button>';
+    if (canReconcile && data.success && ["TRADE_SUCCESS", "TRADE_FINISHED"].indexOf(data.status) !== -1) {
+      footer += '<button type="button" onclick="reconcileShopOrder(' + id + ',this)">补发权益</button>';
+    }
     openModal("渠道查单结果", detailList({
       "支持": data.supported,
       "成功": data.success,
       "交易号": data.tradeNo,
+      "订单号": data.orderNo,
+      "金额(元)": data.amountCents == null ? null : yuanText(data.amountCents),
       "状态": data.status,
       "消息": data.message,
       "原始响应": JSON.stringify(data.raw || {})
-    }), '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+    }), footer);
   }).catch(function (err) { toast(err.message); });
+}
+
+function reconcileShopOrder(id, button) {
+  button.disabled = true;
+  api("/admin/orders/" + id + "/reconcile", { method: "POST" }).then(function (data) {
+    toast(data.fulfilled ? "权益已补发" : "订单已入账");
+    closeModal();
+    return renderOrders();
+  }).catch(function (err) { toast(err.message); })
+    .finally(function () { button.disabled = false; });
 }
 
 function openOrderDetail(id) {
@@ -3977,49 +4074,37 @@ function closeOrder(id) {
 function renderRefunds(page) {
   if (typeof page === "number") setPage("refunds", page);
   page = currentPage("refunds");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("refunds");
-    var currentApp = filters.appId || (apps[0] && apps[0].appId) || "";
-    setFilters("refunds", { appId: currentApp });
-    return api("/admin/refunds?appId=" + encodeURIComponent(currentApp) + "&page=" + page + "&size=20").then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("refundAppFilter", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), currentApp) +
-        '<button class="secondary" type="button" onclick="applyRefundFilter()">筛选</button>' +
-        '<button type="button" onclick="openRefundCreate()">申请退款</button>' +
-        '<button class="secondary" type="button" onclick="exportRefunds()">导出</button>' +
-        "</div>";
-      $("refunds").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
-        panel("退款列表", table([
-          { title: "ID", key: "id" },
-          { title: "退款号", key: "refundNo" },
-          { title: "订单 ID", key: "orderId" },
-          { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          { title: "原因", key: "reason" },
-          {
-            title: "操作",
-            render: function (r) {
-              var actions = '<button class="small" onclick="openRefundDetail(' + r.id + ')">详情</button>';
-              if (r.status === "PENDING") actions += '<button class="small" onclick="channelRefund(' + r.id + ')">原路退款</button>';
-              return '<div class="actions">' +
-                actions +
-                '<button class="small" onclick="refundOk(' + r.id + ')">成功</button>' +
-                '<button class="small danger" onclick="refundFail(' + r.id + ')">失败</button>' +
-                '</div>';
-            }
+  var filters = queryFilters("refunds");
+  var currentApp = filters.appId || "";
+  return api("/admin/refunds?appId=" + encodeURIComponent(currentApp) + "&page=" + page + "&size=20").then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<div class="toolbar">' +
+      '<button type="button" onclick="openRefundCreate()">申请退款</button>' +
+      '<button class="secondary" type="button" onclick="exportRefunds()">导出</button>' +
+      "</div>";
+    $("refunds").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
+      panel("退款列表", table([
+        { title: "ID", key: "id" },
+        { title: "退款号", key: "refundNo" },
+        { title: "订单 ID", key: "orderId" },
+        { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        { title: "原因", key: "reason" },
+        {
+          title: "操作",
+          render: function (r) {
+            var actions = '<button class="small" onclick="openRefundDetail(' + r.id + ')">详情</button>';
+            if (r.status === "PENDING") actions += '<button class="small" onclick="channelRefund(' + r.id + ')">原路退款</button>';
+            return '<div class="actions">' +
+              actions +
+              '<button class="small" onclick="refundOk(' + r.id + ')">成功</button>' +
+              '<button class="small danger" onclick="refundFail(' + r.id + ')">失败</button>' +
+              '</div>';
           }
-        ], rows)) +
-        renderPager("refunds", pageMeta(data), "renderRefunds");
-    });
+        }
+      ], rows)) +
+      renderPager("refunds", pageMeta(data), "renderRefunds");
   });
-}
-
-function applyRefundFilter() {
-  setFilters("refunds", { appId: $("refundAppFilter").value });
-  renderRefunds(0);
 }
 
 function openRefundCreate() {
@@ -4105,17 +4190,13 @@ function renderCallbacks(page) {
     var filters = queryFilters("callbacks");
     var currentApp = filters.appId || "";
     var orderId = filters.orderId || "";
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
-    setFilters("callbacks", { appId: currentApp, orderId: orderId });
+    setFilters("callbacks", { orderId: orderId });
     var qs = ["page=" + page, "size=20"];
     if (currentApp) qs.push("appId=" + encodeURIComponent(currentApp));
     if (orderId) qs.push("orderId=" + encodeURIComponent(orderId));
     return api("/admin/payment-callbacks?" + qs.join("&")).then(function (data) {
       var rows = pageContent(data);
       var filterBar = '<div class="toolbar">' +
-        select("callbackAppFilter", "APP", appOptions, currentApp) +
         input("callbackOrderFilter", "订单 ID", orderId) +
         '<button class="secondary" type="button" onclick="applyCallbackFilter()">筛选</button>' +
         '<button class="secondary" type="button" onclick="exportCallbacks()">导出</button>' +
@@ -4140,7 +4221,6 @@ function renderCallbacks(page) {
 
 function applyCallbackFilter() {
   setFilters("callbacks", {
-    appId: $("callbackAppFilter").value,
     orderId: $("callbackOrderFilter").value
   });
   renderCallbacks(0);
@@ -4173,52 +4253,34 @@ function openCallbackDetail(id) {
 function renderLaunches(page) {
   if (typeof page === "number") setPage("launches", page);
   page = currentPage("launches");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("launches");
-    var currentApp = filters.appId || "";
-    setFilters("launches", {
-      appId: currentApp,
-      deviceId: filters.deviceId || "",
-      userId: filters.userId || ""
-    });
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
-    var qs = ["page=" + page, "size=20"];
-    if (currentApp) qs.push("appId=" + encodeURIComponent(currentApp));
-    if (filters.deviceId) qs.push("deviceId=" + encodeURIComponent(filters.deviceId));
-    if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
-    return api("/admin/launch-records?" + qs.join("&")).then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("launchAppFilter", "APP", appOptions, currentApp) +
-        input("launchDeviceFilter", "设备 ID", filters.deviceId || "") +
-        input("launchUserFilter", "用户 ID", filters.userId || "") +
-        '<button class="secondary" type="button" onclick="applyLaunchFilter()">筛选</button>' +
-        '<button class="secondary" type="button" onclick="exportLaunches()">导出</button>' +
-        "</div>";
-      $("launches").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
-        panel("启动记录", table([
-          { title: "ID", key: "id" },
-          { title: "APP", key: "appId" },
-          { title: "设备 ID", key: "deviceId" },
-          { title: "用户 ID", key: "userId" },
-          { title: "平台", key: "platform" },
-          { title: "分支", key: "branch" },
-          { title: "渠道", key: "channel" },
-          { title: "环境", key: "platformEnvironment" },
-          { title: "版本名", key: "versionName" },
-          { title: "版本号", key: "versionCode" },
-          { title: "版本", key: "version" },
-          { title: "网络", key: "networkType" },
-          { title: "事件", render: function (r) { return launchEventLabel(r); } },
-          { title: "开始时间", render: function (r) { return formatDateTime(r.sessionStartAt || r.createdAt); } },
-          { title: "结束时间", render: function (r) { return formatDateTime(r.sessionEndAt); } },
-          { title: "时长", render: function (r) { return formatDuration(r.durationSeconds); } },
-          { title: "操作", render: function (r) { return '<button class="small" onclick="openLaunchDetail(' + r.id + ')">详情</button>'; } }
-        ], rows)) +
-        renderPager("launches", pageMeta(data), "renderLaunches");
-    });
+  var filters = queryFilters("launches");
+  return api("/admin/launch-records" + queryString({ appId: filters.appId, keyword: filters.keyword, page: page, size: 20 })).then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<form class="toolbar" onsubmit="event.preventDefault(); applyLaunchFilter()">' +
+      input("launchKeyword", "用户 ID、设备 ID 或设备码", filters.keyword || "", {required: false, type: "search"}) +
+      '<button class="secondary" type="submit">搜索</button>' +
+      '<button class="secondary" type="button" onclick="exportLaunches()">导出</button></form>';
+    $("launches").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
+      panel("启动记录", table([
+        { title: "ID", key: "id" },
+        { title: "APP", key: "appId" },
+        { title: "设备 ID", key: "deviceId" },
+        { title: "用户 ID", key: "userId" },
+        { title: "平台", key: "platform" },
+        { title: "分支", key: "branch" },
+        { title: "渠道", key: "channel" },
+        { title: "环境", key: "platformEnvironment" },
+        { title: "版本名", key: "versionName" },
+        { title: "版本号", key: "versionCode" },
+        { title: "版本", key: "version" },
+        { title: "网络", key: "networkType" },
+        { title: "事件", render: function (r) { return launchEventLabel(r); } },
+        { title: "开始时间", render: function (r) { return formatDateTime(r.sessionStartAt || r.createdAt); } },
+        { title: "结束时间", render: function (r) { return formatDateTime(r.sessionEndAt); } },
+        { title: "时长", render: function (r) { return formatDuration(r.durationSeconds); } },
+        { title: "操作", render: function (r) { return '<button class="small" onclick="openLaunchDetail(' + r.id + ')">详情</button>'; } }
+      ], rows)) +
+      renderPager("launches", pageMeta(data), "renderLaunches");
   });
 }
 
@@ -4231,11 +4293,7 @@ function launchEventLabel(record) {
 }
 
 function applyLaunchFilter() {
-  setFilters("launches", {
-    appId: $("launchAppFilter").value,
-    deviceId: $("launchDeviceFilter").value,
-    userId: $("launchUserFilter").value
-  });
+  setFilters("launches", { keyword: $("launchKeyword").value.trim() });
   renderLaunches(0);
 }
 
@@ -4270,54 +4328,46 @@ function openLaunchDetail(id) {
 function renderAdapterReports(page) {
   if (typeof page === "number") setPage("adapter", page);
   page = currentPage("adapter");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("adapter");
-    var currentApp = filters.appId || "";
-    setFilters("adapter", {
-      appId: currentApp,
-      sourceId: filters.sourceId || ""
-    });
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
-    var qs = ["page=" + page, "size=20"];
-    if (currentApp) qs.push("appId=" + encodeURIComponent(currentApp));
-    if (filters.sourceId) qs.push("sourceId=" + encodeURIComponent(filters.sourceId));
-    return api("/admin/adapter-reports?" + qs.join("&")).then(function (data) {
-      var rows = pageContent(data);
-      var filterBar = '<div class="toolbar">' +
-        select("adapterAppFilter", "APP", appOptions, currentApp) +
-        input("adapterSourceFilter", "来源 ID", filters.sourceId || "") +
-        '<button class="secondary" type="button" onclick="applyAdapterFilter()">筛选</button>' +
-        '<button class="secondary" type="button" onclick="exportAdapterReports()">导出</button>' +
-        "</div>";
-      $("adapter").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
-        panel("适配上报", table([
-          { title: "ID", key: "id" },
-          { title: "APP", key: "appId" },
-          { title: "来源", key: "sourceId" },
-          { title: "类型", key: "reportType" },
-          { title: "状态", render: function (r) { return badge(r.status); } },
-          { title: "时间", key: "createdAt" },
-          {
-            title: "操作",
-            render: function (r) {
-              return '<div class="actions">' +
-                '<button class="small" onclick="openAdapterDetail(' + r.id + ')">详情</button>' +
-                '<button class="small" onclick="markAdapterProcessed(' + r.id + ')">处理完成</button>' +
-                '<button class="small danger" onclick="markAdapterFailed(' + r.id + ')">失败</button>' +
-                '</div>';
-            }
+  var filters = queryFilters("adapter");
+  var currentApp = filters.appId || "";
+  setFilters("adapter", {
+        sourceId: filters.sourceId || ""
+  });
+  var qs = ["page=" + page, "size=20"];
+  if (currentApp) qs.push("appId=" + encodeURIComponent(currentApp));
+  if (filters.sourceId) qs.push("sourceId=" + encodeURIComponent(filters.sourceId));
+  return api("/admin/adapter-reports?" + qs.join("&")).then(function (data) {
+    var rows = pageContent(data);
+    var filterBar = '<div class="toolbar">' +
+      input("adapterSourceFilter", "来源 ID", filters.sourceId || "") +
+      '<button class="secondary" type="button" onclick="applyAdapterFilter()">筛选</button>' +
+      '<button class="secondary" type="button" onclick="exportAdapterReports()">导出</button>' +
+      "</div>";
+    $("adapter").innerHTML = panel("", filterBar) + '<div style="height:12px"></div>' +
+      panel("适配上报", table([
+        { title: "ID", key: "id" },
+        { title: "APP", key: "appId" },
+        { title: "来源", key: "sourceId" },
+        { title: "类型", key: "reportType" },
+        { title: "状态", render: function (r) { return badge(r.status); } },
+        { title: "时间", key: "createdAt" },
+        {
+          title: "操作",
+          render: function (r) {
+            return '<div class="actions">' +
+              '<button class="small" onclick="openAdapterDetail(' + r.id + ')">详情</button>' +
+              '<button class="small" onclick="markAdapterProcessed(' + r.id + ')">处理完成</button>' +
+              '<button class="small danger" onclick="markAdapterFailed(' + r.id + ')">失败</button>' +
+              '</div>';
           }
-        ], rows)) +
-        renderPager("adapter", pageMeta(data), "renderAdapterReports");
-    });
+        }
+      ], rows)) +
+      renderPager("adapter", pageMeta(data), "renderAdapterReports");
   });
 }
 
 function applyAdapterFilter() {
   setFilters("adapter", {
-    appId: $("adapterAppFilter").value,
     sourceId: $("adapterSourceFilter").value
   });
   renderAdapterReports(0);
@@ -4351,67 +4401,64 @@ function markAdapterFailed(id) {
   }).catch(function (err) { toast(err.message); });
 }
 
+function logSearchLabel() {
+  return {
+    "admin-operations": "管理员 ID",
+    "app-logins": "用户 ID、手机号或设备码",
+    "launches": "用户 ID、设备 ID 或设备码",
+    "payment-events": "订单 ID"
+  }[state.logTab];
+}
+
+function logSearchParams(type) {
+  var filters = queryFilters("logs");
+  var params = { appId: filters.appId };
+  if (filters.keyword && (type === "admin-operations" || type === "payment-events")) {
+    params[type === "admin-operations" ? "adminId" : "orderId"] = filters.keyword;
+  } else {
+    params.keyword = filters.keyword;
+  }
+  return params;
+}
+
 function renderLogs(page) {
   if (typeof page === "number") setPage("logs", page);
   page = currentPage("logs");
-  return loadApps().then(function (apps) {
-    var filters = queryFilters("logs");
-    var appId = filters.appId || "";
-    var orderId = filters.orderId || "";
-    var userId = filters.userId || "";
-    var adminId = filters.adminId || "";
-    var mobile = filters.mobile || "";
-    var appOptions = [{ value: "", label: "全部 APP" }].concat(apps.map(function (a) {
-      return { value: a.appId, label: a.appId + " / " + a.appName };
-    }));
-    var bar = '<div class="toolbar">' +
-      select("logTab", "日志类型", [
-        { value: "admin-operations", label: "后台操作" },
-        { value: "app-logins", label: "APP 登录" },
-        { value: "launches", label: "启动日志" },
-        { value: "payment-events", label: "支付事件" }
-      ], state.logTab) +
-      select("logAppFilter", "APP", appOptions, appId) +
-      input("logOrderFilter", "订单 ID", orderId) +
-      input("logUserFilter", "用户 ID", userId) +
-      input("logMobileFilter", "手机号", mobile) +
-      input("logAdminFilter", "管理员 ID", adminId) +
-      '<button class="secondary" type="button" onclick="applyLogFilter()">筛选</button>' +
-      '<button class="secondary" type="button" onclick="exportLogs()">导出</button>' +
-      "</div>";
-    $("logs").innerHTML = panel("", bar) + '<div style="height:12px"></div>' +
-      panel("日志列表", '<div id="logTable"></div>' + '<div id="logPager"></div>');
-    return loadLogData(page);
-  });
+  var filters = queryFilters("logs");
+  var bar = '<form class="toolbar" onsubmit="event.preventDefault(); applyLogFilter()">'  +
+    select("logTab", "日志类型", [
+      { value: "admin-operations", label: "后台操作" },
+      { value: "app-logins", label: "APP 登录" },
+      { value: "launches", label: "启动日志" },
+      { value: "payment-events", label: "支付事件" }
+    ], state.logTab) +
+    input("logKeyword", logSearchLabel(), filters.keyword || "", {required: false, type: "search"}) +
+    '<button class="secondary" type="submit">搜索</button>' +
+    '<button class="secondary" type="button" onclick="exportLogs()">导出</button></form>';
+  $("logs").innerHTML = panel("", bar) + '<div style="height:12px"></div>' +
+    panel("日志列表", '<div id="logTable"></div>' + '<div id="logPager"></div>');
+  $("logTab").onchange = function () {
+    state.logTab = this.value;
+    setFilters("logs", {});
+    renderLogs(0);
+  };
+  return loadLogData(page);
 }
 
 function applyLogFilter() {
-  state.logTab = $("logTab").value;
-  setFilters("logs", {
-    appId: $("logAppFilter").value,
-    orderId: $("logOrderFilter").value,
-    userId: $("logUserFilter").value,
-    mobile: $("logMobileFilter").value,
-    adminId: $("logAdminFilter").value
-  });
+  setFilters("logs", { keyword: $("logKeyword").value.trim() });
   renderLogs(0);
 }
 
 function loadLogData(page) {
-  var filters = queryFilters("logs");
-  var qs = ["page=" + (typeof page === "number" ? page : currentPage("logs")), "size=20"];
-  if (filters.appId) qs.push("appId=" + encodeURIComponent(filters.appId));
-  if (filters.orderId) qs.push("orderId=" + encodeURIComponent(filters.orderId));
-  if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
-  if (filters.mobile) qs.push("mobile=" + encodeURIComponent(filters.mobile));
-  if (filters.adminId) qs.push("adminId=" + encodeURIComponent(filters.adminId));
+  var qs = queryString(Object.assign(logSearchParams(state.logTab), { page: page, size: 20 }));
   var pathMap = {
     "admin-operations": "/admin/logs/admin-operations",
     "app-logins": "/admin/logs/app-logins",
     "launches": "/admin/logs/launches",
     "payment-events": "/admin/logs/payment-events"
   };
-  return api(pathMap[state.logTab] + "?" + qs.join("&")).then(function (data) {
+  return api(pathMap[state.logTab] + qs).then(function (data) {
     var rows = pageContent(data);
     var columnsMap = {
       "admin-operations": [
@@ -4461,20 +4508,14 @@ function logDetailButton(type, id) {
 }
 
 function openLogDetail(type, id) {
-  var filters = queryFilters("logs");
-  var qs = ["page=0", "size=100"];
-  if (filters.appId) qs.push("appId=" + encodeURIComponent(filters.appId));
-  if (filters.orderId) qs.push("orderId=" + encodeURIComponent(filters.orderId));
-  if (filters.userId) qs.push("userId=" + encodeURIComponent(filters.userId));
-  if (filters.mobile) qs.push("mobile=" + encodeURIComponent(filters.mobile));
-  if (filters.adminId) qs.push("adminId=" + encodeURIComponent(filters.adminId));
+  var qs = queryString(Object.assign(logSearchParams(type), { page: Math.floor(currentPage("logs") / 5), size: 100 }));
   var pathMap = {
     "admin-operations": "/admin/logs/admin-operations",
     "app-logins": "/admin/logs/app-logins",
     "launches": "/admin/logs/launches",
     "payment-events": "/admin/logs/payment-events"
   };
-  api(pathMap[type] + "?" + qs.join("&")).then(function (data) {
+  api(pathMap[type] + qs).then(function (data) {
     var item = findById(pageContent(data), id);
     if (!item) throw new Error("日志不存在");
     var details = {
@@ -4554,6 +4595,7 @@ function exportPackages() {
 function exportUsers() {
   var f = queryFilters("users");
   exportCsv("/admin/exports/users" + queryString({
+    appId: f.appId,
     keyword: f.keyword,
     mobile: f.mobile,
     username: f.username,
@@ -4589,8 +4631,7 @@ function exportDevices() {
   var f = queryFilters("devices");
   exportCsv("/admin/exports/devices" + queryString({
     appId: f.appId,
-    userId: f.userId,
-    deviceCode: f.deviceCode,
+    keyword: f.keyword,
     limit: 5000
   }), "devices.csv");
 }
@@ -4602,7 +4643,7 @@ function exportMembers() {
 
 function exportOrders() {
   var f = queryFilters("orders");
-  exportCsv("/admin/exports/orders" + queryString({ appId: f.appId, limit: 5000 }), "orders.csv");
+  exportCsv("/admin/exports/orders" + queryString({ appId: f.appId, keyword: f.keyword, limit: 5000 }), "orders.csv");
 }
 
 function exportRefunds() {
@@ -4623,8 +4664,7 @@ function exportLaunches() {
   var f = queryFilters("launches");
   exportCsv("/admin/exports/launch-records" + queryString({
     appId: f.appId,
-    deviceId: f.deviceId,
-    userId: f.userId,
+    keyword: f.keyword,
     limit: 5000
   }), "launch-records.csv");
 }
@@ -4639,21 +4679,13 @@ function exportAdapterReports() {
 }
 
 function exportLogs() {
-  var f = queryFilters("logs");
   var pathMap = {
     "admin-operations": "/admin/exports/logs/admin-operations",
     "app-logins": "/admin/exports/logs/app-logins",
     "launches": "/admin/exports/logs/launches",
     "payment-events": "/admin/exports/logs/payment-events"
   };
-  exportCsv(pathMap[state.logTab] + queryString({
-    appId: f.appId,
-    orderId: f.orderId,
-    userId: f.userId,
-    mobile: f.mobile,
-    adminId: f.adminId,
-    limit: 5000
-  }), state.logTab + ".csv");
+  exportCsv(pathMap[state.logTab] + queryString(Object.assign(logSearchParams(state.logTab), { limit: 5000 })), state.logTab + ".csv");
 }
 
 function exportAdmins() {
@@ -4824,11 +4856,10 @@ function policyDefaultJson(category) {
 }
 
 function renderPlatformPolicies() {
-  return loadApps().then(function (apps) {
-    var currentApp = queryFilters("platformPolicies").appId || (apps[0] && apps[0].appId) || "";
-    setFilters("platformPolicies", { appId: currentApp });
+  return Promise.resolve().then(function () {
+    var currentApp = state.appScope;
     if (!currentApp) {
-      $("platformPolicies").innerHTML = panel("APP 覆盖策略", '<p class="muted">请先创建 APP。</p>');
+      $("platformPolicies").innerHTML = panel("APP 覆盖策略", '<p class="muted">请在右上角选择 APP</p>');
       return;
     }
     return api("/admin/app-platform-policies?appId=" + encodeURIComponent(currentApp)).then(function (rows) {
@@ -4836,12 +4867,6 @@ function renderPlatformPolicies() {
       $("platformPolicies").innerHTML =
         panelTitleActions("APP 覆盖策略",
           '<button type="button" onclick="openPlatformPolicyUpsert()">配置策略</button>') +
-        '<div class="toolbar">' +
-        select("platformPolicyAppId", "APP", apps.map(function (a) {
-          return { value: a.appId, label: a.appId + " / " + a.appName };
-        }), currentApp) +
-        '<button class="secondary" type="button" onclick="applyPlatformPolicyApp()">切换</button>' +
-        '</div>' +
         table([
           { title: "类别", render: function (r) { return labelOf(r.category); } },
           { title: "供应商/默认项", key: "providerCode" },
@@ -4853,11 +4878,6 @@ function renderPlatformPolicies() {
         ], rows) + '</div>';
     });
   }).catch(function (err) { toast(err.message); });
-}
-
-function applyPlatformPolicyApp() {
-  setFilters("platformPolicies", { appId: $("platformPolicyAppId").value });
-  renderPlatformPolicies();
 }
 
 function openPlatformPolicyUpsert(category) {
@@ -4899,7 +4919,6 @@ function savePlatformPolicy() {
   }).then(function () {
     toast("APP 覆盖策略已保存");
     closeModal();
-    setFilters("platformPolicies", { appId: $("policyAppId").value });
     renderPlatformPolicies();
   }).catch(function (err) { toast(err.message); });
 }
@@ -5081,12 +5100,14 @@ function searchPlatformCredentialJson() {
 }
 
 function renderAiPlatforms() {
-  return Promise.all([api('/admin/ai-platforms'), loadApps()]).then(function (res) {
-    var platforms = res[0] || [];
-    var apps = res[1] || [];
-    var currentApp = queryFilters('aiPlatforms').appId || (apps[0] && apps[0].appId) || '';
-    setFilters('aiPlatforms', { appId: currentApp });
-    $('aiConfigs').innerHTML = panelTitleActions('AI平台列表', '<button type="button" onclick="openAiPlatformCreate()">新建平台</button>') +
+  state.showAiUsage = false;
+  var target = $('aiConfigs');
+  return api('/admin/ai-platforms').then(function (platforms) {
+    if (!target.isConnected || state.showAiUsage) return;
+    platforms = platforms || [];
+    var currentApp = state.appScope;
+    $('aiConfigs').dataset.usageRequest = '';
+    $('aiConfigs').innerHTML = panelTitleActions('AI平台列表', '<button class="secondary" type="button" onclick="renderAiUsage(0)">使用记录</button><button type="button" onclick="openAiPlatformCreate()">新建平台</button>') +
       table([
         { title: '名称', key: 'displayName' },
         { title: '余额', render: function (r) { return '<span id="aiBalance' + r.id + '">-</span>'; } },
@@ -5108,25 +5129,241 @@ function renderAiPlatforms() {
         } }
       ], platforms) +
       '<div style="height:12px"></div>' +
-      panel('APP 可用平台', '<div class="toolbar">' +
-        select('aiAppFilter', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), currentApp) +
+      panel('APP 可用平台', (currentApp ? '<div class="toolbar">' +
         '<button class="secondary" type="button" onclick="openAppAiProviderSetting()">添加平台</button>' +
-      '</div><div id="appAiSettings"></div>') + '</div>';
-    $('aiAppFilter').addEventListener('change', function () {
-      var appId = this.value;
-      setFilters('aiPlatforms', { appId: appId });
-      renderAppAiSettings(appId, platforms);
-    });
+        '<button class="secondary" type="button" onclick="openAiFeatureLabels()">功能名称</button>' +
+        '<button class="secondary" type="button" onclick="openAiTypeDefaults()">各类型默认平台</button>' +
+      '</div>' : '') + '<div id="appAiSettings"></div>') + '</div>';
     renderAppAiSettings(currentApp, platforms);
     loadAiPlatformBalances(platforms);
   });
 }
 
+function aiUsagePoints(value) {
+  var number = Number(value);
+  return Number.isFinite(number) ? number.toLocaleString('zh-CN', { maximumFractionDigits: 6 }) : '-';
+}
+
+function renderAiUsage(page) {
+  var target = $('aiConfigs'); if (!target) return;
+  var request = String(Date.now()) + Math.random(); target.dataset.usageRequest = request;
+  var filter = Object.assign({ query: '', platformId: '' }, state.aiUsageFilter, { appId: state.appScope });
+  state.showAiUsage = true;
+  page = Math.max(0, Number(page) || 0);
+  setPage('aiUsage', page);
+  var url = '/admin/ai-usage?page=' + page + '&size=20';
+  ['query', 'appId', 'platformId'].forEach(function (key) { if (filter[key]) url += '&' + key + '=' + encodeURIComponent(filter[key]); });
+  return Promise.all([api(url), api('/admin/ai-platforms')]).then(function (results) {
+    if (!target.isConnected || target.dataset.usageRequest !== request) return;
+    var data = results[0], platforms = results[1] || [];
+    target.innerHTML = panelTitleActions('AI 使用记录', '<button class="secondary" type="button" onclick="renderAiPlatforms()">返回平台</button>') +
+      '<div class="toolbar ai-usage-toolbar"><input id="aiUsageQuery" aria-label="搜索 AI 使用记录" placeholder="用户 / 手机号 / 模型 / 请求 ID" value="' + escapeAttr(filter.query) + '">' +
+      select('aiUsagePlatformFilter', '平台', [{ value: '', label: '全部平台' }].concat(platforms.map(function (p) { return { value: String(p.id), label: p.displayName }; })), filter.platformId) +
+      '<button type="button" onclick="searchAiUsage()">查询</button></div>' +
+      '<div class="ai-usage-summary">共 ' + Number(data.totalElements || 0) + ' 条 · 消耗 ' + aiUsagePoints(data.totalPoints) + ' 点</div>' +
+      table([
+        { title: '时间', render: function (r) { return formatValue(r.createdAt); } },
+        { title: '用户', render: function (r) { return escapeHtml(r.userName || '已删除用户') + (r.mobile && r.mobile !== r.userName ? '<div class="muted">' + escapeHtml(r.mobile) + '</div>' : ''); } },
+        { title: 'APP', render: function (r) { return escapeHtml(r.appName || r.appId || '-'); } },
+        { title: '平台', render: function (r) {
+          var platformName = String(r.platformName || '已删除平台').trim();
+          var providerName = r.providerCode ? String(aiProviderName(r.providerCode)).trim() : '';
+          return escapeHtml(platformName) + (providerName && providerName.toLowerCase() !== platformName.toLowerCase()
+            ? '<div class="muted">' + escapeHtml(providerName) + '</div>' : '');
+        } },
+        { title: '模型', render: function (r) { return escapeHtml(r.model || '-'); } },
+        { title: '功能', render: function (r) { return escapeHtml(r.featureName || r.operation || '-'); } },
+        { title: '消耗点数', render: function (r) { return aiUsagePoints(r.pointsCharged); } },
+        { title: '操作', render: function (r) { return '<button type="button" class="small secondary" onclick="openAiUsageDetail(' + Number(r.id) + ')">详情</button>'; } }
+      ], data.content || []) +
+      '<div class="pager"><button class="secondary" type="button" ' + (page <= 0 ? 'disabled' : '') + ' onclick="renderAiUsage(' + (page - 1) + ')">上一页</button>' +
+      '<span>' + (data.totalPages ? page + 1 : 0) + ' / ' + Number(data.totalPages || 0) + '</span>' +
+      '<button class="secondary" type="button" ' + (page + 1 >= data.totalPages ? 'disabled' : '') + ' onclick="renderAiUsage(' + (page + 1) + ')">下一页</button></div>';
+    $('aiUsageQuery').addEventListener('keydown', function (event) { if (event.key === 'Enter') searchAiUsage(); });
+    $('aiUsagePlatformFilter').addEventListener('change', searchAiUsage);
+  }).catch(function (error) { if (target.isConnected && target.dataset.usageRequest === request) toast(error.message); });
+}
+
+function searchAiUsage() {
+  state.aiUsageFilter = { query: $('aiUsageQuery').value.trim(), platformId: $('aiUsagePlatformFilter').value };
+  return renderAiUsage(0);
+}
+
+function openAiUsageDetail(id) {
+  api('/admin/ai-usage/' + id).then(function (r) {
+    var usage = r.usage || {}, billing = r.billing || {};
+    var inputDetails = usage.input_tokens_details || usage.prompt_tokens_details || {};
+    var outputDetails = usage.output_tokens_details || usage.completion_tokens_details || {};
+    var input = firstPresent(usage.prompt_tokens, usage.input_tokens, billing.inputTokens);
+    var output = firstPresent(usage.completion_tokens, usage.output_tokens, billing.outputTokens);
+    var hit = firstPresent(inputDetails.cached_tokens, usage.prompt_cache_hit_tokens, usage.cache_read_input_tokens);
+    var written = firstPresent(usage.cache_creation_input_tokens, inputDetails.cache_write_tokens);
+    var miss = usage.prompt_cache_miss_tokens;
+    if (miss == null && Number.isFinite(input) && Number.isFinite(hit) && hit <= input) miss = input - hit;
+    var total = firstPresent(usage.total_tokens,
+      Number.isFinite(input) && Number.isFinite(output) ? input + output : null);
+    var body = detailList({ '用户': r.userName || r.mobile, 'APP': r.appName || r.appId, '平台': r.platformName,
+      '供应商': aiProviderName(r.providerCode), '模型': r.model, '功能': r.featureName || r.operation,
+      '功能路径': r.feature,
+      '时间': r.createdAt, '请求 ID': r.requestId, '上游请求 ID': r.providerRequestId,
+      '消耗点数': aiUsagePoints(r.pointsCharged), '扣费后余额': aiUsagePoints(r.balanceAfter) }) +
+      sectionBlock('用量与计费', detailList({ '输入 Token': input, '输出 Token': output, '总 Token': total,
+        '推理 Token': outputDetails.reasoning_tokens,
+        '缓存命中 Token': hit, '缓存未命中 Token': miss, '缓存写入 Token': written,
+        '缓存命中率': Number.isFinite(hit) && input > 0 && hit <= input ? (hit / input).toLocaleString('zh-CN', {style: 'percent', maximumFractionDigits: 2}) : null,
+        '原币成本': billing.costAmount, '币种': billing.costCurrency, 'ACE Credits': firstPresent(billing.aceCredits, r.aceCredits),
+        '点数折算': billing.currencyToPoints, '倍率': firstPresent(billing.billingMultiplier, billing.multiplier, r.multiplier) }));
+    if (billing.priceSnapshot) body += '<details><summary>价格快照</summary><pre>' + escapeHtml(JSON.stringify(billing.priceSnapshot, null, 2)) + '</pre></details>';
+    openModal('AI 使用详情', body, '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+  }).catch(function (error) { toast(error.message); });
+}
+
+function openAiTypeDefaults() {
+  var appId = state.appScope;
+  if (!appId) { toast('请选择 APP'); return; }
+  var query = '?appId=' + encodeURIComponent(appId);
+  var url = '/admin/app-ai-providers/type-defaults' + query;
+  Promise.all([api(url), api('/admin/app-ai-providers' + query), api('/admin/ai-platforms')]).then(function (data) {
+    var defaults = data[0];
+    var ids = new Set(data[1].filter(function (setting) { return setting.enabled; })
+      .map(function (setting) { return String(setting.aiProviderConfigId); }));
+    var options = data[2].filter(function (p) { return p.enabled && ids.has(String(p.id)); })
+      .map(function (p) { return { value: String(p.id), label: p.displayName }; });
+    var types = { chat: '文本', embedding: '向量', image: '图片', video: '视频',
+      audio: '音频', speech: '语音', music: '音乐', search: '搜索', '3d': '3D' };
+    var fields = Object.keys(types).map(function (type) {
+      var value = defaults[type] == null ? '' : String(defaults[type].platformId);
+      var choices = [{value: '', label: type === 'speech' || type === 'music' ? '继承音频默认' : '继承 APP 默认'}].concat(options);
+      if (value && !options.some(function (option) { return option.value === value; }))
+        choices.push({value: value, label: '原平台已停用，请重新选择'});
+      return select('aiDefaultType-' + type, types[type] + '平台', choices, value) +
+        select('aiDefaultModel-' + type, types[type] + '模型', [{value: '', label: '未设置'}], '');
+    });
+    openModal('各类型默认平台与模型', '<div class="form-grid">' + fields.join('') + '</div>',
+      '<button id="saveAiTypeDefaults" type="button">保存</button>');
+    var save = $('saveAiTypeDefaults');
+    var pending = new Map();
+    var failed = new Set();
+    function loadModels(type, current) {
+      var platform = $('aiDefaultType-' + type);
+      var model = $('aiDefaultModel-' + type);
+      var selected = platform.value;
+      var request = {};
+      pending.delete(type);
+      model.replaceChildren(new Option(selected ? '加载中…' : '未设置', ''));
+      model.disabled = true;
+      failed.delete(type);
+      if (!selected) { save.disabled = pending.size > 0 || failed.size > 0; return; }
+      pending.set(type, request);
+      save.disabled = true;
+      api('/api/ai/models' + query + '&platformId=' + encodeURIComponent(selected) + '&type=' + type)
+        .then(function (result) {
+          if (!model.isConnected || pending.get(type) !== request) return;
+          model.replaceChildren(new Option(type === 'embedding' ? '请选择默认向量模型' : '未设置', ''));
+          var models = Array.isArray(result) ? result : result.data;
+          (models || []).forEach(function (item) {
+            if (item.pricing && item.pricing.available) model.add(new Option(item.id, item.id));
+          });
+          if (current && !Array.from(model.options).some(function (option) { return option.value === current; }))
+            model.add(new Option(current + '（当前不可用）', current));
+          model.value = current || '';
+          model.disabled = false;
+        }).catch(function (err) {
+          if (model.isConnected && pending.get(type) === request) {
+            model.replaceChildren(new Option('模型加载失败', ''));
+            failed.add(type);
+            toast(err.message);
+          }
+        }).finally(function () {
+          if (pending.get(type) !== request) return;
+          pending.delete(type);
+          save.disabled = pending.size > 0 || failed.size > 0;
+        });
+    }
+    Object.keys(types).forEach(function (type) {
+      var platform = $('aiDefaultType-' + type);
+      platform.onchange = function () { loadModels(type); };
+      loadModels(type, defaults[type] && defaults[type].model);
+    });
+    $('saveAiTypeDefaults').onclick = function () {
+      var button = this;
+      var values = {};
+      Object.keys(types).forEach(function (type) {
+        var value = $('aiDefaultType-' + type).value;
+        if (value) values[type] = {platformId: Number(value), model: $('aiDefaultModel-' + type).value || null};
+      });
+      if (values.embedding && !values.embedding.model) {
+        $('aiDefaultModel-embedding').focus();
+        toast('请选择默认向量模型');
+        return;
+      }
+      button.disabled = true;
+      api(url, {method: 'PUT', body: values}).then(function () {
+        closeModal();
+        toast('默认平台与模型已保存');
+      }).catch(function (err) { toast(err.message); }).finally(function () { button.disabled = false; });
+    };
+  }).catch(function (err) { toast(err.message); });
+}
+
+function openAiFeatureLabels() {
+  var appId = state.appScope;
+  if (!appId) { toast('请选择 APP'); return; }
+  var url = '/admin/ai-usage/feature-labels?appId=' + encodeURIComponent(appId);
+  api(url).then(function (labels) {
+    openModal('功能名称', '<div id="aiFeatureLabelRows"></div>' +
+      '<button id="addAiFeatureLabel" type="button" class="small secondary">添加</button>',
+      '<button id="saveAiFeatureLabels" type="button">保存</button>');
+    function addRow(key, value) {
+      var row = document.createElement('div');
+      row.className = 'toolbar';
+      var field = document.createElement('input');
+      field.placeholder = '功能路径';
+      field.setAttribute('aria-label', '功能路径');
+      field.value = key;
+      var label = document.createElement('input');
+      label.placeholder = '显示名称';
+      label.setAttribute('aria-label', '显示名称');
+      label.value = value;
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'small secondary';
+      remove.textContent = '删除';
+      remove.onclick = function () { row.remove(); };
+      row.append(field, label, remove);
+      $('aiFeatureLabelRows').append(row);
+    }
+    Object.keys(labels).forEach(function (key) { addRow(key, labels[key]); });
+    if (!Object.keys(labels).length) addRow('', '');
+    $('addAiFeatureLabel').onclick = function () { addRow('', ''); };
+    $('saveAiFeatureLabels').onclick = function () {
+      var values = Object.create(null);
+      var rows = $('aiFeatureLabelRows').children;
+      for (var i = 0; i < rows.length; i++) {
+        var fields = rows[i].querySelectorAll('input');
+        var key = fields[0].value.trim();
+        var label = fields[1].value.trim();
+        if (!key && !label) continue;
+        if (!key || !label || Object.hasOwn(values, key)) {
+          toast('请填写路径和名称，每个路径只能配置一次');
+          return;
+        }
+        values[key] = label;
+      }
+      api(url, { method: 'PUT', body: values }).then(function () {
+        closeModal();
+        toast('功能名称已保存');
+      }).catch(function (err) { toast(err.message); });
+    };
+  }).catch(function (err) { toast(err.message); });
+}
+
 function renderAppAiSettings(appId, platforms) {
   var target = $('appAiSettings');
-  if (!appId || !target) return;
+  if (!target) return;
+  if (!appId) { target.innerHTML = '<div class="empty-cell">请在右上角选择 APP</div>'; return; }
   api('/admin/app-ai-providers?appId=' + encodeURIComponent(appId)).then(function (settings) {
-    if ($('aiAppFilter') && $('aiAppFilter').value !== appId) return;
+    if (!target.isConnected || state.appScope !== appId) return;
     var byId = {};
     (platforms || []).forEach(function (platform) { byId[platform.id] = platform; });
     target.innerHTML = table([
@@ -5136,6 +5373,7 @@ function renderAppAiSettings(appId, platforms) {
       } },
       { title: '状态', render: function (setting) { return badge(setting.enabled ? 'ENABLED' : 'DISABLED'); } },
       { title: '默认', render: function (setting) { return setting.defaultProvider ? '是' : '-'; } },
+      { title: '默认模型', render: function (setting) { return escapeHtml(setting.defaultModel || parseJsonObject((byId[setting.aiProviderConfigId] || {}).configJson || '{}').defaultModel || '-'); } },
       { title: '操作', render: function (setting) {
         return setting.aiProviderConfigId ? '<button class="small" type="button" onclick="openAppAiProviderSetting(' + Number(setting.aiProviderConfigId) + ')">编辑</button>' : '-';
       } }
@@ -5188,12 +5426,12 @@ function aiBalanceHtml(data, providerCode) {
     });
     return '<div title="' + escapeAttr(titleParts.join("\n")) + '"><strong>' + escapeHtml(formatCurrency(available, "￥", 2)) + '</strong><div class="muted">' + escapeHtml(deepseekDetail.join(" / ") || "DeepSeek") + '</div></div>';
   }
-  titleParts.push("总余额 " + formatCurrency(available, "$", 2));
-  titleParts.push("订阅 " + formatCurrency(balance.subscriptionBalance, "$", 2));
-  titleParts.push("按量 " + formatCurrency(balance.payAsYouGoBalance, "$", 2));
-  titleParts.push("本月成本 " + formatCurrency(usage.totalCost, "$", 2));
+  titleParts.push("总余额 " + formatCurrency(available, "￥", 2));
+  titleParts.push("订阅 " + formatCurrency(balance.subscriptionBalance, "￥", 2));
+  titleParts.push("按量 " + formatCurrency(balance.payAsYouGoBalance, "￥", 2));
+  titleParts.push("本月成本 " + formatCurrency(usage.totalCost, "￥", 2));
   titleParts.push("请求 " + firstPresent(usage.totalRequests, "-"));
-  return '<div title="' + escapeAttr(titleParts.join("\n")) + '"><strong>' + escapeHtml(formatCurrency(available, "$", 2)) + '</strong><div class="muted">订阅 ' + escapeHtml(formatCurrency(balance.subscriptionBalance, "$", 2)) + ' / 按量 ' + escapeHtml(formatCurrency(balance.payAsYouGoBalance, "$", 2)) + '</div></div>';
+  return '<div title="' + escapeAttr(titleParts.join("\n")) + '"><strong>' + escapeHtml(formatCurrency(available, "￥", 2)) + '</strong><div class="muted">订阅 ' + escapeHtml(formatCurrency(balance.subscriptionBalance, "￥", 2)) + ' / 按量 ' + escapeHtml(formatCurrency(balance.payAsYouGoBalance, "￥", 2)) + '</div></div>';
 }
 
 function firstPresent() {
@@ -5211,6 +5449,92 @@ function formatCurrency(value, symbol, digits) {
   return symbol + parsed.toLocaleString("zh-CN", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 }
 
+function aiModelPicker(id, label, value, optional) {
+  value = value || '';
+  return '<div id="' + id + 'Picker" class="field ai-model-picker" data-optional="' + (optional ? 'true' : 'false') + '">' +
+    '<label for="' + id + 'Choice">' + fieldLabel(label, normalizeFieldMeta({ required: !optional })) + '</label>' +
+    '<div class="ai-model-picker-controls"><select id="' + id + 'Choice" aria-label="' + escapeAttr(label) + '">' +
+      '<option value="">' + (optional ? '继承平台默认模型' : '请选择模型') + '</option>' +
+      (value ? '<option value="model:' + escapeAttr(value) + '" selected>' + escapeHtml(value) + '</option>' : '') +
+      '<option value="manual">手动输入…</option></select><button id="' + id + 'Reload" class="secondary" type="button" title="重新读取模型目录">刷新</button></div>' +
+    '<input id="' + id + '" class="hidden" aria-label="' + escapeAttr(label + '（手动输入）') + '" placeholder="输入模型 ID" value="' + escapeAttr(value) + '">' +
+    '<span id="' + id + 'Status" class="muted hidden" role="status" aria-live="polite"></span></div>';
+}
+
+function renderAiModelPicker(id) {
+  var root = $(id + 'Picker'), input = $(id), choice = $(id + 'Choice');
+  if (!root || !input || !choice) return;
+  var current = input.value, models = root.modelPickerModels || [], found = false, seen = {};
+  var options = '<option value="">' + (root.dataset.optional === 'true' ? '继承平台默认模型' : '请选择模型') + '</option>';
+  models.forEach(function (model) {
+    var value = String(model.id || '');
+    if (!value || seen[value]) return;
+    seen[value] = true;
+    if (value === current) found = true;
+    options += '<option value="model:' + escapeAttr(value) + '">' + escapeHtml(value) + '</option>';
+  });
+  if (current && !found) options += '<option value="model:' + escapeAttr(current) + '">' + escapeHtml(current + '（当前值，目录未收录）') + '</option>';
+  options += '<option value="manual">手动输入…</option>';
+  choice.innerHTML = options;
+  choice.value = root.dataset.manual === 'true' ? 'manual' : (current ? 'model:' + current : '');
+  input.classList.toggle('hidden', choice.value !== 'manual');
+}
+
+function bindAiModelPicker(id, sourceUrl) {
+  var root = $(id + 'Picker'), choice = $(id + 'Choice'), input = $(id), button = $(id + 'Reload'), status = $(id + 'Status');
+  if (!root || root.modelPickerReload) return;
+  choice.addEventListener('change', function () {
+    var manual = choice.value === 'manual';
+    root.dataset.manual = manual ? 'true' : 'false';
+    if (!manual) input.value = choice.value.indexOf('model:') === 0 ? choice.value.slice(6) : '';
+    input.classList.toggle('hidden', !manual);
+    if (manual) input.focus();
+  });
+  root.modelPickerReload = function () {
+    var url = sourceUrl();
+    var serial = (root.modelPickerSerial || 0) + 1; root.modelPickerSerial = serial;
+    if (root.modelPickerSource !== url) { root.modelPickerModels = []; root.modelPickerSource = url; renderAiModelPicker(id); }
+    button.disabled = true; status.textContent = '读取中…'; status.classList.remove('hidden');
+    return api(url).then(function (models) {
+      if (!root.isConnected || serial !== root.modelPickerSerial) return;
+      root.modelPickerModels = (models || []).filter(function (model) { return model.type === 'chat' || model.type === 'text'; });
+      renderAiModelPicker(id);
+      status.textContent = root.modelPickerModels.length ? '' : '暂无已同步模型，可手动输入';
+      status.classList.toggle('hidden', !!root.modelPickerModels.length);
+    }).catch(function (error) {
+      if (!root.isConnected || serial !== root.modelPickerSerial) return;
+      status.textContent = '模型读取失败，已保留当前值'; status.title = error.message; status.classList.remove('hidden');
+    }).finally(function () { if (root.isConnected && serial === root.modelPickerSerial) button.disabled = false; });
+  };
+  button.addEventListener('click', root.modelPickerReload);
+  root.modelPickerReload();
+}
+
+function bindAiPlatformModelPicker(item) {
+  var mode = $('aiUpstreamMode');
+  if (mode) mode.addEventListener('change', function () {
+    $('aiMoacodePaths').hidden = mode.value !== 'manual';
+  });
+  bindAiModelPicker('aiDefaultModel', function () {
+    return item.id ? '/admin/ai-platforms/' + item.id + '/models?type=chat'
+      : '/admin/ai-platforms/models?providerCode=' + encodeURIComponent(item.providerCode || 'acedata') + '&type=chat';
+  });
+}
+
+function moacodeUpstreamFields(config) {
+  var legacyChat = config.apiType === 'chat_completions';
+  var mode = config.upstreamMode || (legacyChat ? 'manual' : 'auto');
+  var paths = config.upstreamPaths || {};
+  return select('aiUpstreamMode', '上游 API', [
+    { value: 'auto', label: '自动' }, { value: 'manual', label: '手动' }
+  ], mode) + '<div id="aiMoacodePaths" style="grid-column:1/-1"' + (mode === 'manual' ? '' : ' hidden') +
+    '><div class="ai-config-section-grid">' +
+    input('aiGptPath', 'GPT 路径', paths.gpt || (legacyChat ? '/v1/chat/completions' : '/v1/responses'), { required: false }) +
+    input('aiClaudePath', 'Claude 路径', paths.claude || '/v1/messages', { required: false }) +
+    input('aiGeminiPath', 'Gemini 路径', paths.gemini || '/v1beta/models/{model}:generateContent', { required: false }) +
+    '</div></div>';
+}
+
 function aiPlatformForm(item) {
   item = item || {};
   var config = parseJsonObject(item.configJson || '{}');
@@ -5220,6 +5544,8 @@ function aiPlatformForm(item) {
   var defaults = aiPlatformDefaults[defaultCode] || aiPlatformDefaults.acedata;
   var isMoacode = isMoacodeProviderCode(defaultCode);
   var singleKey = aiProviderUsesSingleKey(defaultCode);
+  var managedModels = defaultCode === 'moacode' || defaultCode === 'deepseek';
+  var modelPoints = config.modelPointPricing || {};
   var sharedApiKey = credential.adminApiKey || credential.modelApiKey || credential.apiKey || '';
   var pricing = config.tokenPricing || {};
   var acePricing = config.acePointPricing || {};
@@ -5233,17 +5559,23 @@ function aiPlatformForm(item) {
     input('aiPublicId', '用户侧公开 ID', config.publicId || defaults.publicId || '') +
     input('aiPublicName', '用户侧显示名', config.publicName || defaults.publicName || '') +
     input('aiPublicFamily', '用户侧分组名', config.publicFamily || defaults.publicFamily || '') +
-    input('aiDefaultModel', '默认模型', config.defaultModel || defaults.defaultModel || '') + '</div></section>');
+    aiModelPicker('aiDefaultModel', '默认模型', config.defaultModel || defaults.defaultModel || '', false) + '</div></section>');
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong><span>密钥和上游地址</span></div><div class="ai-config-section-grid">' +
     (defaultCode === 'acedata' ? '<div class="ai-config-note">ACE Data 使用官方固定地址，当前只需要配置一个 API Key。</div>' + input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl, { required: false, hint: '固定为官方地址' }) : input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl)) +
     (defaultCode === 'acedata' ? '' : (isMoacode ? input('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }) : '')) +
-    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : (defaultCode === 'compatible' ? 'API Key' : 'MoaCode API Key'), sharedApiKey, { required: !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
+    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : (defaultCode === 'compatible' ? 'API Key' : (defaultCode === 'deepseek' ? 'DeepSeek API Key' : 'MoaCode API Key')), sharedApiKey, { required: !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
+    (isMoacode ? moacodeUpstreamFields(config) : '') +
     (defaultCode !== 'acedata' && isMoacode ? textarea('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', { required: false, type: 'password' }) : '') + '</div></section>');
   if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong><span>按 ACE 模型目录中的 Credit 用量折算</span></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 ACE Credit 折算点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '最终点数 = ACE Credit 用量 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
+  else if (managedModels) {
+    // The MoaCode label follows its console. Billing still uses the numeric CNY rates.
+    var currencyToPointsLabel = defaultCode === 'moacode' ? '每美元折算点数' : '每元折算点数';
+    sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数折算</strong></div><div class="ai-config-section-grid">' + input('aiCurrencyToPoints', currencyToPointsLabel, modelPoints.currencyToPoints || 100, { type: 'number', hint: '按模型价格 × 点数折算 × 倍率计费' }) + input('aiModelBillingMultiplier', '点数倍率', modelPoints.billingMultiplier || 1.5, { type: 'number' }) + '</div></section>');
+  }
   else sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>内部点数计费</strong><span>按上游模型 token 用量记入用户流水</span></div><div class="ai-config-section-grid">' + input('aiPointValueCny', '每点折合人民币', pricing.pointValueCny || '0.01', { required: false, type: 'number' }) + input('aiBillingMultiplier', '点数倍率', pricing.billingMultiplier || '1.5', { required: false, type: 'number' }) + input('aiPromptPrice', '输入价/百万 token（元）', defaultPricing.prompt || '1', { required: false, type: 'number' }) + input('aiCompletionPrice', '输出价/百万 token（元）', defaultPricing.completion || '2', { required: false, type: 'number' }) + input('aiCacheHitPrice', '缓存读价/百万 token（元）', defaultPricing.cacheHit || '0.1', { required: false, type: 'number' }) + input('aiCacheMissPrice', '缓存写价/百万 token（元）', defaultPricing.cacheMiss || '1', { required: false, type: 'number' }) + '</div></section>');
   if (defaultCode === 'compatible') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>向量模型</strong></div><div class="ai-config-section-grid">' + input('aiEmbeddingModels', '模型 ID（逗号分隔）', (config.embeddingModels || []).join(', '), { required: false }) + '</div></section>');
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>能力与文档</strong><span>接口能力由平台适配器维护</span></div><div class="ai-config-section-grid">' + input('aiDocsUrl', '文档地址', config.docs || defaults.docs || '', { required: false }) + '<div class="ai-config-note">支持聊天、流式、图片、视频、音频等能力会按平台适配器生效。</div></div></section>');
-  return '<div class="ai-platform-form">' + sections.join('') + '</div>';
+  return '<div id="aiPlatformFormRoot" class="ai-platform-form" data-config="' + escapeAttr(JSON.stringify(config)) + '">' + sections.join('') + '</div>';
 }
 
 function aiPlatformBody() {
@@ -5286,6 +5618,7 @@ function aiPlatformBody() {
 }
 
 function bindAiPlatformDefault(mode) {
+  bindAiPlatformModelPicker({ providerCode: $('aiProviderCode') && $('aiProviderCode').value });
   var provider = $("aiProviderCode");
   if (!provider) return;
   provider.addEventListener("change", function () {
@@ -5316,7 +5649,8 @@ function bindAiPlatformDefault(mode) {
 function aiPlatformConfigJson() {
   var provider = $('aiProviderCode').value;
   var defaults = aiPlatformDefaults[provider] || {};
-  var config = {
+  var formRoot = $('aiPlatformFormRoot');
+  var config = Object.assign({}, parseJsonObject(formRoot ? formRoot.dataset.config : '{}'), {
     publicId: $('aiPublicId').value,
     publicName: $('aiPublicName').value,
     publicFamily: $('aiPublicFamily').value,
@@ -5331,11 +5665,25 @@ function aiPlatformConfigJson() {
     supportsVideos: !!defaults.supportsVideos,
     supportsAudio: !!defaults.supportsAudio,
     docs: $('aiDocsUrl').value
-  };
+  });
   if (provider === 'acedata') {
     config.acePointPricing = {
       creditToPoints: numberOrFallback($('aiAceCreditMultiplier') && $('aiAceCreditMultiplier').value, 1.5)
     };
+    delete config.tokenPricing;
+  } else if (provider === 'moacode' || provider === 'deepseek') {
+    config.modelPointPricing = { currencyToPoints: Number($('aiCurrencyToPoints').value), billingMultiplier: Number($('aiModelBillingMultiplier').value) };
+    if (provider === 'moacode') {
+      config.upstreamMode = $('aiUpstreamMode').value;
+      if (config.upstreamMode === 'manual') {
+        config.upstreamPaths = {
+          gpt: $('aiGptPath').value.trim(),
+          claude: $('aiClaudePath').value.trim(),
+          gemini: $('aiGeminiPath').value.trim()
+        };
+      }
+    }
+    config.supportsStreaming = false;
     delete config.tokenPricing;
   } else {
     if (provider === 'compatible') config.embeddingModels = ($('aiEmbeddingModels').value || '').split(',').map(function (value) { return value.trim(); }).filter(Boolean);
@@ -5347,7 +5695,7 @@ function aiPlatformConfigJson() {
     };
     config.tokenPricing = {
       unit: 'point',
-      costUnit: isMoacodeProviderCode(provider) ? 'USD' : 'CNY',
+      costUnit: 'CNY',
       perTokens: 1000000,
       pointValueCny: numberOrFallback($('aiPointValueCny') && $('aiPointValueCny').value, 0.01),
       billingMultiplier: numberOrFallback($('aiBillingMultiplier') && $('aiBillingMultiplier').value, 1.5),
@@ -5369,7 +5717,7 @@ function isMoacodeProviderCode(providerCode) {
 }
 
 function aiProviderUsesSingleKey(providerCode) {
-  return ["api2d", "compatible", "moacode"].indexOf(String(providerCode || "").toLowerCase()) >= 0;
+  return ["api2d", "compatible", "moacode", "deepseek"].indexOf(String(providerCode || "").toLowerCase()) >= 0;
 }
 
 function numberOrFallback(value, fallback) {
@@ -5383,7 +5731,16 @@ function openAiPlatformCreate() {
 }
 
 function saveAiPlatformCreate() {
-  api('/admin/ai-platforms', { method: 'POST', body: aiPlatformBody() }).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
+  api('/admin/ai-platforms', { method: 'POST', body: aiPlatformBody() }).then(aiPlatformSaved).catch(function (err) { toast(err.message); });
+}
+
+function aiPlatformSaved(item) {
+  closeModal(); renderAiPlatforms();
+  if (item.providerCode !== 'moacode' && item.providerCode !== 'deepseek') return;
+  toast('已保存，正在同步模型价格');
+  api('/admin/ai-platforms/' + item.id + '/model-catalog/refresh', { method: 'POST' }).then(function (data) {
+    toast(data.lastError ? '已保存；模型同步失败，可在平台详情中查看' : '模型价格已同步');
+  }).catch(function (err) { toast('已保存；' + err.message); });
 }
 
 function openAiPlatformDetail(id) {
@@ -5411,25 +5768,11 @@ function openAiPlatformDetail(id) {
 function loadAiPlatformPricingIntoDetail(item) {
   var block = $("aiPlatformPricingBlock");
   if (!block) return;
-  if (isMoacodeProviderCode(item.providerCode)) {
-    api('/admin/ai-platforms/' + item.id + '/moacode/pricing').then(function (data) {
-      var rows = data.models || [];
-      block.innerHTML = detailList({
-        '计费上下文': data.billingContext,
-        '候选上下文': (data.billingContextCandidates || []).join(' / ')
-      }) + compactTable([
-        { title: '模型', key: 'modelName' },
-        { title: '账单', render: function (r) { return r.billingSelected ? badge('当前') : ''; } },
-        { title: '供应商', render: function (r) { return formatValue(r.providerDisplay || r.providerName); } },
-        { title: '倍率', key: 'rateMultiplier' },
-        { title: '输入', key: 'inputTokenPrice' },
-        { title: '输出', key: 'outputTokenPrice' },
-        { title: '缓存写', key: 'cacheCreationTokenPrice' },
-        { title: '缓存读', key: 'cacheReadTokenPrice' },
-        { title: '请求', key: 'requestPrice' }
-      ], rows);
+  if (item.providerCode === 'moacode' || item.providerCode === 'deepseek') {
+    api('/admin/ai-platforms/' + item.id + '/model-catalog').then(function (data) {
+      if (block.isConnected) block.innerHTML = providerModelCatalogHtml(item.id, data);
     }).catch(function (err) {
-      block.innerHTML = '<div class="empty-cell">' + escapeHtml(err.message || "价格查询失败") + '</div>';
+      if (block.isConnected) block.innerHTML = '<div class="empty-cell">' + escapeHtml(err.message || '价格读取失败') + '</div>';
     });
     return;
   }
@@ -5478,12 +5821,13 @@ function openAiPlatformEdit(id) {
       '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
       '<button type="button" onclick="saveAiPlatformEdit(' + id + ')">保存</button>';
     openModal('编辑AI平台', aiPlatformForm(item), footer);
+    bindAiPlatformModelPicker(item);
     var code = $('aiProviderCode'); if (code) code.disabled = true;
   }).catch(function (err) { toast(err.message); });
 }
 
 function saveAiPlatformEdit(id) {
-  api('/admin/ai-platforms/' + id, { method: 'PUT', body: aiPlatformBody() }).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
+  api('/admin/ai-platforms/' + id, { method: 'PUT', body: aiPlatformBody() }).then(aiPlatformSaved).catch(function (err) { toast(err.message); });
 }
 
 function toggleAiPlatform(id, enabled) {
@@ -5501,25 +5845,35 @@ function deleteAiPlatform(id) {
   }).catch(function (err) { toast(err.message); });
 }
 
+function providerModelCatalogHtml(id, data) {
+  return detailList({ '最近同步': data.lastSuccessAt || '尚未同步', '同步状态': data.lastError || '正常' }) +
+    '<button class="secondary" type="button" onclick="refreshProviderModelCatalog(' + id + ', this)">刷新模型价格</button>' +
+    compactTable([
+      { title: '模型', key: 'id' },
+      { title: '币种', render: function (r) { return escapeHtml((r.rates || {}).currency || '-'); } },
+      { title: '输入 / 百万', render: function (r) { return formatValue((r.rates || {}).prompt); } },
+      { title: '输出 / 百万', render: function (r) { return formatValue((r.rates || {}).completion); } },
+      { title: '缓存读 / 百万', render: function (r) { return formatValue((r.rates || {}).cacheHit); } },
+      { title: '缓存写 / 百万', render: function (r) { return formatValue((r.rates || {}).cacheWrite); } },
+      { title: '每次请求', render: function (r) { return formatValue((r.rates || {}).requestCost); } },
+      { title: '计费档位', render: function (r) { return (r.rates || {}).ratePolicy === 'lowest_published' ? '<span title="存在峰谷价格时，内部点数按官方最低档折算；差额由平台承担">目录最低档</span>' : ((r.rates || {}).ratePolicy === 'account_priority' ? '账号渠道' : '标准'); } }
+    ], data.models || []);
+}
+
+function refreshProviderModelCatalog(id, button) {
+  button.disabled = true; button.textContent = '同步中…';
+  api('/admin/ai-platforms/' + id + '/model-catalog/refresh', { method: 'POST' }).then(function (data) {
+    var block = $('aiPlatformPricingBlock');
+    if (block) block.innerHTML = providerModelCatalogHtml(id, data);
+    toast(data.lastError ? (data.usingPreviousCatalog ? '同步失败，继续使用上次目录' : '同步失败，尚无可用目录') : '模型价格已同步');
+  }).catch(function (err) { toast(err.message); }).finally(function () {
+    if (button.isConnected) { button.disabled = false; button.textContent = '刷新模型价格'; }
+  });
+}
+
 function openMoacodePricing(id) {
-  api('/admin/ai-platforms/' + id + '/moacode/pricing').then(function (data) {
-    var rows = data.models || [];
-    openModal('MoaCode 价格表',
-      detailList({
-        '计费上下文': data.billingContext,
-        '候选上下文': (data.billingContextCandidates || []).join(' / ')
-      }) + compactTable([
-        { title: '模型', key: 'modelName' },
-        { title: '账单', render: function (r) { return r.billingSelected ? badge('当前') : ''; } },
-        { title: '供应商', render: function (r) { return formatValue(r.providerDisplay || r.providerName); } },
-        { title: '倍率', key: 'rateMultiplier' },
-        { title: '输入', key: 'inputTokenPrice' },
-        { title: '输出', key: 'outputTokenPrice' },
-        { title: '缓存写', key: 'cacheCreationTokenPrice' },
-        { title: '缓存读', key: 'cacheReadTokenPrice' },
-        { title: '请求', key: 'requestPrice' }
-      ], rows),
-      '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+  api('/admin/ai-platforms/' + id + '/model-catalog').then(function (data) {
+    openModal('模型价格', '<div id="aiPlatformPricingBlock">' + providerModelCatalogHtml(id, data) + '</div>', '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
   }).catch(function (err) { toast(err.message); });
 }
 
@@ -5567,38 +5921,40 @@ function openAppAiProviderSetting(selectedPlatformId) {
   Promise.all([loadApps(), api('/admin/ai-platforms')]).then(function (result) {
     var apps = result[0] || [];
     var platforms = result[1] || [];
-    var currentApp = $('aiAppFilter') ? $('aiAppFilter').value : (apps[0] && apps[0].appId) || '';
+    var currentApp = state.appScope;
     if (!platforms.length) { toast('请先在 AI 平台列表添加平台配置'); return; }
     var platformOptions = platforms.map(function (item) { return { value: String(item.id), label: item.displayName }; });
     openModal('APP AI 平台接入配置', '<div class="form-grid app-ai-provider-form">' +
-      select('appAiAppId', 'APP', apps.map(function (a) { return { value: a.appId, label: a.appId + ' / ' + a.appName }; }), currentApp) +
+      select('appAiAppId', 'APP', [{ value: '', label: '请选择 APP' }].concat(apps.map(function (a) { return { value: a.appId, label: a.appName + '（' + a.appId + '）' }; })), currentApp) +
       select('appAiPlatformId', 'AI 平台配置', platformOptions, String(selectedPlatformId || platforms[0].id)) +
       '<div class="field-section">接入状态</div>' + checkbox('appAiEnabled', '允许此 APP 使用该平台', true) +
       checkbox('appAiDefaultProvider', '设为此 APP 的默认平台', false) +
-      input('appAiDefaultModel', '默认模型', '', { required: false }) + '<datalist id="appAiModelOptions"></datalist>' +
+      aiModelPicker('appAiDefaultModel', '默认模型', '', true) +
       '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" id="saveAppAiProviderSetting" onclick="saveAppAiProviderSetting()">保存</button>');
-    $('appAiDefaultModel').setAttribute('list', 'appAiModelOptions');
+    bindAiModelPicker('appAiDefaultModel', function () { return '/admin/ai-platforms/' + encodeURIComponent($('appAiPlatformId').value) + '/models?type=chat'; });
+    var appField = $('appAiAppId'), platformField = $('appAiPlatformId');
     function loadSettings() {
       var appId = $('appAiAppId').value;
       var platformId = $('appAiPlatformId').value;
+      var saveButton = $('saveAppAiProviderSetting');
+      saveButton.disabled = true;
+      var activeApp = apps.find(function (app) { return app.appId === appId; });
+      saveButton.textContent = activeApp ? '保存至' + activeApp.appName : '请先选择 APP';
+      if (!activeApp) { $('appAiDefaultModel').value = ''; renderAiModelPicker('appAiDefaultModel'); return; }
       api('/admin/app-ai-providers?appId=' + encodeURIComponent(appId)).then(function (settings) {
-        if ($('appAiAppId').value !== appId || $('appAiPlatformId').value !== platformId) return;
+        if (!appField.isConnected || !platformField.isConnected || appField.value !== appId || platformField.value !== platformId) return;
         var selected = (settings || []).find(function (item) { return String(item.aiProviderConfigId) === platformId; });
         var platform = platforms.find(function (item) { return String(item.id) === platformId; });
         var config = parseJsonObject(platform && platform.configJson || '{}');
         $('appAiEnabled').checked = selected ? selected.enabled : true;
         $('appAiDefaultProvider').checked = selected ? selected.defaultProvider : false;
-        $('appAiDefaultModel').value = selected && selected.defaultModel || config.defaultModel || '';
-        $('appAiModelOptions').innerHTML = '';
-        if (selected && selected.enabled) {
-          api('/admin/app-ai-providers/models?appId=' + encodeURIComponent(appId) + '&platformId=' + encodeURIComponent(platformId)).then(function (models) {
-            if ($('appAiAppId').value !== appId || $('appAiPlatformId').value !== platformId) return;
-            $('appAiModelOptions').innerHTML = (models || []).filter(function (item) { return item.type === 'chat' || item.type === 'text'; }).map(function (item) {
-              return '<option value="' + escapeAttr(item.id) + '"></option>';
-            }).join('');
-          }).catch(function (error) { toast(error.message); });
-        }
-      }).catch(function (error) { toast(error.message); });
+        $('appAiDefaultModel').value = selected && selected.defaultModel || '';
+        var picker = $('appAiDefaultModelPicker');
+        picker.dataset.manual = 'false';
+        renderAiModelPicker('appAiDefaultModel');
+        picker.modelPickerReload();
+        saveButton.disabled = false;
+      }).catch(function (error) { if (appField.isConnected) toast(error.message); });
     }
     $('appAiAppId').addEventListener('change', loadSettings);
     $('appAiPlatformId').addEventListener('change', loadSettings);
@@ -5607,13 +5963,18 @@ function openAppAiProviderSetting(selectedPlatformId) {
 }
 
 function saveAppAiProviderSetting() {
+  var appId = $('appAiAppId').value;
+  if (!appId || $('saveAppAiProviderSetting').disabled) { toast('请先选择 APP 并等待配置读取完成'); return; }
+  var button = $('saveAppAiProviderSetting'); button.disabled = true;
   api('/admin/app-ai-providers', { method: 'POST', body: {
     appId: $('appAiAppId').value,
     platformId: Number($('appAiPlatformId').value),
     enabled: $('appAiEnabled').checked,
     defaultProvider: $('appAiDefaultProvider').checked,
     defaultModel: $('appAiDefaultModel').value.trim(),
-  }}).then(function () { closeModal(); renderAiPlatforms(); }).catch(function (err) { toast(err.message); });
+  }}).then(function () {
+    toast('APP AI 平台配置已保存'); closeModal(); renderAiPlatforms();
+  }).catch(function (err) { if (button.isConnected) button.disabled = false; toast(err.message); });
 }
 
 function renderTools() {

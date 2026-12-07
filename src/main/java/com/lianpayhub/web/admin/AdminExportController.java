@@ -206,6 +206,7 @@ public class AdminExportController {
 
     @GetMapping(value = "/users", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> users(@RequestParam(required = false) String mobile,
+                                        @RequestParam(required = false) String appId,
                                         @RequestParam(required = false) String username,
                                         @RequestParam(required = false) String keyword,
                                         @RequestParam(defaultValue = "1000") int limit) {
@@ -214,6 +215,7 @@ public class AdminExportController {
                 blankToNull(mobile),
                 blankToNull(username),
                 null,
+                blankToNull(appId),
                 exportPage(limit)).getContent();
         return csv("users.csv",
                 Arrays.asList("id", "mobile", "username", "nickname", "avatarUrl", "userType", "openId",
@@ -250,13 +252,21 @@ public class AdminExportController {
 
     @GetMapping(value = "/devices", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> devices(@RequestParam(required = false) String appId,
+                                          @RequestParam(required = false) String keyword,
                                           @RequestParam(required = false) Long userId,
                                           @RequestParam(required = false) String deviceCode,
                                           @RequestParam(defaultValue = "1000") int limit) {
         PageRequest pageRequest = exportPage(limit);
         List<DeviceInfo> rows;
-        if (blankToNull(appId) == null) {
-            rows = deviceInfoRepository.findAll(pageRequest).getContent();
+        if (blankToNull(keyword) != null) {
+            rows = deviceInfoRepository.searchByIdentifier(blankToNull(appId), keyword.trim(), pageRequest).getContent();
+        } else if (blankToNull(appId) == null) {
+            if (blankToNull(deviceCode) != null) {
+                rows = deviceInfoRepository.findByDeviceCode(deviceCode, pageRequest).getContent();
+            } else {
+                rows = (userId == null ? deviceInfoRepository.findAll(pageRequest)
+                        : deviceInfoRepository.findByUserId(userId, pageRequest)).getContent();
+            }
         } else if (blankToNull(deviceCode) != null) {
             rows = deviceInfoRepository.findByAppIdAndDeviceCode(appId, deviceCode, pageRequest).getContent();
         } else if (userId != null) {
@@ -302,8 +312,11 @@ public class AdminExportController {
 
     @GetMapping(value = "/orders", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> orders(@RequestParam(required = false) String appId,
+                                         @RequestParam(required = false) String keyword,
                                          @RequestParam(defaultValue = "1000") int limit) {
-        List<PaymentOrder> rows = blankToNull(appId) == null
+        List<PaymentOrder> rows = blankToNull(keyword) != null
+                ? paymentOrderRepository.search(blankToNull(appId), blankToNull(keyword), exportPage(limit)).getContent()
+                : blankToNull(appId) == null
                 ? paymentOrderRepository.findAll(exportPage(limit)).getContent()
                 : paymentOrderRepository.findByAppId(appId, exportPage(limit)).getContent();
         return csv("orders.csv",
@@ -377,10 +390,13 @@ public class AdminExportController {
 
     @GetMapping(value = "/launch-records", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> launchRecords(@RequestParam(required = false) String appId,
+                                                @RequestParam(required = false) String keyword,
                                                 @RequestParam(required = false) Long deviceId,
                                                 @RequestParam(required = false) Long userId,
                                                 @RequestParam(defaultValue = "1000") int limit) {
-        List<LaunchRecord> rows = findLaunchRecords(appId, deviceId, userId, exportPage(limit));
+        List<LaunchRecord> rows = blankToNull(keyword) == null
+                ? findLaunchRecords(appId, deviceId, userId, exportPage(limit))
+                : launchRecordRepository.searchByIdentifier(blankToNull(appId), keyword.trim(), exportPage(limit)).getContent();
         return csv("launch-records.csv",
                 Arrays.asList("id", "appId", "deviceId", "userId", "platform", "version",
                         "networkType", "ipAddress", "eventType", "sessionStartAt", "sessionEndAt", "durationSeconds", "eventData", "createdAt"),
@@ -448,12 +464,15 @@ public class AdminExportController {
 
     @GetMapping(value = "/logs/app-logins", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> appLoginLogs(@RequestParam(required = false) String appId,
+                                               @RequestParam(required = false) String keyword,
                                                @RequestParam(required = false) Long userId,
                                                @RequestParam(required = false) String mobile,
                                                @RequestParam(defaultValue = "1000") int limit) {
         PageRequest pageRequest = exportPage(limit);
         List<AppLoginLog> rows;
-        if (userId != null) {
+        if (blankToNull(keyword) != null) {
+            rows = appLoginLogRepository.searchByIdentifier(blankToNull(appId), keyword.trim(), pageRequest).getContent();
+        } else if (userId != null) {
             rows = appLoginLogRepository.findByUserId(userId, pageRequest).getContent();
         } else if (blankToNull(mobile) != null && blankToNull(appId) != null) {
             rows = appLoginLogRepository.findByAppIdAndMobile(appId, mobile, pageRequest).getContent();
@@ -481,10 +500,11 @@ public class AdminExportController {
 
     @GetMapping(value = "/logs/launches", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> launchLogs(@RequestParam(required = false) String appId,
+                                             @RequestParam(required = false) String keyword,
                                              @RequestParam(required = false) Long deviceId,
                                              @RequestParam(required = false) Long userId,
                                              @RequestParam(defaultValue = "1000") int limit) {
-        return launchRecords(appId, deviceId, userId, limit);
+        return launchRecords(appId, keyword, deviceId, userId, limit);
     }
 
     @GetMapping(value = "/logs/payment-events", produces = "text/csv;charset=UTF-8")

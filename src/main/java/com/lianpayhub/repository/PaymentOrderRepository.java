@@ -2,6 +2,9 @@ package com.lianpayhub.repository;
 
 import com.lianpayhub.domain.payment.PaymentOrder;
 import com.lianpayhub.domain.payment.PayStatus;
+import com.lianpayhub.domain.payment.PayChannel;
+import com.lianpayhub.domain.log.PaymentEventType;
+import com.lianpayhub.domain.log.PaymentEventOperatorType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -9,11 +12,48 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long> {
+    @Query("select o.id from PaymentOrder o where o.payChannel = :channel and o.shopPlanId is not null "
+            + "and o.expireAt between :oldest and :now and "
+            + "(o.lastReconcileAt is null or o.lastReconcileAt <= :retryBefore) "
+            + "and (o.payStatus = :pending or (o.payStatus = :cancelled and exists "
+            + "(select e.id from PaymentEventLog e where e.orderId = o.id and e.eventType = :closed "
+            + "and e.operatorType = :system))) order by o.lastReconcileAt asc, o.expireAt asc, o.id asc")
+    List<Long> findShopReconciliationCandidates(@Param("channel") PayChannel channel,
+            @Param("pending") PayStatus pending, @Param("cancelled") PayStatus cancelled,
+            @Param("closed") PaymentEventType closed, @Param("system") PaymentEventOperatorType system,
+            @Param("oldest") LocalDateTime oldest, @Param("now") LocalDateTime now,
+            @Param("retryBefore") LocalDateTime retryBefore, Pageable limit);
+
+    @Transactional
+    @Modifying
+    @Query("update PaymentOrder o set o.lastReconcileAt = :now where o.id = :id "
+            + "and (o.lastReconcileAt is null or o.lastReconcileAt <= :retryBefore)")
+    int claimShopReconciliation(@Param("id") Long id, @Param("now") LocalDateTime now,
+                                @Param("retryBefore") LocalDateTime retryBefore);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from PaymentOrder o where o.id = ?1")
+    Optional<PaymentOrder> lockById(Long id);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from PaymentOrder o where o.orderNo = ?1")
+    Optional<PaymentOrder> lockByOrderNo(String orderNo);
+
     Optional<PaymentOrder> findByOrderNo(String orderNo);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 and o.shopRequestKey = ?3")
+    Optional<PaymentOrder> lockShopRequest(String appId, Long userId, String key);
     Page<PaymentOrder> findByAppId(String appId, Pageable pageable);
     Page<PaymentOrder> findByUserId(Long userId, Pageable pageable);
+    @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 "
+            + "and (o.shopPlanId is not null or o.payProvider = 'manual-shop') order by o.id desc")
+    Page<PaymentOrder> findShopOrders(String appId, Long userId, Pageable pageable);
     Page<PaymentOrder> findByUserIdAndPayStatus(Long userId, PayStatus payStatus, Pageable pageable);
     List<PaymentOrder> findTop10ByUserIdOrderByIdDesc(Long userId);
 
@@ -31,6 +71,7 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
 
     List<PaymentOrder> findTop10ByAppIdOrderByIdDesc(String appId);
     List<PaymentOrder> findTop10ByDeviceIdOrderByIdDesc(Long deviceId);
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<PaymentOrder> findTop100ByPayStatusAndExpireAtBeforeOrderByExpireAtAsc(PayStatus payStatus, LocalDateTime expireAt);
     long countByAppId(String appId);
     long countByUserId(Long userId);
@@ -80,4 +121,9 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
             "coalesce(sum(case when o.payStatus = ?1 then o.amountCents else 0 end), 0) " +
             "from PaymentOrder o group by o.payChannel")
     List<Object[]> summarizeByPayChannel(PayStatus paidStatus);
+
+    @Query("select o.payChannel, count(o), sum(case when o.payStatus = ?1 then 1 else 0 end), "
+            + "coalesce(sum(case when o.payStatus = ?1 then o.amountCents else 0 end), 0) "
+            + "from PaymentOrder o where o.appId = ?2 group by o.payChannel")
+    List<Object[]> summarizeAppByPayChannel(PayStatus paidStatus, String appId);
 }

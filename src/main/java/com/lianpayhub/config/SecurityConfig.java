@@ -85,12 +85,12 @@ public class SecurityConfig {
                 ).permitAll()
                 .antMatchers("/admin/**").hasRole("ADMIN")
                 .antMatchers("/mcp/website").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/ai/models", "/v1/models").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/ai/models", "/api/ai/platforms", "/v1/models").permitAll()
                 .antMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
                         "/api/auth/logout-all", "/api/auth/logout-device",
                         "/api/ai/model-preference", "/api/ai/chat", "/api/ai/chat/requests/**",
                         "/api/ai/embeddings", "/api/ai/embeddings/requests",
-                        "/api/ai/points/**").authenticated()
+                        "/api/ai/points/**", "/api/purchase/**").authenticated()
                 .anyRequest().permitAll()
                 .and()
                 .exceptionHandling()

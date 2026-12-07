@@ -29,6 +29,7 @@ public class AiEmbeddingIdempotencyService {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,117}"))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Idempotency-Key 必须为 1-117 位字母、数字、点、下划线、冒号或横线");
         String scopedKey = "embedding:" + key;
+        AiUsageFeatures.validate(request.getFeature());
         String hash = hash(request);
         AiChatRequestRecord record;
         try { record = store.reserve(userId, request.getAppId(), scopedKey, hash); }
