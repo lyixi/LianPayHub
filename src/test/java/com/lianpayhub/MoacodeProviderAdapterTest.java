@@ -64,6 +64,79 @@ class MoacodeProviderAdapterTest {
         assertEquals("OK", result.getContent());
         assertEquals(5, result.getUsage().get("completion_tokens")); server.verify();
     }
+
+    @RepeatedTest(5)
+    void forwardsMessagesLimitAndJsonFormatToResponses() throws Exception {
+        server.expect(requestTo("https://vendor.test/v1/responses"))
+                .andExpect(jsonPath("$.input[0].role").value("system"))
+                .andExpect(jsonPath("$.input[1].content").value("Return JSON"))
+                .andExpect(jsonPath("$.max_output_tokens").value(512))
+                .andExpect(jsonPath("$.text.format.type").value("json_object"))
+                .andRespond(withSuccess("{\"status\":\"completed\",\"output_text\":\"{\\\"ok\\\":true}\","
+                        + "\"usage\":{\"input_tokens\":10,\"output_tokens\":6}}", MediaType.APPLICATION_JSON));
+        assertEquals("{\"ok\":true}", adapter.chat(platform("{}"), "test", "gpt-6.1-sol", jsonRequest()).getContent());
+        server.verify();
+    }
+
+    @Test void sendsJsonFormatAndLimitToChatCompletions() throws Exception {
+        server.expect(requestTo("https://vendor.test/v1/chat/completions"))
+                .andExpect(jsonPath("$.messages[0].role").value("system"))
+                .andExpect(jsonPath("$.max_completion_tokens").value(512))
+                .andExpect(jsonPath("$.response_format.type").value("json_object"))
+                .andRespond(withSuccess("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}}],"
+                        + "\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}", MediaType.APPLICATION_JSON));
+        assertEquals("{}", adapter.chat(platform("{'apiType':'chat_completions'}"), "test", "gpt-6.1-sol", jsonRequest()).getContent());
+        server.verify();
+    }
+
+    @Test void forwardsSchemaToBothGptProtocols() throws Exception {
+        com.lianpayhub.web.api.AiChatRequest request = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue(j("{'appId':'1003','message':'Summarize','response_format':{'type':'json_schema',"
+                        + "'json_schema':{'name':'summary','schema':{'type':'object'}}}}"),
+                        com.lianpayhub.web.api.AiChatRequest.class);
+        for (boolean responses : new boolean[] {true, false}) {
+            server.reset();
+            String format = responses ? "$.text.format" : "$.response_format";
+            String schema = responses ? format : format + ".json_schema";
+            server.expect(requestTo("https://vendor.test/v1/" + (responses ? "responses" : "chat/completions")))
+                    .andExpect(jsonPath(format + ".type").value("json_schema"))
+                    .andExpect(jsonPath(schema + ".name").value("summary"))
+                    .andExpect(jsonPath(schema + ".schema.type").value("object"))
+                    .andExpect(jsonPath(schema + ".strict").value(true))
+                    .andRespond(withSuccess(responses
+                            ? j("{'status':'completed','output_text':'{}','usage':{'input_tokens':10,'output_tokens':1}}")
+                            : j("{'choices':[{'finish_reason':'stop','message':{'content':'{}'}}],"
+                                    + "'usage':{'prompt_tokens':10,'completion_tokens':1}}"), MediaType.APPLICATION_JSON));
+            String config = responses ? "{}" : "{'apiType':'chat_completions'}";
+            assertEquals("{}", adapter.chat(platform(config), "test", "gpt-6.1-sol", request).getContent());
+            server.verify();
+        }
+    }
+
+    @Test void rejectsInvalidJsonAndIncompleteResponses() throws Exception {
+        String[] bodies = {
+            "{\"status\":\"completed\",\"output_text\":\"Plain text\"}",
+            "{\"status\":\"completed\",\"output_text\":\"{} trailing\"}",
+            "{\"status\":\"completed\",\"output_text\":\"[]\"}",
+            "{\"status\":\"incomplete\",\"output_text\":\"{}\"}",
+            "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"refusal\"}]}]}"
+        };
+        for (String body : bodies) {
+            server.reset();
+            server.expect(requestTo("https://vendor.test/v1/responses"))
+                    .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+            assertEquals(ErrorCode.AI_INVALID_JSON_OUTPUT, assertThrows(BusinessException.class,
+                    () -> adapter.chat(platform("{}"), "test", "gpt-6.1-sol", jsonRequest())).errorCode());
+            server.verify();
+        }
+    }
+
+    private com.lianpayhub.web.api.AiChatRequest jsonRequest() throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper().readValue(j("{'appId':'1003',"
+                + "'messages':[{'role':'system','content':'Follow the requested format'},"
+                + "{'role':'user','content':'Return JSON'}],'max_tokens':512,"
+                + "'response_format':{'type':'json_object'}}"), com.lianpayhub.web.api.AiChatRequest.class);
+    }
     @Test void incompleteResponseFailsWithoutFallingBackAndCreatingAnotherCharge() {
         server.expect(requestTo("https://vendor.test/v1/responses"))
                 .andRespond(withSuccess(j("{'status':'incomplete','output_text':'partial'}"), MediaType.APPLICATION_JSON));

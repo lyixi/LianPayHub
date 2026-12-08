@@ -6,6 +6,7 @@ import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.AiProviderConfig;
 import com.lianpayhub.service.ai.AiChatResult;
+import com.lianpayhub.web.api.AiChatRequest;
 import java.util.*;
 import org.springframework.http.*;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -34,6 +35,17 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
     @Override
     public AiChatResult chat(AiProviderConfig config, String apiKey, String model,
                              String message, boolean stream, String imageUrl) {
+        return chat(config, apiKey, model, message, stream, imageUrl, null);
+    }
+
+    @Override
+    public AiChatResult chat(AiProviderConfig config, String apiKey, String model, AiChatRequest request) {
+        return chat(config, apiKey, model, request.message(), request.stream(), request.imageUrl(), request);
+    }
+
+    private AiChatResult chat(AiProviderConfig config, String apiKey, String model,
+                              String message, boolean stream, String imageUrl, AiChatRequest request) {
+        boolean jsonObject = request != null && request.getResponseFormat() != null;
         if (apiKey == null || apiKey.trim().isEmpty())
             throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "MoaCode 未配置 API Key");
         if (stream) throw new BusinessException(ErrorCode.BAD_REQUEST, "统一聊天接口暂不支持流式返回");
@@ -47,6 +59,8 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
             boolean claude = "claude".equals(family);
             boolean gemini = "gemini".equals(family);
             boolean responses = "gpt".equals(family) && path.endsWith("/responses");
+            if (request != null && !"gpt".equals(family))
+                throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "所请求的聊天参数需要 MoaCode GPT");
             if (gemini && !safeModel.matches("[A-Za-z0-9._-]+"))
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "Gemini 模型名称格式错误");
             HttpHeaders headers = new HttpHeaders();
@@ -64,6 +78,13 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
                 body.put(responses ? "input" : "messages", claude ? claudeMessages(message, imageUrl) : messages(message, imageUrl, responses));
                 if (claude) body.put("max_tokens", 1024);
             }
+            if (request != null && request.getMessages() != null) {
+                body.put(responses ? "input" : "messages", request.getMessages());
+            }
+            if (request != null && request.getMaxCompletionTokens() != null) {
+                body.put(responses ? "max_output_tokens" : "max_completion_tokens", request.getMaxCompletionTokens());
+            }
+            if (jsonObject) applyResponseFormat(body, request.getResponseFormat(), responses);
             String base = config.getBaseUrl();
             if (base == null || base.trim().isEmpty())
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "MoaCode 未配置 Base URL");
@@ -71,6 +92,8 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
             ResponseEntity<String> response = restTemplate.exchange(base + path.replace("{model}", safeModel),
                     HttpMethod.POST, new HttpEntity<Map<String, Object>>(body, headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
+            if (jsonObject && responses && root != null && !"completed".equals(root.path("status").asText()))
+                throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
             if (root == null || root.hasNonNull("error") || responses && !"completed".equals(root.path("status").asText("completed")))
                 throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 未返回完整回复");
             if (gemini) return geminiResult(safeModel, root);
@@ -83,13 +106,21 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
                 StringBuilder text = new StringBuilder();
                 for (JsonNode output : root.path("output")) {
                     if (!"message".equals(output.path("type").asText())) continue;
-                    for (JsonNode part : output.path("content"))
+                    for (JsonNode part : output.path("content")) {
+                        if (jsonObject && "refusal".equals(part.path("type").asText()))
+                            throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
                         if ("output_text".equals(part.path("type").asText())) text.append(part.path("text").asText(""));
+                    }
                 }
                 content = text.length() == 0 ? root.path("output_text").asText("") : text.toString();
             } else {
-                content = root.path("choices").path(0).path("message").path("content").asText("");
+                JsonNode choice = root.path("choices").path(0);
+                if (jsonObject && (!"stop".equals(choice.path("finish_reason").asText())
+                        || choice.path("message").hasNonNull("refusal")))
+                    throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
+                content = choice.path("message").path("content").asText("");
             }
+            if (jsonObject) validateJsonObject(content);
             if (content.trim().isEmpty()) throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 未返回文本回复");
             if (!root.path("usage").isObject()) throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 响应缺少用量");
             Map<String, Object> usage = objectMapper.convertValue(root.path("usage"), Map.class);
@@ -114,6 +145,38 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "MoaCode 模型、协议或凭据不可用");
             throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 调用失败");
         } catch (Exception ex) { throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 调用失败"); }
+    }
+
+    private void applyResponseFormat(Map<String, Object> body, AiChatRequest.ResponseFormat format, boolean responses) {
+        Map<String, Object> upstream = new LinkedHashMap<>();
+        upstream.put("type", format.type);
+        if ("json_schema".equals(format.type)) {
+            AiChatRequest.StructuredOutput schema = format.jsonSchema;
+            Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("name", schema.name);
+            fields.put("schema", schema.schema);
+            fields.put("strict", schema.strict == null || schema.strict);
+            if (schema.description != null) fields.put("description", schema.description);
+            if (responses) upstream.putAll(fields);
+            else upstream.put("json_schema", fields);
+        } else if (responses) {
+            body.put("instructions", "Return a single valid JSON object.");
+        }
+        if (responses) body.put("text", Collections.singletonMap("format", upstream));
+        else body.put("response_format", upstream);
+    }
+
+    private void validateJsonObject(String content) {
+        try {
+            JsonNode parsed = objectMapper.reader()
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .with(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .readTree(content);
+            if (parsed != null && parsed.isObject()) return;
+        } catch (java.io.IOException ignored) {
+            // Keep upstream content out of client errors.
+        }
+        throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
     }
 
     public AiChatResult generateImage(AiProviderConfig config, String apiKey, String model, String prompt, String image) {

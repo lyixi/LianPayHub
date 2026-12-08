@@ -11,6 +11,7 @@ public enum ErrorCode {
     AI_MODEL_UNAVAILABLE(1404, "模型不可用"),
     AI_REQUEST_PENDING(1409, "AI 请求处理中或结果待确认"),
     AI_RATE_LIMITED(1429, "AI 请求过于频繁，请稍后重试"),
+    AI_INVALID_JSON_OUTPUT(1452, "AI 未返回完整的 JSON 对象"),
     SERVER_ERROR(500, "服务器异常");
 
     private final int code;

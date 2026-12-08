@@ -467,6 +467,42 @@ Content-Type: application/json
 
 API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 和通用兼容平台按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`platformId`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
 
+MoaCode GPT 支持用 `messages` 替代 `message`，接收按顺序排列的 `system`、`developer`、`user` 和 `assistant` 文本消息。可选 `max_completion_tokens`（兼容 `max_tokens` 和 `max_output_tokens`）和 `response_format: {"type":"json_object"}`。JSON 模式的 `data.content` 仍是字符串，客户端需解析一次。纯文本、截断或拒答返回 `1452`，该请求不会写扣点流水。同一幂等键重试返回原错误。其他平台或模型协议遇到这些扩展参数时返回 `1404`。
+
+#### 按 JSON Schema 输出
+
+在同一个 `POST /api/ai/chat` 请求中设置 `response_format.type` 为 `json_schema`。继续发送 APP 登录令牌和 `Idempotency-Key`。
+
+```json
+{
+  "appId": "1003",
+  "messages": [
+    {"role": "system", "content": "总结日记并生成标签。"},
+    {"role": "user", "content": "今天学做饭。"}
+  ],
+  "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+      "name": "diary_result",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "summary": {"type": "string"},
+          "tags": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["summary", "tags"],
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+`name` 允许 1–64 位字母、数字、下划线和横线。`schema` 的根类型须为 `object`，`description` 可选，`strict` 默认开启。MoaCode GPT 的 Chat Completions 使用 `response_format.json_schema`，Responses 使用 `text.format` 下的同名配置字段。具体 Schema 约束由上游执行，后台校验返回内容是一个完整的 JSON 对象，客户端可在解析 `data.content` 后校验业务字段。
+
+配置格式错误返回 `400`，上游模型或协议不支持时返回 `1404`，纯文本、拒答和截断返回 `1452`。修改 Schema 属于修改请求，须使用新的幂等键。既有 `{"type":"json_object"}` 继续使用原请求和响应格式。
+
 超时后用 `GET /api/ai/chat/requests?appId=...` 携带原 `Idempotency-Key` 查询；已拿到 `requestId` 时也可用 `GET /api/ai/chat/requests/{requestId}?appId=...`。状态为 `SUCCEEDED` 时 `data.result` 是原响应，`FAILED` 时查看 `errorCode`，`IN_PROGRESS` 或 `UNKNOWN` 时不得更换幂等键重发。`UNKNOWN` 表示上游或本地提交结果待人工核对，以避免重复扣费。聊天请求失败不会写扣点流水。
 
 客户端生成向量使用统一入口 `POST /api/ai/embeddings`，认证头与聊天接口相同，并必须带 `Idempotency-Key`（1–117 位字母、数字、点、下划线、冒号或横线）。请求体示例：`{"appId":"demo-app","model":"text-embedding-3-small","input":"待检索文本","platformId":123}`。`input` 可以是单条文本或最多 128 条文本的数组；可选 `dimensions`（1–3072）和 `encoding_format`（`float` 或 `base64`）。`platformId` 省略时使用 APP 默认平台，该平台没有指定的可计费向量模型时返回 `1404`；指定时可切换同一模型的不同平台实例。模型从 `GET /api/ai/models?appId=...&platformId=<已启用的向量平台>` 的 `type=embedding` 且 `pricing.available=true` 条目选择。ACE 和通用 OpenAI 兼容平台可用同一入口；兼容平台需在后台填写向量模型 ID、输入 token 单价和支持 `/v1/embeddings` 的 Base URL。MoaCode 暂无向量适配器。

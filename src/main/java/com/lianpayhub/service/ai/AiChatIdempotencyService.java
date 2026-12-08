@@ -48,7 +48,8 @@ public class AiChatIdempotencyService {
             return execution.execute(userId, record.getRequestId(), request);
         } catch (BusinessException ex) {
             boolean uncertain = ex.errorCode() != ErrorCode.AI_POINTS_INSUFFICIENT
-                    && ex.errorCode() != ErrorCode.AI_MODEL_UNAVAILABLE;
+                    && ex.errorCode() != ErrorCode.AI_MODEL_UNAVAILABLE
+                    && ex.errorCode() != ErrorCode.AI_INVALID_JSON_OUTPUT;
             store.fail(userId, request.appId(), record.getRequestId(), ex.errorCode().code(), ex.getMessage(), uncertain);
             throw ex;
         } catch (RuntimeException ex) {
@@ -92,6 +93,9 @@ public class AiChatIdempotencyService {
             payload.put("platformId", request.platformId()); payload.put("model", request.model());
             payload.put("message", request.message()); payload.put("stream", request.stream());
             payload.put("imageUrl", request.imageUrl());
+            if (request.getResponseFormat() != null) payload.put("response_format", request.getResponseFormat());
+            if (request.getMessages() != null) payload.put("messages", request.getMessages());
+            if (request.getMaxCompletionTokens() != null) payload.put("max_completion_tokens", request.getMaxCompletionTokens());
             if (request.getFeature() != null) payload.put("feature", request.getFeature());
             byte[] bytes = MessageDigest.getInstance("SHA-256")
                     .digest(mapper.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8));

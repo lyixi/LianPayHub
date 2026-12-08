@@ -41,11 +41,15 @@ public class AiGatewayService {
 
     @Transactional
     public AiChatResult chat(Long userId, String appId, String providerCode, Long platformId, String model, String message, boolean stream, String imageUrl,
-                             String requestId) {
+                             String requestId, com.lianpayhub.web.api.AiChatRequest request) {
         AppAiProviderSetting setting = resolveSetting(appId, providerCode, platformId);
         AiProviderConfig provider = resolvePlatform(setting)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI平台不存在"));
         if (!provider.isEnabled()) throw new BusinessException(ErrorCode.CONFLICT, "AI平台已停用");
+        boolean extended = request.getResponseFormat() != null || request.getMessages() != null
+                || request.getMaxCompletionTokens() != null;
+        if (extended && !"moacode".equalsIgnoreCase(provider.getProviderCode()))
+            throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "当前平台不支持所请求的聊天参数");
         String apiKey = platformApiKey(provider);
         if ("acedata".equalsIgnoreCase(provider.getProviderCode())) {
             java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
@@ -65,9 +69,12 @@ public class AiGatewayService {
         if ("api2d".equalsIgnoreCase(provider.getProviderCode())
                 || "compatible".equalsIgnoreCase(provider.getProviderCode())
                 || ProviderModelCatalogService.managed(provider.getProviderCode())) {
-            return aiPointService.executeTokenPricedChat(userId, appId, provider, model, message, requestId,
-                    () -> aiProviderRegistry.require(provider.getProviderCode())
-                            .chat(provider, apiKey, model, message, stream, imageUrl));
+            com.lianpayhub.service.ai.provider.AiProviderAdapter adapter = aiProviderRegistry.require(provider.getProviderCode());
+            String input = request.getMessages() == null ? message : request.getMessages().stream()
+                    .map(item -> item.content).collect(java.util.stream.Collectors.joining("\n"));
+            return aiPointService.executeTokenPricedChat(userId, appId, provider, model, input, requestId,
+                    () -> extended ? adapter.chat(provider, apiKey, model, request)
+                            : adapter.chat(provider, apiKey, model, message, stream, imageUrl));
         }
         return new AiChatResult(aiProviderRegistry.require(provider.getProviderCode())
                 .chat(provider, apiKey, model, message, stream, imageUrl), requestId, null);

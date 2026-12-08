@@ -31,7 +31,8 @@ public class AiChatExecutionService {
         AiModelSelection selection = modelSelectionService.resolveForChat(userId, request.appId(),
                 request.providerCode(), request.platformId(), request.model());
         AiChatResult result = gateway.chat(userId, request.appId(), selection.getProviderCode(), selection.getPlatformId(),
-                selection.getSelectedModel(), request.message(), request.stream(), request.imageUrl(), requestId)
+                selection.getSelectedModel(), request.message(), request.stream(), request.imageUrl(), requestId,
+                request)
                 .withPlatformId(selection.getPlatformId());
         points.classifyUsage(requestId, request.appId(), request.getFeature());
         try {

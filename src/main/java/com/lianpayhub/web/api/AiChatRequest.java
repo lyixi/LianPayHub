@@ -20,13 +20,77 @@ public class AiChatRequest {
     @Schema(description = "模型标识；不传时使用账号首选模型，再使用 APP 默认模型", example = "gpt-4o-mini")
     @Size(max = 191)
     private String model;
-    @Schema(description = "用户消息", required = true)
-    @NotBlank
+    @Schema(description = "单条用户消息，与 messages 二选一")
     private String message;
+    @javax.validation.Valid
+    @Size(min = 1, max = 128)
+    private java.util.List<Message> messages;
+    @com.fasterxml.jackson.annotation.JsonProperty("max_completion_tokens")
+    @com.fasterxml.jackson.annotation.JsonAlias({"max_tokens", "max_output_tokens"})
+    @javax.validation.constraints.Min(1)
+    private Integer maxCompletionTokens;
+
+    public static class Message {
+        @NotBlank
+        @javax.validation.constraints.Pattern(regexp = "system|developer|user|assistant")
+        public String role;
+        @NotBlank
+        @Size(max = 128000)
+        public String content;
+    }
+
+    @javax.validation.constraints.AssertTrue(message = "请提供 message 或 messages，且 imageUrl 仅可与 message 一起使用")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isMessageInputValid() {
+        return messages == null ? message != null && !message.trim().isEmpty()
+                : message == null && imageUrl == null && messages.stream().allMatch(java.util.Objects::nonNull);
+    }
     @Schema(description = "是否请求流式输出；部分供应商暂不支持", defaultValue = "false")
     private boolean stream;
     @Schema(description = "可选图片 URL", format = "uri")
     private String imageUrl;
+    @com.fasterxml.jackson.annotation.JsonProperty("response_format")
+    @javax.validation.Valid
+    private ResponseFormat responseFormat;
+
+    public static class ResponseFormat {
+        @NotBlank
+        @javax.validation.constraints.Pattern(regexp = "json_object|json_schema")
+        @Schema(description = "MoaCode GPT 的 JSON 输出模式", allowableValues = {"json_object", "json_schema"}, example = "json_object")
+        public String type;
+
+        @com.fasterxml.jackson.annotation.JsonProperty("json_schema")
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @javax.validation.Valid
+        @Schema(description = "type 为 json_schema 时必填")
+        public StructuredOutput jsonSchema;
+
+        @javax.validation.constraints.AssertTrue(message = "仅 json_schema 模式需要 json_schema 配置")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isSchemaConfigurationValid() {
+            return "json_schema".equals(type) == (jsonSchema != null);
+        }
+    }
+
+    public static class StructuredOutput {
+        @NotBlank
+        @javax.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
+        @Schema(example = "diary_result")
+        public String name;
+        @Size(max = 1024)
+        public String description;
+        @Schema(description = "上游支持的 JSON Schema，根类型须为 object", type = "object",
+                example = "{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"],\"additionalProperties\":false}")
+        public com.fasterxml.jackson.databind.JsonNode schema;
+        @Schema(description = "由上游启用严格结构约束", defaultValue = "true")
+        public Boolean strict = true;
+
+        @javax.validation.constraints.AssertTrue(message = "json_schema.schema 必须是根类型为 object 的 JSON Schema")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isObjectSchema() {
+            return schema != null && schema.isObject() && "object".equals(schema.path("type").asText());
+        }
+    }
 
     public String appId() { return appId; }
     public String providerCode() { return providerCode; }
@@ -42,4 +106,7 @@ public class AiChatRequest {
     public String getMessage() { return message; }
     public boolean isStream() { return stream; }
     public String getImageUrl() { return imageUrl; }
+    public ResponseFormat getResponseFormat() { return responseFormat; }
+    public java.util.List<Message> getMessages() { return messages; }
+    public Integer getMaxCompletionTokens() { return maxCompletionTokens; }
 }
