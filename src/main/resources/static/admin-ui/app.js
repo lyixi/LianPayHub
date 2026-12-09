@@ -142,7 +142,10 @@ var aiPlatformDefaults = {
     defaultModel: "gpt-4o-mini", authScheme: "bearer", billingMode: "provider_balance",
     supportsChatCompletions: true, supportsStreaming: false, supportsImages: true,
     supportsVideos: true, supportsAudio: true,
-    docs: "https://platform.acedata.cloud/documents/openai-chat-completions"
+    docs: "https://platform.acedata.cloud/documents/openai-chat-completions",
+    keyUrl: "https://platform.acedata.cloud/console/credentials",
+    applicationsUrl: "https://platform.acedata.cloud/console/applications",
+    platformTokensUrl: "https://platform.acedata.cloud/console/platform-tokens"
   },
   api2d: {
     displayName: "API2D",
@@ -156,7 +159,8 @@ var aiPlatformDefaults = {
     supportsChatCompletions: true,
     supportsStreaming: true,
     supportsImages: true,
-    docs: "https://api2d-doc.apifox.cn/api-84804178"
+    docs: "https://api2d-doc.apifox.cn/api-84804178",
+    keyUrl: "https://api2d.com/dashboard"
   },
   deepseek: {
     displayName: "DeepSeek",
@@ -171,7 +175,8 @@ var aiPlatformDefaults = {
     supportsChatCompletions: true,
     supportsStreaming: false,
     supportsImages: false,
-    docs: "https://api-docs.deepseek.com"
+    docs: "https://api-docs.deepseek.com",
+    keyUrl: "https://platform.deepseek.com/api_keys"
   },
   moacode: {
     displayName: "MoaCode",
@@ -186,7 +191,9 @@ var aiPlatformDefaults = {
     supportsChatCompletions: true,
     supportsStreaming: false,
     supportsImages: true,
-    docs: ""
+    docs: "https://moacode.org/docs",
+    keyUrl: "https://moacode.org/access",
+    accountUrl: "https://moacode.org/dashboard"
   },
 };
 
@@ -823,20 +830,22 @@ function input(id, label, value, metaOrType) {
   return '<label class="' + fieldClass(id) + '">' + fieldLabel(label, meta) + '<input id="' + id + '" type="' + meta.type + '"' + (meta.step ? ' step="' + escapeAttr(meta.step) + '"' : '') + ' value="' + escapeHtml(value || "") + '"></label>';
 }
 
-function fieldIconLink(link) {
+function fieldIconLink(link, label) {
   if (!link) return "";
-  return '<a class="field-link icon-only" href="' + escapeHtml(link) + '" target="_blank" rel="noopener" title="打开官网">↗</a>';
+  var description = escapeAttr((label || "打开官网") + "（新窗口）");
+  return '<a class="field-link icon-only" href="' + escapeAttr(link) + '" target="_blank" rel="noopener noreferrer" title="' +
+    description + '" aria-label="' + description + '">↗</a>';
 }
 
 function inputWithLink(id, label, value, link, linkLabel, metaOrType) {
   var meta = normalizeFieldMeta(metaOrType);
-  var extra = fieldIconLink(link);
+  var extra = fieldIconLink(link, linkLabel);
   return '<label class="' + fieldClass(id) + '"><span class="field-label"><span class="field-label-text">' + label + (meta.showBadge && (meta.required || meta.conditional) ? '<span class="field-required-mark" aria-hidden="true">*</span>' : '') + '</span>' + extra + '</span>' + (meta.hint ? '<span class="field-hint">' + escapeHtml(meta.hint) + '</span>' : '') + '<input id="' + id + '" type="' + meta.type + '" value="' + escapeHtml(value || '') + '"></label>';
 }
 
 function textareaWithLink(id, label, value, link, linkLabel, meta) {
   meta = normalizeFieldMeta(meta);
-  var extra = fieldIconLink(link);
+  var extra = fieldIconLink(link, linkLabel);
   return '<label class="' + fieldClass(id, "textarea-field") + '"><span class="field-label"><span class="field-label-text">' + label + (meta.showBadge && (meta.required || meta.conditional) ? '<span class="field-required-mark" aria-hidden="true">*</span>' : '') + '</span>' + extra + '</span>' + (meta.hint ? '<span class="field-hint">' + escapeHtml(meta.hint) + '</span>' : '') + '<textarea id="' + id + '">' + escapeHtml(value || '') + '</textarea></label>';
 }
 
@@ -5388,26 +5397,39 @@ function aiProviderName(providerCode) {
 
 function loadAiPlatformBalances(platforms) {
   (platforms || []).forEach(function (item) {
-    var cell = $("aiBalance" + item.id);
-    if (!cell) return;
-    if (!aiProviderSupportsBalance(item.providerCode)) {
-      cell.textContent = "-";
+    loadAiPlatformBalance(item, $("aiBalance" + item.id));
+  });
+}
+
+function loadAiPlatformBalance(item, target) {
+  if (!target) return;
+  if (!aiProviderSupportsBalance(item.providerCode)) {
+    target.textContent = "-";
+    return;
+  }
+  if (item.providerCode === "acedata") {
+    if (typeof item.balanceTokenConfigured !== "boolean") {
+      target.textContent = "后端版本未更新";
       return;
     }
-    cell.textContent = "查询中";
-    api('/admin/ai-platforms/' + item.id + '/account-balance').then(function (data) {
-      var target = $("aiBalance" + item.id);
-      if (target) target.innerHTML = aiBalanceHtml(data, item.providerCode);
-    }).catch(function (err) {
-      var target = $("aiBalance" + item.id);
-      if (target) target.innerHTML = '<span class="muted" title="' + escapeAttr(err.message || "查询失败") + '">查询失败</span>';
-    });
+    if (!parseJsonObject(item.configJson || "{}").balanceApplicationId || !item.balanceTokenConfigured) {
+      target.textContent = "未配置";
+      return;
+    }
+  }
+  target.textContent = "查询中";
+  return api('/admin/ai-platforms/' + item.id + '/account-balance').then(function (data) {
+    if (target.isConnected) target.innerHTML = aiBalanceHtml(data, item.providerCode);
+  }).catch(function (err) {
+    if (!target.isConnected) return;
+    var message = err.message || "查询失败";
+    target.innerHTML = '<span class="muted" title="' + escapeAttr(message) + '">查询失败</span>';
   });
 }
 
 function aiProviderSupportsBalance(providerCode) {
   var code = String(providerCode || "").toLowerCase();
-  return code === "deepseek" || code === "moacode";
+  return code === "deepseek" || code === "moacode" || code === "acedata";
 }
 
 function aiBalanceHtml(data, providerCode) {
@@ -5417,6 +5439,21 @@ function aiBalanceHtml(data, providerCode) {
   var usage = data.usageSummary || {};
   var available = firstPresent(data.availableBalance, balance.effectiveAvailableBalance, balance.totalBalance, balance.balance, balance.subscriptionBalance, balance.payAsYouGoBalance);
   var titleParts = [];
+  if (code === "acedata") {
+    var unit = data.currencyUnit ? " " + data.currencyUnit : "";
+    var expiry = Date.parse(balance.expiresAt);
+    var state = balance.disabled ? "已停用" : (expiry <= Date.now() ? "已过期" : "");
+    if (available !== null) titleParts.push("余额 " + available + unit);
+    if (balance.usedAmount != null) titleParts.push("已用 " + balance.usedAmount + unit);
+    if (balance.serviceName) titleParts.push(balance.serviceName);
+    if (balance.expiresAt) titleParts.push("到期 " + balance.expiresAt);
+    if (balance.allowOverdraft) titleParts.push("允许透支");
+    var amount = available === null ? "无额度数值" : formatAceBalance(available) + unit;
+    var detail = balance.usedAmount == null ? "" : "已用 " + formatAceBalance(balance.usedAmount) + unit;
+    if (state) detail = detail ? state + " / " + detail : state;
+    return '<div title="' + escapeAttr(titleParts.join("\n")) + '"><strong>' + escapeHtml(amount) + '</strong>' +
+      (detail ? '<div class="muted">' + escapeHtml(detail) + '</div>' : '') + '</div>';
+  }
   if (code === "deepseek") {
     titleParts.push("总余额 " + formatCurrency(available, "￥", 2));
     var deepseekDetail = [];
@@ -5432,6 +5469,10 @@ function aiBalanceHtml(data, providerCode) {
   titleParts.push("本月成本 " + formatCurrency(usage.totalCost, "￥", 2));
   titleParts.push("请求 " + firstPresent(usage.totalRequests, "-"));
   return '<div title="' + escapeAttr(titleParts.join("\n")) + '"><strong>' + escapeHtml(formatCurrency(available, "￥", 2)) + '</strong><div class="muted">订阅 ' + escapeHtml(formatCurrency(balance.subscriptionBalance, "￥", 2)) + ' / 按量 ' + escapeHtml(formatCurrency(balance.payAsYouGoBalance, "￥", 2)) + '</div></div>';
+}
+
+function formatAceBalance(value) {
+  return Number(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function firstPresent() {
@@ -5543,7 +5584,6 @@ function aiPlatformForm(item) {
   var defaultCode = item.providerCode || 'acedata';
   var defaults = aiPlatformDefaults[defaultCode] || aiPlatformDefaults.acedata;
   var isMoacode = isMoacodeProviderCode(defaultCode);
-  var singleKey = aiProviderUsesSingleKey(defaultCode);
   var managedModels = defaultCode === 'moacode' || defaultCode === 'deepseek';
   var modelPoints = config.modelPointPricing || {};
   var sharedApiKey = credential.adminApiKey || credential.modelApiKey || credential.apiKey || '';
@@ -5560,12 +5600,34 @@ function aiPlatformForm(item) {
     input('aiPublicName', '用户侧显示名', config.publicName || defaults.publicName || '') +
     input('aiPublicFamily', '用户侧分组名', config.publicFamily || defaults.publicFamily || '') +
     aiModelPicker('aiDefaultModel', '默认模型', config.defaultModel || defaults.defaultModel || '', false) + '</div></section>');
-  sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong><span>密钥和上游地址</span></div><div class="ai-config-section-grid">' +
-    (defaultCode === 'acedata' ? '<div class="ai-config-note">ACE Data 使用官方固定地址，当前只需要配置一个 API Key。</div>' + input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl, { required: false, hint: '固定为官方地址' }) : input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl)) +
-    (defaultCode === 'acedata' ? '' : (isMoacode ? input('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, { required: false }) : '')) +
-    (defaultCode === 'acedata' ? input('aiSharedApiKey', 'ACE Data API Key', sharedApiKey, { required: !item.id, type: 'password', hint: item.id ? '留空则保留原密钥' : '仅保存到后台凭据' }) : (singleKey ? input('aiSharedApiKey', defaultCode === 'api2d' ? 'API2D 主账号模型 API Key' : (defaultCode === 'compatible' ? 'API Key' : (defaultCode === 'deepseek' ? 'DeepSeek API Key' : 'MoaCode API Key')), sharedApiKey, { required: !item.id, type: 'password', hint: '仅由后台托管调用，不会向用户分发' }) : textarea('aiAdminApiKey', '管理 API Key', credential.adminApiKey || '', { required: false }) + textarea('aiModelApiKey', '模型 API Key', credential.modelApiKey || '', { required: false }))) +
-    (isMoacode ? moacodeUpstreamFields(config) : '') +
-    (defaultCode !== 'acedata' && isMoacode ? textarea('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', { required: false, type: 'password' }) : '') + '</div></section>');
+  var isAce = defaultCode === 'acedata';
+  var baseUrlField = defaults.docs
+    ? inputWithLink('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || defaults.baseUrl, defaults.docs, '打开官方接口文档', { required: !isAce, hint: isAce ? '固定为官方地址' : '' })
+    : input('aiModelBaseUrl', 'AI 调用 Base URL', item.baseUrl || '');
+  var apiKeyLabel = {
+    acedata: 'ACE Data API Key', api2d: 'API2D 主账号模型 API Key',
+    deepseek: 'DeepSeek API Key', moacode: 'MoaCode API Key'
+  }[defaultCode] || 'API Key';
+  var apiKeyMeta = {
+    required: isCreate, type: 'password',
+    hint: isAce && !isCreate ? '留空保留现有 API Key' : '仅由后台托管调用'
+  };
+  var keyField = defaults.keyUrl
+    ? inputWithLink('aiSharedApiKey', apiKeyLabel, sharedApiKey, defaults.keyUrl, '打开 API Key 管理页', apiKeyMeta)
+    : input('aiSharedApiKey', apiKeyLabel, sharedApiKey, apiKeyMeta);
+  sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong></div><div class="ai-config-section-grid">' +
+    baseUrlField + keyField +
+    (isMoacode ? inputWithLink('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, defaults.accountUrl, '打开 MoaCode 控制台', { required: false }) +
+      inputWithLink('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', defaults.accountUrl, '打开 MoaCode 控制台', { required: false, type: 'password' }) +
+      moacodeUpstreamFields(config) : '') + '</div></section>');
+  if (isAce) {
+    sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>余额查询</strong>' +
+      fieldIconLink('https://platform.acedata.cloud/documents/application-remaining-amount', '打开 ACE 余额查询文档') +
+      '</div><div class="ai-config-section-grid">' +
+      inputWithLink('aiAceApplicationId', 'ACE Application ID', config.balanceApplicationId || '', defaults.applicationsUrl, '打开 ACE 应用列表', { required: false, hint: '填写要查询额度的 ACE 应用 ID' }) +
+      inputWithLink('aiAcePlatformToken', 'ACE 账户令牌', '', defaults.platformTokensUrl, '打开 ACE 账户令牌管理页', { required: false, type: 'password', hint: item.balanceTokenConfigured ? '已配置，留空保留现有令牌' : '在 ACE 控制台创建账户令牌' }) +
+      '</div></section>');
+  }
   if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong><span>按 ACE 模型目录中的 Credit 用量折算</span></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 ACE Credit 折算点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '最终点数 = ACE Credit 用量 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
   else if (managedModels) {
     // The MoaCode label follows its console. Billing still uses the numeric CNY rates.
@@ -5591,8 +5653,13 @@ function aiPlatformBody() {
   var adminApiKey = adminKeyField ? adminKeyField.value.trim() : '';
   var modelApiKey = modelKeyField ? modelKeyField.value.trim() : '';
   var credentials = null;
-  if (provider === 'acedata' && sharedApiKey) {
-    credentials = { apiKey: sharedApiKey };
+  if (provider === 'acedata') {
+    var aceToken = $('aiAcePlatformToken').value.trim();
+    var aceApplicationId = $('aiAceApplicationId').value.trim();
+    credentials = {};
+    if (sharedApiKey) credentials.apiKey = sharedApiKey;
+    if (!aceApplicationId) credentials.platformToken = null;
+    else if (aceToken) credentials.platformToken = aceToken;
   } else if (singleKey && sharedApiKey) {
     credentials = {
       adminApiKey: sharedApiKey,
@@ -5667,6 +5734,7 @@ function aiPlatformConfigJson() {
     docs: $('aiDocsUrl').value
   });
   if (provider === 'acedata') {
+    config.balanceApplicationId = $('aiAceApplicationId').value.trim();
     config.acePointPricing = {
       creditToPoints: numberOrFallback($('aiAceCreditMultiplier') && $('aiAceCreditMultiplier').value, 1.5)
     };
@@ -5768,6 +5836,10 @@ function openAiPlatformDetail(id) {
 function loadAiPlatformPricingIntoDetail(item) {
   var block = $("aiPlatformPricingBlock");
   if (!block) return;
+  if (item.providerCode === 'acedata') {
+    loadAcePricingIntoDetail(block, item.id);
+    return;
+  }
   if (item.providerCode === 'moacode' || item.providerCode === 'deepseek') {
     api('/admin/ai-platforms/' + item.id + '/model-catalog').then(function (data) {
       if (block.isConnected) block.innerHTML = providerModelCatalogHtml(item.id, data);

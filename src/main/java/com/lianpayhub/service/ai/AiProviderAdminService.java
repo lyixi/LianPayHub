@@ -7,6 +7,7 @@ import com.lianpayhub.repository.AiProviderConfigRepository;
 import com.lianpayhub.service.ai.provider.AiProviderRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,13 +26,15 @@ public class AiProviderAdminService {
     private final AiProviderConfigRepository repository;
     private final AiProviderRegistry registry;
     private final ObjectMapper objectMapper;
+    private final AceDataBalanceService aceDataBalance;
     private final RestTemplate restTemplate = new RestTemplate();
 
     public AiProviderAdminService(AiProviderConfigRepository repository, AiProviderRegistry registry,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper, AceDataBalanceService aceDataBalance) {
         this.repository = repository;
         this.registry = registry;
         this.objectMapper = objectMapper;
+        this.aceDataBalance = aceDataBalance;
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +51,12 @@ public class AiProviderAdminService {
     public AiProviderConfig create(String providerCode, String displayName, String baseUrl, String consoleBaseUrl, String configJson, String credentialJson) {
         String safeProviderCode = normalizeProviderCode(providerCode);
         registry.require(safeProviderCode);
-        if ("acedata".equals(safeProviderCode)) { baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null; validateAceKey(credentialJson); }
+        if ("acedata".equals(safeProviderCode)) {
+            baseUrl = AceDataService.BASE_URL;
+            consoleBaseUrl = null;
+            credentialJson = aceCredentials(null, credentialJson);
+            validateAceBalanceSettings(configJson, credentialJson);
+        }
         if ("api2d".equals(safeProviderCode)) validateApi2dKey(credentialJson);
         if ("compatible".equals(safeProviderCode)) validateCompatible(baseUrl, credentialJson);
         if (ProviderModelCatalogService.managed(safeProviderCode)) {
@@ -62,8 +70,11 @@ public class AiProviderAdminService {
     public AiProviderConfig update(Long id, String displayName, String baseUrl, String consoleBaseUrl, String configJson, String credentialJson) {
         AiProviderConfig config = detail(id);
         if ("acedata".equals(config.getProviderCode())) {
-            baseUrl = AceDataService.BASE_URL; consoleBaseUrl = null;
-            if (credentialJson != null && !credentialJson.trim().isEmpty()) validateAceKey(credentialJson);
+            baseUrl = AceDataService.BASE_URL;
+            consoleBaseUrl = null;
+            if (configJson == null) configJson = config.getConfigJson();
+            credentialJson = aceCredentials(config.getCredentialJson(), credentialJson);
+            validateAceBalanceSettings(configJson, credentialJson);
         }
         if ("api2d".equalsIgnoreCase(config.getProviderCode()) && credentialJson != null && !credentialJson.trim().isEmpty())
             validateApi2dKey(credentialJson);
@@ -111,6 +122,9 @@ public class AiProviderAdminService {
     @Transactional(readOnly = true)
     public Map<String, Object> accountBalance(Long id) {
         AiProviderConfig config = detail(id);
+        if ("acedata".equalsIgnoreCase(config.getProviderCode())) {
+            return aceDataBalance.accountBalance(config);
+        }
         if ("deepseek".equalsIgnoreCase(config.getProviderCode())) {
             return deepSeekAccountBalance(config);
         }
@@ -206,14 +220,46 @@ public class AiProviderAdminService {
         } catch (Exception ex) { throw new BusinessException(ErrorCode.BAD_REQUEST, "模型计费配置格式错误"); }
     }
 
-    private void validateAceKey(String credentialJson) {
-        try {
-            JsonNode root = objectMapper.readTree(credentialJson == null ? "{}" : credentialJson);
-            if (root == null || root.path("apiKey").asText("").trim().isEmpty())
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 ACE Data API Key");
-        } catch (java.io.IOException ex) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 凭据 JSON 格式错误");
+    private String aceCredentials(String previousJson, String patchJson) {
+        ObjectNode credentials = aceSettings(previousJson);
+        ObjectNode patch = aceSettings(patchJson);
+        String apiKey = patch.path("apiKey").asText("").trim();
+        if (!apiKey.isEmpty()) credentials.put("apiKey", apiKey);
+        if (credentials.path("apiKey").asText("").trim().isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 ACE Data API Key");
         }
+        if (patch.has(AceDataBalanceService.PLATFORM_TOKEN)) {
+            String token = patch.path(AceDataBalanceService.PLATFORM_TOKEN).asText("").trim();
+            if (token.isEmpty()) {
+                credentials.remove(AceDataBalanceService.PLATFORM_TOKEN);
+            } else {
+                if (token.chars().anyMatch(c -> c <= 32 || c >= 127)) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 账户令牌格式错误");
+                }
+                credentials.put(AceDataBalanceService.PLATFORM_TOKEN, token);
+            }
+        }
+        return credentials.toString();
+    }
+
+    private void validateAceBalanceSettings(String configJson, String credentialJson) {
+        String id = aceSettings(configJson).path(AceDataBalanceService.APPLICATION_ID).asText("").trim();
+        if (!id.isEmpty()) {
+            AceDataBalanceService.validateApplicationId(id);
+            if (aceSettings(credentialJson).path(AceDataBalanceService.PLATFORM_TOKEN).asText("").trim().isEmpty()) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写 ACE Data 账户令牌");
+            }
+        }
+    }
+
+    private ObjectNode aceSettings(String json) {
+        try {
+            JsonNode root = objectMapper.readTree(json == null || json.trim().isEmpty() ? "{}" : json);
+            if (root instanceof ObjectNode) return (ObjectNode) root;
+        } catch (java.io.IOException ignored) {
+            // Report the format error without including the submitted JSON.
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 配置 JSON 格式错误");
     }
 
     private void validateApi2dKey(String credentialJson) {

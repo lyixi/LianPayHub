@@ -13,6 +13,7 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
   const [activeSlide, setActiveSlide] = useState(0);
   const [outgoingSlide, setOutgoingSlide] = useState<number | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [pageLoaded, setPageLoaded] = useState(false);
   const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const slide = slides[activeSlide % Math.max(slides.length, 1)];
   const previousSlide = outgoingSlide === null ? undefined : slides[outgoingSlide % Math.max(slides.length, 1)];
@@ -20,11 +21,25 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
   const description = slide ? slide.description : featured?.tagline;
   const href = slide?.href || (featured ? `/product/${featured.slug}` : "/#products");
   const image = slide ? slide.imageUrl : featured && getProductCoverUrl(featured);
+  const coverImage = useRef<HTMLImageElement>(null);
+  const [entrance, setEntrance] = useState<"waiting" | "playing" | "static">(
+    () => hasText(image) ? "waiting" : "static",
+  );
   const featuredProduct = slide ? products.find(product => slide.href === `/product/${product.slug}`) : featured;
 
   useEffect(() => {
+    const markLoaded = () => setPageLoaded(true);
+    if (document.readyState === "complete") markLoaded();
+    else window.addEventListener("load", markLoaded, { once: true });
+    return () => window.removeEventListener("load", markLoaded);
+  }, []);
+
+  useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(query.matches);
+    const update = () => {
+      setReducedMotion(query.matches);
+      if (query.matches) setEntrance("static");
+    };
     update();
     query.addEventListener("change", update);
     return () => {
@@ -32,6 +47,24 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
       if (transitionTimer.current) clearTimeout(transitionTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (entrance !== "waiting") return;
+    const cover = coverImage.current;
+    if (!cover) return;
+
+    let active = true;
+    const finish = (next: "playing" | "static") => {
+      if (active) setEntrance(current => current === "waiting" ? next : current);
+    };
+    const timeout = window.setTimeout(() => finish("static"), 1800);
+    void cover.decode().then(() => finish("playing"), () => finish("static"));
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [entrance]);
 
   const showNextSlide = () => {
     if (slides.length < 2) return;
@@ -53,13 +86,14 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
   return <section className="showcase-hero" id="top">
     <div className="showcase-hero-inner">
       <div className="showcase-intro">
-        <h1>{content.brandName || content.name}<span>。</span></h1>
+        <h1>{content.brandName || content.name}<span className="showcase-period" data-loaded={pageLoaded}>。</span></h1>
         <div className="showcase-intro-bottom">{(hasText(content.heroTitle) || hasText(content.heroDescription)) && <p>{hasText(content.heroTitle) && <strong>{content.heroTitle}</strong>}{hasText(content.heroDescription) && <span>{content.heroDescription}</span>}</p>}<a href="#products" className="showcase-round-link" aria-label="查看产品"><KineticArrow direction="down" size={23} /></a></div>
       </div>
-      {(slide || featured) && <div className={`showcase-feature ${image ? "has-feature-image" : ""}`} id="preview">
+      {(slide || featured) && <div className={`showcase-feature ${image ? "has-feature-image" : ""}`} id="preview"
+        data-entrance={entrance} onFocus={() => setEntrance("static")}>
         <div className={`showcase-feature-art ${image ? "has-image" : ""}${outgoingSlide !== null ? " is-transitioning" : ""}`}>
           {previousSlide?.imageUrl && <img className="showcase-feature-image is-outgoing" src={previousSlide.imageUrl} alt="" aria-hidden="true" />}
-          {image ? <img key={activeSlide} className={outgoingSlide !== null ? "showcase-feature-image is-incoming" : "showcase-feature-image"} src={image} alt={`${title} 产品展示`} /> : <div key={activeSlide} className={`showcase-slide-poster${outgoingSlide !== null ? " is-incoming" : ""}`}>{hasText(slide?.eyebrow) && <span>{slide?.eyebrow}</span>}</div>}
+          {image ? <img key={activeSlide} ref={coverImage} fetchPriority={activeSlide === 0 ? "high" : "auto"} className={outgoingSlide !== null ? "showcase-feature-image is-incoming" : "showcase-feature-image"} src={image} alt={`${title} 产品展示`} /> : <div key={activeSlide} className={`showcase-slide-poster${outgoingSlide !== null ? " is-incoming" : ""}`}>{hasText(slide?.eyebrow) && <span>{slide?.eyebrow}</span>}</div>}
         </div>
         <div className={`showcase-feature-copy${outgoingSlide !== null ? " is-transitioning" : ""}`}><h2 className="product-name" key={`title-${activeSlide}`}><ProductIcon url={featuredProduct?.iconUrl}/><span>{title}</span></h2>{hasText(description) && <p key={`description-${activeSlide}`}>{description}</p>}{hasText(content.heroActionLabel) && <a href={href} onClick={event => { if (featuredProduct && href === `/product/${featuredProduct.slug}`) onOpen?.(event, featuredProduct); }}>{content.heroActionLabel} <KineticArrow direction="up-right" size={19} /></a>}</div>
         <div className={`showcase-feature-index${slides.length > 1 ? " is-carousel" : ""}`}><span>{String(slides.length > 1 ? activeSlide + 1 : 1).padStart(2, "0")} / {String(slides.length > 1 ? slides.length : 1).padStart(2, "0")}</span>{slides.length > 1 ? <button type="button" title="下一张" aria-label="下一张" onClick={showNextSlide}><KineticArrow size={20} /></button> : <a href="#products" aria-label="浏览全部产品"><KineticArrow size={20} /></a>}</div>

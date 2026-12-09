@@ -3,7 +3,7 @@
 ## 后台使用
 
 在 `/console/` → AI 平台中新建平台，选择 **ACE Data**，填写 API Key 并保存。
-该平台的服务地址固定为 `https://api.acedata.cloud`，无需配置链接、Cookie 或管理 Token。
+生成请求使用固定服务地址 `https://api.acedata.cloud` 和 ACE Data API Key。
 编辑时密钥留空表示保留现有密钥。
 
 平台列表中的「接口工作台」提供文字与多模态、图片、视频、音频音乐、任务查询五类接口。
@@ -16,7 +16,18 @@
 - 长任务建议使用 `async: true`，记录返回的 `task_id`，切换到同平台的任务查询接口继续查询。各平台的任务参数不同，以模板和官方文档为准。
 - 工作台显示完整响应和结果文件链接，语音等二进制响应可下载。
 - 请求最多等待 5 分钟。超时后先查询任务状态，避免重复生成和扣费。
-- 后台 ACE 工作台尚未接入账户余额查询；客户端通过托管 AI 接口调用时，会按模型目录价格计入本地 AI 点数。
+- 客户端通过托管 AI 接口调用时，会按模型目录价格计入本地 AI 点数。
+
+### 上游余额
+
+在「AI 平台」→ ACE Data 配置 →「余额查询」中填写两项，可在平台列表的余额列查看剩余和已用额度。字段旁的箭头会在新窗口打开对应的 ACE 控制台页面。
+
+- [ACE Application ID](https://platform.acedata.cloud/console/applications) 为要查询的 ACE 应用 UUID。查询通用额度时，选择 ACE 控制台中承载该额度的应用。
+- [ACE 账户令牌](https://platform.acedata.cloud/console/platform-tokens) 用于调用管理接口。编辑时令牌留空会保留已保存的值。清空 Application ID 并保存会关闭查询并删除保存的账户令牌。
+
+余额按 ACE 返回的原始单位显示，保留小数和负数。ACE 应用停用或过期时，余额列会标出状态。
+
+管理员查询使用 `GET /admin/ai-platforms/{id}/account-balance`。ACE Data 的 `availableBalance` 和 `balanceSummary.usedAmount` 为十进制字符串或 `null`，`currencyUnit` 取自上游的 `service.unit`。ACE 通用应用未返回服务单位时显示 `Credit`。余额按配置中的 ACE Application 查询，可与用户的本地 AI 点数分别对账。[官方余额查询契约](https://platform.acedata.cloud/documents/application-remaining-amount)
 
 ## 应用接口
 

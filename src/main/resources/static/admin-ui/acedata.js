@@ -32,8 +32,14 @@ function openAceDataWorkbench(platformId) {
 }
 
 function acePricingSummary(row) {
-  var pricing = {};
-  try { pricing = JSON.parse(row.pricingJson || '{}'); } catch (error) { return '价格数据不可用'; }
+  var pricing;
+  try {
+    pricing = JSON.parse(row.pricingJson || 'null');
+  } catch (error) {
+    return '价格数据不可用';
+  }
+  if (pricing === null) return 'ACE 目录未提供价格';
+  if (typeof pricing !== 'object' || Array.isArray(pricing)) return '价格数据不可用';
   if (pricing.kind === 'tokens') {
     return '输入 ' + (pricing.input_credits == null ? '-' : pricing.input_credits) +
       ' / 输出 ' + (pricing.output_credits == null ? '-' : pricing.output_credits) + ' ACE Credits / 1M tokens';
@@ -47,6 +53,30 @@ function acePricingSummary(row) {
   return 'ACE 目录未提供价格';
 }
 
+function acePricingModelTable(models) {
+  return table([
+    { title: '模型', key: 'modelName' }, { title: '供应商', key: 'providerName' },
+    { title: '类型', key: 'modality' }, { title: '计量', key: 'unit' },
+    { title: 'ACE 价格', render: function (row) { return escapeHtml(acePricingSummary(row)); } }
+  ], models);
+}
+
+function loadAcePricingIntoDetail(block, platformId) {
+  return api('/admin/ai-platforms/acedata/prices').then(function (catalog) {
+    if (!block.isConnected) return;
+    var models = catalog.models || [];
+    if (!models.length) {
+      block.innerHTML = '<p class="muted">ACE 模型价格目录暂无数据</p>' +
+        '<button type="button" class="secondary small" onclick="openAcePricingCatalog(' + Number(platformId) + ')">打开 ACE 价格</button>';
+      return;
+    }
+    block.innerHTML = '<div class="ace-pricing-catalog"><div class="ace-pricing-models">' +
+      acePricingModelTable(models) + '</div></div>';
+  }).catch(function (error) {
+    if (block.isConnected) block.textContent = error.message || '价格读取失败';
+  });
+}
+
 function openAcePricingCatalog(platformId) {
   api('/admin/ai-platforms/acedata/prices').then(function (catalog) {
     var models = catalog.models || [];
@@ -57,11 +87,8 @@ function openAcePricingCatalog(platformId) {
       '<section><strong>充值档位折算</strong>' + table([
         { title: 'Credits', key: 'amount' }, { title: '价格', render: function (r) { return '$' + escapeHtml(r.price); } },
         { title: '每 Credit', render: function (r) { return '$' + escapeHtml(r.rate); } }
-      ], rates) + '</section><section class="ace-pricing-models"><strong>模型价格</strong>' + table([
-        { title: '模型', key: 'modelName' }, { title: '供应商', key: 'providerName' },
-        { title: '类型', key: 'modality' }, { title: '计量', key: 'unit' },
-        { title: 'ACE 价格', render: acePricingSummary }
-      ], models) + '</section></div>';
+      ], rates) + '</section><section class="ace-pricing-models"><strong>模型价格</strong>' +
+      acePricingModelTable(models) + '</section></div>';
     openModal('ACE 模型价格', body,
       '<button class="secondary" type="button" onclick="closeModal()">关闭</button>' +
       '<button type="button" onclick="refreshAcePricingCatalog(' + platformId + ')">立即同步</button>');

@@ -1,9 +1,14 @@
 package com.lianpayhub.web.admin;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.ai.AiProviderConfig;
 import com.lianpayhub.service.ai.AiProviderAdminService;
+import com.lianpayhub.service.ai.AceDataBalanceService;
 import java.util.List;
+import java.util.stream.Collectors;
 import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.*;
@@ -12,18 +17,22 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/admin/ai-platforms")
 public class AdminAiPlatformController {
     private final AiProviderAdminService service;
+    private final ObjectMapper objectMapper;
     private final com.lianpayhub.service.ai.AiModelCatalogService models;
     private final com.lianpayhub.service.ai.ProviderModelCatalogService catalogs;
 
     public AdminAiPlatformController(AiProviderAdminService service, com.lianpayhub.service.ai.ProviderModelCatalogService catalogs,
-                                     com.lianpayhub.service.ai.AiModelCatalogService models) {
+                                     com.lianpayhub.service.ai.AiModelCatalogService models, ObjectMapper objectMapper) {
         this.service = service;
         this.catalogs = catalogs;
         this.models = models;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping
-    public ApiResponse<List<AiProviderConfig>> list() { return ApiResponse.ok(service.list()); }
+    public ApiResponse<List<ObjectNode>> list() {
+        return ApiResponse.ok(service.list().stream().map(this::platformView).collect(Collectors.toList()));
+    }
 
     @io.swagger.v3.oas.annotations.Operation(summary = "已有同类平台的模型与价格，用于新建平台选择模型")
     @GetMapping("/models")
@@ -40,21 +49,21 @@ public class AdminAiPlatformController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<AiProviderConfig> detail(@PathVariable Long id) { return ApiResponse.ok(service.detail(id)); }
+    public ApiResponse<ObjectNode> detail(@PathVariable Long id) { return ApiResponse.ok(platformView(service.detail(id))); }
 
     @PostMapping
-    public ApiResponse<AiProviderConfig> create(@Valid @RequestBody UpsertAiPlatformRequest request) {
-        return ApiResponse.ok(service.create(request.providerCode, request.displayName, request.baseUrl, request.consoleBaseUrl, request.configJson, request.credentialJson));
+    public ApiResponse<ObjectNode> create(@Valid @RequestBody UpsertAiPlatformRequest request) {
+        return ApiResponse.ok(platformView(service.create(request.providerCode, request.displayName, request.baseUrl, request.consoleBaseUrl, request.configJson, request.credentialJson)));
     }
 
     @PutMapping("/{id}")
-    public ApiResponse<AiProviderConfig> update(@PathVariable Long id, @Valid @RequestBody UpsertAiPlatformRequest request) {
-        return ApiResponse.ok(service.update(id, request.displayName, request.baseUrl, request.consoleBaseUrl, request.configJson, request.credentialJson));
+    public ApiResponse<ObjectNode> update(@PathVariable Long id, @Valid @RequestBody UpsertAiPlatformRequest request) {
+        return ApiResponse.ok(platformView(service.update(id, request.displayName, request.baseUrl, request.consoleBaseUrl, request.configJson, request.credentialJson)));
     }
 
     @PatchMapping("/{id}/status")
-    public ApiResponse<AiProviderConfig> status(@PathVariable Long id, @RequestBody StatusRequest request) {
-        return ApiResponse.ok(service.changeStatus(id, request.enabled));
+    public ApiResponse<ObjectNode> status(@PathVariable Long id, @RequestBody StatusRequest request) {
+        return ApiResponse.ok(platformView(service.changeStatus(id, request.enabled)));
     }
 
     @DeleteMapping("/{id}")
@@ -86,6 +95,23 @@ public class AdminAiPlatformController {
     @GetMapping("/{id}/account-balance")
     public ApiResponse<java.util.Map<String, Object>> accountBalance(@PathVariable Long id) {
         return ApiResponse.ok(service.accountBalance(id));
+    }
+
+    private ObjectNode platformView(AiProviderConfig config) {
+        ObjectNode result = objectMapper.valueToTree(config);
+        if ("acedata".equals(config.getProviderCode())) {
+            boolean configured = false;
+            result.remove("credentialJson");
+            try {
+                String json = config.getCredentialJson();
+                JsonNode credential = objectMapper.readTree(json == null ? "{}" : json);
+                configured = credential != null && !credential.path(AceDataBalanceService.PLATFORM_TOKEN).asText("").trim().isEmpty();
+            } catch (java.io.IOException ignored) {
+                // A malformed credential can be replaced in the configuration form.
+            }
+            result.put("balanceTokenConfigured", configured);
+        }
+        return result;
     }
 
     public static class UpsertAiPlatformRequest {

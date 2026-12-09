@@ -54,7 +54,7 @@ export default function Home() {
     const product = products.find(item => `/product/${item.slug}` === (movingToProduct ? nextPath : pathname));
     const detailImage = product && getProductCoverUrl(product);
     const sourceRoot = source?.closest(".showcase-feature, .product-feature, .product-item");
-    const sourceImage = sourceRoot?.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img");
+    const sourceImage = sourceRoot?.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img:not(.is-outgoing)");
     const visibleImage = movingToProduct ? sourceImage : document.querySelector(".detail-media-stage>img");
     const imageMatches = Boolean(detailImage && visibleImage?.getAttribute("src") === detailImage);
     if (imageMatches) document.documentElement.dataset.productTransitionImage = "true";
@@ -166,5 +166,5 @@ export default function Home() {
       return slide;
     }).filter((slide: HeroSlide) => slide.title);
   } catch { heroSlides = []; }
-  return <><SiteHeader site={site} /><main className="official-home"><HeroSection content={site} slides={heroSlides} products={products} onOpen={openProduct}/><ProductBento products={products} site={site} onOpen={openProduct}/><CompanyStory site={site} /><Journal articles={articles} site={site} /></main><SiteFooter site={site} products={products} /></>;
+  return <><SiteHeader site={site} /><main className="official-home landing-home"><HeroSection content={site} slides={heroSlides} products={products} onOpen={openProduct}/><ProductBento products={products} site={site} onOpen={openProduct}/><CompanyStory site={site} /><Journal articles={articles} site={site} /></main><SiteFooter site={site} products={products} /></>;
 }
