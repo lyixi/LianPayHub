@@ -706,12 +706,9 @@ textarea { height: auto; }
 .ace-workbench details { margin: 16px 0; }
 .ace-workbench summary { cursor: pointer; padding: 8px 0; }
 .ace-workbench .ace-result-link { display: inline-block; margin: 8px 16px 8px 0; }
-.ace-pricing-catalog { max-width: min(1120px, 84vw); }
 .ace-pricing-catalog .ace-pricing-meta { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--muted); }
 .ace-pricing-catalog section { margin-top: 18px; }
 .ace-pricing-catalog section > strong { display: block; margin-bottom: 8px; }
-.ace-pricing-catalog .ace-pricing-models { max-height: 54vh; overflow: auto; }
-.ace-pricing-catalog .ace-pricing-models table { min-width: 720px; }
 .app-ai-provider-form .field-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .app-ai-provider-form .field-section:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
 .app-ai-provider-form .field-note { grid-column: 1 / -1; }

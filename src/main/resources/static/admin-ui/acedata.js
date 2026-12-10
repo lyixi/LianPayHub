@@ -31,6 +31,17 @@ function openAceDataWorkbench(platformId) {
   }).catch(function (error) { toast(error.message); });
 }
 
+function acePricingUnit(unit) {
+  var normalized = String(unit || '').trim().toLowerCase();
+  var labels = {
+    '1m tokens': '百万词元', 'per 1m tokens': '百万词元',
+    'per 1m bytes': '百万字节', 'per 1m characters': '百万字符',
+    'per generation': '次', 'per image': '张', 'per query': '次查询',
+    'per request': '次请求', 'per second': '秒'
+  };
+  return Object.prototype.hasOwnProperty.call(labels, normalized) ? labels[normalized] : (unit || '单位');
+}
+
 function acePricingSummary(row) {
   var pricing;
   try {
@@ -40,24 +51,33 @@ function acePricingSummary(row) {
   }
   if (pricing === null) return 'ACE 目录未提供价格';
   if (typeof pricing !== 'object' || Array.isArray(pricing)) return '价格数据不可用';
+  var shortPrice = acePricingText(row, pricing, formatAceBalance);
+  var fullPrice = acePricingText(row, pricing, String);
+  return '<span title="' + escapeAttr(fullPrice) + '">' + escapeHtml(shortPrice) + '</span>';
+}
+
+function acePricingText(row, pricing, formatAmount) {
   if (pricing.kind === 'tokens') {
-    return '输入 ' + (pricing.input_credits == null ? '-' : pricing.input_credits) +
-      ' / 输出 ' + (pricing.output_credits == null ? '-' : pricing.output_credits) + ' ACE Credits / 1M tokens';
+    return '输入 ' + (pricing.input_credits == null ? '—' : formatAmount(pricing.input_credits) + 'P') +
+      ' · 输出 ' + (pricing.output_credits == null ? '—' : formatAmount(pricing.output_credits) + 'P') + ' /' + acePricingUnit('1M tokens');
   }
   if (pricing.min_credits != null || pricing.max_credits != null) {
     var minimum = pricing.min_credits == null ? pricing.max_credits : pricing.min_credits;
     var maximum = pricing.max_credits == null ? pricing.min_credits : pricing.max_credits;
-    var amount = String(minimum) === String(maximum) ? minimum : minimum + ' - ' + maximum;
-    return amount + ' ACE Credits / ' + (row.unit || 'unit') + (pricing.estimated ? '（估算）' : '');
+    var low = formatAmount(minimum);
+    var high = formatAmount(maximum);
+    var amount = low === high ? low : low + '~' + high;
+    return amount + 'P /' + acePricingUnit(row.unit) + (pricing.estimated ? '（估算）' : '');
   }
   return 'ACE 目录未提供价格';
 }
 
 function acePricingModelTable(models) {
   return table([
-    { title: '模型', key: 'modelName' }, { title: '供应商', key: 'providerName' },
-    { title: '类型', key: 'modality' }, { title: '计量', key: 'unit' },
-    { title: 'ACE 价格', render: function (row) { return escapeHtml(acePricingSummary(row)); } }
+    { title: '供应商', key: 'providerName' },
+    { title: '模型', key: 'modelName' },
+    { title: 'ACE 价格', render: acePricingSummary },
+    { title: '类型', key: 'modality' }
   ], models);
 }
 
@@ -70,8 +90,7 @@ function loadAcePricingIntoDetail(block, platformId) {
         '<button type="button" class="secondary small" onclick="openAcePricingCatalog(' + Number(platformId) + ')">打开 ACE 价格</button>';
       return;
     }
-    block.innerHTML = '<div class="ace-pricing-catalog"><div class="ace-pricing-models">' +
-      acePricingModelTable(models) + '</div></div>';
+    block.innerHTML = acePricingModelTable(models);
   }).catch(function (error) {
     if (block.isConnected) block.textContent = error.message || '价格读取失败';
   });
@@ -83,11 +102,11 @@ function openAcePricingCatalog(platformId) {
     var rates = catalog.rates || [];
     var body = '<div class="ace-pricing-catalog"><div class="ace-pricing-meta">' +
       '<span>' + models.length + ' 个模型</span><span>最近同步：' + escapeHtml(catalog.syncedAt || '尚未同步') + '</span></div>' +
-      '<p class="muted">目录价格沿用 ACE Credit 单位；点数由平台配置中的 Credit 倍率折算。</p>' +
+      '<p class="muted">用户扣点按平台配置的倍率从 ACE 点数（P）折算。</p>' +
       '<section><strong>充值档位折算</strong>' + table([
-        { title: 'Credits', key: 'amount' }, { title: '价格', render: function (r) { return '$' + escapeHtml(r.price); } },
-        { title: '每 Credit', render: function (r) { return '$' + escapeHtml(r.rate); } }
-      ], rates) + '</section><section class="ace-pricing-models"><strong>模型价格</strong>' +
+        { title: '点数（P）', key: 'amount' }, { title: '价格', render: function (r) { return '$' + escapeHtml(r.price); } },
+        { title: '每 1 P', render: function (r) { return '$' + escapeHtml(r.rate); } }
+      ], rates) + '</section><section><strong>模型价格</strong>' +
       acePricingModelTable(models) + '</section></div>';
     openModal('ACE 模型价格', body,
       '<button class="secondary" type="button" onclick="closeModal()">关闭</button>' +

@@ -5220,7 +5220,7 @@ function openAiUsageDetail(id) {
         '推理 Token': outputDetails.reasoning_tokens,
         '缓存命中 Token': hit, '缓存未命中 Token': miss, '缓存写入 Token': written,
         '缓存命中率': Number.isFinite(hit) && input > 0 && hit <= input ? (hit / input).toLocaleString('zh-CN', {style: 'percent', maximumFractionDigits: 2}) : null,
-        '原币成本': billing.costAmount, '币种': billing.costCurrency, 'ACE Credits': firstPresent(billing.aceCredits, r.aceCredits),
+        '原币成本': billing.costAmount, '币种': billing.costCurrency, 'ACE 点数（P）': firstPresent(billing.aceCredits, r.aceCredits),
         '点数折算': billing.currencyToPoints, '倍率': firstPresent(billing.billingMultiplier, billing.multiplier, r.multiplier) }));
     if (billing.priceSnapshot) body += '<details><summary>价格快照</summary><pre>' + escapeHtml(JSON.stringify(billing.priceSnapshot, null, 2)) + '</pre></details>';
     openModal('AI 使用详情', body, '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
@@ -5440,7 +5440,8 @@ function aiBalanceHtml(data, providerCode) {
   var available = firstPresent(data.availableBalance, balance.effectiveAvailableBalance, balance.totalBalance, balance.balance, balance.subscriptionBalance, balance.payAsYouGoBalance);
   var titleParts = [];
   if (code === "acedata") {
-    var unit = data.currencyUnit ? " " + data.currencyUnit : "";
+    var quotaUnit = data.currencyUnit || "";
+    var unit = /^credits?$/i.test(quotaUnit) ? " P" : (quotaUnit ? " " + quotaUnit : "");
     var expiry = Date.parse(balance.expiresAt);
     var state = balance.disabled ? "已停用" : (expiry <= Date.now() ? "已过期" : "");
     if (available !== null) titleParts.push("余额 " + available + unit);
@@ -5628,7 +5629,7 @@ function aiPlatformForm(item) {
       inputWithLink('aiAcePlatformToken', 'ACE 账户令牌', '', defaults.platformTokensUrl, '打开 ACE 账户令牌管理页', { required: false, type: 'password', hint: item.balanceTokenConfigured ? '已配置，留空保留现有令牌' : '在 ACE 控制台创建账户令牌' }) +
       '</div></section>');
   }
-  if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong><span>按 ACE 模型目录中的 Credit 用量折算</span></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 ACE Credit 折算点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '最终点数 = ACE Credit 用量 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
+  if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 1 P 折算用户点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '用户扣点 = ACE 点数 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
   else if (managedModels) {
     // The MoaCode label follows its console. Billing still uses the numeric CNY rates.
     var currencyToPointsLabel = defaultCode === 'moacode' ? '每美元折算点数' : '每元折算点数';
