@@ -54,15 +54,21 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
     if (!cover) return;
 
     let active = true;
+    let reveal: number | undefined;
+    const introEnd = performance.now() + 420;
     const finish = (next: "playing" | "static") => {
       if (active) setEntrance(current => current === "waiting" ? next : current);
     };
     const timeout = window.setTimeout(() => finish("static"), 1800);
-    void cover.decode().then(() => finish("playing"), () => finish("static"));
+    void cover.decode().then(() => {
+      if (!active) return;
+      reveal = window.setTimeout(() => finish("playing"), Math.max(0, introEnd - performance.now()));
+    }, () => finish("static"));
 
     return () => {
       active = false;
       window.clearTimeout(timeout);
+      window.clearTimeout(reveal);
     };
   }, [entrance]);
 

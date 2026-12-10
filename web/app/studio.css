@@ -1,12 +1,5 @@
 /* Software imprint concept: public catalogue and content studio. */
 body:has(.official-home){background:#edf0eb}
-body:has(.official-home) .site-header{background:#eef1eb;border-bottom:1px solid #cbd4d0}
-body:has(.official-home) .brand,body:has(.official-home) .nav-glass nav a,body:has(.official-home) .nav-actions{color:#122326}
-body:has(.official-home) .brand-mark{background:#fff;border-color:#bdc8c3}
-body:has(.official-home) .nav-glass nav a:hover{color:#2452d4}
-body:has(.official-home) .nav-glass nav a:after{background:#2452d4}
-body:has(.official-home) .mobile-nav-toggle{color:#122326!important}
-body:has(.official-home) .mobile-site-nav{background:#eef1eb;color:#122326}
 .official-home{--home-ink:#122326;--home-paper:#edf0eb;--home-blue:#2452d4;--home-orange:#e66548;--home-line:#cbd4d0;background:#edf0eb}
 .showcase-hero{padding:72px 32px 0;background:#edf0eb;color:#122326}
 .showcase-hero-inner{width:min(1380px,100%)}

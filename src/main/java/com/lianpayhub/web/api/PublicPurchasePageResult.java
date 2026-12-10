@@ -24,6 +24,7 @@ public class PublicPurchasePageResult {
     }
 
     public PurchasePageConfig getPage() { return page; }
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"manualPaymentInstructions", "purchaseSupportUrl"})
     public AppInfo getApp() { return app; }
     public List<ProductInfo> getProducts() { return products; }
     public List<ProductPlan> getPlans() { return plans; }

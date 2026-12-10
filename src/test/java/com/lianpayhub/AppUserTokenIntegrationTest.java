@@ -48,6 +48,139 @@ public class AppUserTokenIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private com.lianpayhub.repository.PaymentOrderRepository shopOrders;
+
+    @Autowired
+    private com.lianpayhub.repository.ProductInfoRepository shopProducts;
+
+    @Autowired
+    private com.lianpayhub.repository.ProductPlanRepository shopPlans;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
+    private com.lianpayhub.service.payment.PaymentService paymentService;
+
+    @Test
+    public void browserShopSessionResumesOwnedOrderAndReturnsStableExpiryCode() throws Exception {
+        String appId = "purchase-browser-app";
+        String admin = adminToken();
+        String secret = text(createApp(admin, appId), "/data/appSecret");
+        JsonNode login = appLogin(appId, secret, "13800007921");
+        Long userId = longValue(login, "/data/userId");
+        String bearer = "Bearer " + text(login, "/data/token");
+        JsonNode session = apiOk(requestJson(post("/api/purchase/session")
+                .header("X-App-Id", appId).header("X-App-Secret", secret).header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"appId\":\"" + appId + "\"}"), 200));
+        String url = text(session, "/data/url");
+        assertTrue(url.startsWith("/account-purchase/index.html#"));
+        assertEquals(900L, longValue(session, "/data/expiresIn").longValue());
+        String token = url.substring(url.indexOf('#') + 1);
+        String browserPath = "/public/account-purchase";
+        JsonNode catalog = apiOk(requestJson(get(browserPath).header("X-Purchase-Session", token), 200));
+        assertEquals(appId, text(catalog, "/data/appName"));
+        assertTrue(catalog.at("/data/browserPaymentModes").isArray());
+        assertTrue(catalog.at("/data/manualPaymentInstructions").isMissingNode());
+        assertCode(requestJson(post(browserPath + "/orders").header("X-Purchase-Session", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"planId\":1}"), 200), 1502);
+        apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/admin/account-purchase")
+                .header("Authorization", "Bearer " + admin).param("appId", appId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vip\":true,\"manualPaymentInstructions\":\"联系收款客服\",\"supportUrl\":\"https://example.test/support\"}"), 200));
+        JsonNode configured = apiOk(requestJson(get(browserPath).header("X-Purchase-Session", token), 200));
+        assertEquals("联系收款客服", text(configured, "/data/manualPaymentInstructions"));
+        assertEquals("https://example.test/support", text(configured, "/data/supportUrl"));
+
+        com.lianpayhub.domain.product.ProductInfo product = shopProducts.save(new com.lianpayhub.domain.product.ProductInfo(
+                appId, "shop-vip", "会员", com.lianpayhub.domain.product.ProductType.VIP,
+                com.lianpayhub.domain.product.FulfillmentType.MEMBERSHIP_DURATION, null, null, 0));
+        com.lianpayhub.domain.product.ProductPlan plan = new com.lianpayhub.domain.product.ProductPlan(
+                product.getId(), appId, "shop-month", "月度会员", 990, null, null, null, null, null, 0, null);
+        plan.setMembershipTerms("vip", 1, 1);
+        shopPlans.save(plan);
+        com.lianpayhub.domain.payment.PaymentOrder order = com.lianpayhub.domain.payment.PaymentOrder.manual(
+                appId, userId, 0L, "TEST-PURCHASE-RESUME", 990, null, 30, java.time.LocalDateTime.now().plusMinutes(30));
+        order.snapshotPlan(plan, false);
+        order.recordShopRequest("purchase-browser-fixture", com.lianpayhub.domain.payment.PayMode.PAGE);
+        order.useOnlineShopChannel(com.lianpayhub.domain.payment.PayChannel.ALIPAY, "alipay",
+                java.time.LocalDateTime.now().plusMinutes(30));
+        order.recordShopPaymentParams("{\"browserUrl\":\"https://example.test/pay\"}");
+        shopOrders.save(order);
+        String paymentPath = "/orders/" + order.getOrderNo() + "/payment";
+        JsonNode pendingCatalog = apiOk(requestJson(get(browserPath).header("X-Purchase-Session", token), 200));
+        assertEquals(order.getOrderNo(), text(pendingCatalog, "/data/pendingBrowserOrders/0/orderNo"));
+        assertEquals(plan.getId(), longValue(pendingCatalog, "/data/pendingBrowserOrders/0/planId"));
+
+        JsonNode resumed = apiOk(requestJson(get(browserPath + paymentPath).header("X-Purchase-Session", token), 200));
+        assertEquals("https://example.test/pay", text(resumed, "/data/paymentParams/browserUrl"));
+        assertEquals("月度会员", text(resumed, "/data/order/shopPlanName"));
+        assertEquals(1L, longValue(resumed, "/data/order/durationMonths").longValue());
+        assertTrue(resumed.at("/data/order/canResume").asBoolean());
+        JsonNode appResume = apiOk(requestJson(get("/api/purchase" + paymentPath).param("appId", appId)
+                .header("X-App-Id", appId).header("X-App-Secret", secret).header("Authorization", bearer), 200));
+        assertEquals(resumed.at("/data/order/orderNo"), appResume.at("/data/order/orderNo"));
+
+        String wrongBearer = "Bearer " + text(appLogin(appId, secret, "13800007922"), "/data/token");
+        assertCode(requestJson(get("/api/purchase" + paymentPath).param("appId", appId)
+                .header("X-App-Id", appId).header("X-App-Secret", secret).header("Authorization", wrongBearer), 200), 404);
+
+        jdbc.update("update payment_order set expire_at = ? where order_no = ?",
+                java.time.LocalDateTime.now().minusMinutes(1), order.getOrderNo());
+        JsonNode expired = apiOk(requestJson(get(browserPath + paymentPath).header("X-Purchase-Session", token), 200));
+        assertTrue(expired.at("/data/order/expired").asBoolean());
+        assertFalse(expired.at("/data/order/canResume").asBoolean());
+        assertEquals(0, expired.at("/data/paymentParams").size());
+        JsonNode expiredCatalog = apiOk(requestJson(get(browserPath).header("X-Purchase-Session", token), 200));
+        assertEquals(0, expiredCatalog.at("/data/pendingBrowserOrders").size());
+
+        com.lianpayhub.domain.payment.PaymentOrder pointsOrder = shopOrders.save(
+                com.lianpayhub.domain.payment.PaymentOrder.manual(appId, userId, 0L, "TEST-PURCHASE-POINT-RECEIPT",
+                        500, 100, null, java.time.LocalDateTime.now().plusHours(1)));
+        paymentService.markPaidByAdmin(pointsOrder.getId(), "manual-points-confirmed", "admin");
+        jdbc.update("update ai_point_purchase_batch set remaining_points = ? where order_id = ?",
+                new java.math.BigDecimal("12.345678"), pointsOrder.getId());
+        String receiptPath = "/orders/" + pointsOrder.getOrderNo();
+        JsonNode receipt = apiOk(requestJson(get(browserPath + receiptPath).header("X-Purchase-Session", token), 200));
+        assertEquals("PAID", text(receipt, "/data/payStatus"));
+        assertEquals(0, new java.math.BigDecimal("12.345678").compareTo(receipt.at("/data/pointBatch/remainingPoints").decimalValue()));
+        assertEquals(100, receipt.at("/data/pointBatch/grantedPoints").asInt());
+        assertTrue(receipt.at("/data/paidAt").isTextual());
+        assertCode(requestJson(get("/api/purchase" + receiptPath).param("appId", appId)
+                .header("X-App-Id", appId).header("X-App-Secret", secret).header("Authorization", wrongBearer), 200), 404);
+
+        jdbc.update("update ai_point_purchase_batch set expires_at = ? where order_id = ?",
+                java.time.LocalDateTime.now().minusMinutes(1), pointsOrder.getId());
+        JsonNode expiredReceipt = apiOk(requestJson(get(browserPath + receiptPath).header("X-Purchase-Session", token), 200));
+        assertTrue(expiredReceipt.at("/data/pointBatch/expired").asBoolean());
+        assertEquals(0, expiredReceipt.at("/data/pointBatch/remainingPoints").decimalValue().signum());
+
+        String browserHistory = browserPath + "/orders";
+        JsonNode allOrders = apiOk(requestJson(get(browserHistory).header("X-Purchase-Session", token)
+                .param("size", "1"), 200));
+        assertEquals(2, allOrders.at("/data/totalElements").asInt());
+        assertEquals(pointsOrder.getOrderNo(), text(allOrders, "/data/content/0/orderNo"));
+        JsonNode pointsOrders = apiOk(requestJson(get(browserHistory).header("X-Purchase-Session", token)
+                .param("type", "AI_CREDITS").param("status", "PAID"), 200));
+        assertEquals(1, pointsOrders.at("/data/totalElements").asInt());
+        assertEquals(pointsOrder.getOrderNo(), text(pointsOrders, "/data/content/0/orderNo"));
+        JsonNode vipOrders = apiOk(requestJson(get("/api/purchase/orders").param("appId", appId)
+                .param("type", "VIP").param("status", "PENDING")
+                .header("X-App-Id", appId).header("X-App-Secret", secret).header("Authorization", bearer), 200));
+        assertEquals(1, vipOrders.at("/data/totalElements").asInt());
+        assertEquals(order.getOrderNo(), text(vipOrders, "/data/content/0/orderNo"));
+        JsonNode noMatch = apiOk(requestJson(get(browserHistory).header("X-Purchase-Session", token)
+                .param("type", "VIP").param("status", "PAID"), 200));
+        assertEquals(0, noMatch.at("/data/totalElements").asInt());
+        assertCode(requestJson(get(browserHistory).header("X-Purchase-Session", token)
+                .param("status", "unknown"), 400), 400);
+
+        jdbc.update("update purchase_session set expires_at = ? where app_id = ? and user_id = ?",
+                java.time.LocalDateTime.now().minusMinutes(1), appId, userId);
+        assertCode(requestJson(get(browserPath).header("X-Purchase-Session", token), 200), 1501);
+        assertCode(requestJson(get(browserPath), 200), 1501);
+    }
+
     @Test
     public void decimalAiPointsShouldPersistAndAppearInClientLedger() throws Exception {
         String adminToken = adminToken();
@@ -465,7 +598,7 @@ public class AppUserTokenIntegrationTest {
         MvcResult result = mockMvc.perform(builder)
                 .andExpect(status().is(expectedHttpStatus))
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString());
+        return objectMapper.readTree(result.getResponse().getContentAsByteArray());
     }
 
     private JsonNode apiOk(JsonNode response) {

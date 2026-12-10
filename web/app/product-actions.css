@@ -3,6 +3,32 @@
 .detail-actions .glass{max-width:100%;min-width:0}
 .detail-actions .glass a{overflow-wrap:anywhere}
 .detail-actions .glass a svg{flex-shrink:0}
+
+.detail-media-stage > img { grid-area: 1 / 1; }
+.detail-media-stage > .detail-gallery-current { z-index: 1; background: inherit; }
+.detail-media-stage > .detail-gallery-pending { visibility: hidden; }
+.detail-gallery-thumbs button { transition: border-color 160ms ease, opacity 160ms ease; }
+.detail-gallery-thumbs button:is(:hover, .is-active) { transform: none; }
+.detail-gallery-thumbs button[data-pending="true"]:not(.is-active) { opacity: .65; }
+.detail-gallery-error { margin: 8px 0 0; color: var(--text-secondary); font-size: 14px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .detail-gallery-current.is-entering { animation: detail-gallery-in 180ms ease-out; }
+  .detail-action-icon { transition: transform 160ms ease-out; }
+  .detail-actions a:is(:hover, :focus-visible) .detail-action-icon { transform: translate(1px, -1px); }
+  .detail-actions a:is(:hover, :focus-visible) .detail-action-icon.is-download { transform: translateY(2px); }
+}
+
+@keyframes detail-gallery-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-gallery-previous { visibility: hidden; }
+  .detail-gallery-thumbs button { transition: none; }
+}
+
 .product-actions-editor>header{align-items:center;gap:16px;flex-wrap:wrap}
 .product-actions-editor>header button{flex-shrink:0}
 .product-action-head,.product-action-row{display:grid;grid-template-columns:32px minmax(120px,.8fr) minmax(180px,2fr) 36px;column-gap:10px;align-items:center}

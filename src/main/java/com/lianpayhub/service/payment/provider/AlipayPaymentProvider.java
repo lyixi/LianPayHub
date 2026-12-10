@@ -5,16 +5,19 @@ import com.alipay.api.AlipayClient;
 import com.alipay.api.DefaultAlipayClient;
 import com.alipay.api.domain.AlipayTradeAppPayModel;
 import com.alipay.api.domain.AlipayTradePagePayModel;
+import com.alipay.api.domain.AlipayTradeWapPayModel;
 import com.alipay.api.domain.AlipayTradePrecreateModel;
 import com.alipay.api.domain.AlipayTradeQueryModel;
 import com.alipay.api.domain.AlipayTradeRefundModel;
 import com.alipay.api.request.AlipayTradeAppPayRequest;
 import com.alipay.api.request.AlipayTradePagePayRequest;
+import com.alipay.api.request.AlipayTradeWapPayRequest;
 import com.alipay.api.request.AlipayTradePrecreateRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.response.AlipayTradeAppPayResponse;
 import com.alipay.api.response.AlipayTradePagePayResponse;
+import com.alipay.api.response.AlipayTradeWapPayResponse;
 import com.alipay.api.response.AlipayTradePrecreateResponse;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
@@ -64,6 +67,8 @@ public class AlipayPaymentProvider implements PaymentProvider {
         switch (mode) {
             case PAGE:
                 return createPagePayment(context, config);
+            case WAP:
+                return createWapPayment(context, config);
             case APP:
                 return createAppPayment(context, config);
             case QR:
@@ -154,6 +159,7 @@ public class AlipayPaymentProvider implements PaymentProvider {
         model.setOutTradeNo(context.orderNo());
         model.setTotalAmount(amount(context.amountCents()));
         model.setSubject(context.subject());
+        if (context.expireAt() != null) model.setTimeExpire(alipayExpiry(context));
         request.setBizModel(model);
         try {
             AlipayTradePrecreateResponse response = client(config).execute(request);
@@ -179,6 +185,7 @@ public class AlipayPaymentProvider implements PaymentProvider {
         model.setTotalAmount(amount(context.amountCents()));
         model.setSubject(context.subject());
         model.setProductCode("FAST_INSTANT_TRADE_PAY");
+        if (context.expireAt() != null) model.setTimeExpire(alipayExpiry(context));
         request.setBizModel(model);
         try {
             AlipayTradePagePayResponse response = client(config).pageExecute(request, "GET");
@@ -191,6 +198,35 @@ public class AlipayPaymentProvider implements PaymentProvider {
         }
     }
 
+    private PaymentCreateResult createWapPayment(PaymentCreateContext context, AlipayConfig config) {
+        AlipayTradeWapPayRequest request = new AlipayTradeWapPayRequest();
+        request.setNotifyUrl(config.notifyUrl());
+        request.setReturnUrl(config.returnUrl());
+        AlipayTradeWapPayModel model = new AlipayTradeWapPayModel();
+        model.setOutTradeNo(context.orderNo());
+        model.setTotalAmount(amount(context.amountCents()));
+        model.setSubject(context.subject());
+        model.setProductCode("QUICK_WAP_WAY");
+        model.setQuitUrl(config.returnUrl());
+        if (context.expireAt() != null) model.setTimeExpire(alipayExpiry(context));
+        request.setBizModel(model);
+        try {
+            AlipayTradeWapPayResponse response = client(config).pageExecute(request, "GET");
+            Map<String, Object> params = baseParams(context, PayMode.WAP);
+            params.put("payUrl", response.getBody());
+            params.put("browserUrl", response.getBody());
+            return new PaymentCreateResult(context.orderNo(), providerCode(), params);
+        } catch (AlipayApiException ex) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "支付宝手机网站支付下单失败: " + ex.getErrMsg());
+        }
+    }
+
+    private String alipayExpiry(PaymentCreateContext context) {
+        return context.expireAt().atZone(java.time.ZoneId.systemDefault())
+                .withZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai"))
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+    }
+
     private PaymentCreateResult createAppPayment(PaymentCreateContext context, AlipayConfig config) {
         AlipayTradeAppPayRequest request = new AlipayTradeAppPayRequest();
         request.setNotifyUrl(config.notifyUrl());
@@ -199,6 +235,7 @@ public class AlipayPaymentProvider implements PaymentProvider {
         model.setTotalAmount(amount(context.amountCents()));
         model.setSubject(context.subject());
         model.setProductCode("QUICK_MSECURITY_PAY");
+        if (context.expireAt() != null) model.setTimeExpire(alipayExpiry(context));
         request.setBizModel(model);
         try {
             AlipayTradeAppPayResponse response = client(config).sdkExecute(request);

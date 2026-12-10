@@ -21,6 +21,7 @@ import com.lianpayhub.service.app.AppService;
 import com.lianpayhub.service.member.ActivateMemberCommand;
 import com.lianpayhub.service.member.MemberService;
 import com.lianpayhub.service.ai.AiPointService;
+import com.lianpayhub.web.api.ShopCheckoutResult;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -90,20 +91,23 @@ public class PaymentService {
     }
 
     @Transactional
-    public Map<String, Object> createOnlineShopOrder(String appId, Long userId,
+    public ShopCheckoutResult createOnlineShopOrder(String appId, Long userId,
             com.lianpayhub.domain.product.ProductPlan plan, boolean points, PayChannel channel, PayMode mode, String key) {
         if (channel != PayChannel.ALIPAY) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "商城暂未开通该在线支付渠道");
+            throw new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE);
         }
         PaymentChannelConfig config = paymentChannelConfigService.findByAppAndChannel(appId, channel)
                 .filter(PaymentChannelConfig::isEnabled)
-                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "支付渠道未开通"));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE));
+        if (mode == PayMode.WAP && !shopMobileWebEnabled(config)) {
+            throw new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE);
+        }
         PaymentProvider provider = providerRegistry.require(channel);
         PaymentOrder order = createShopOrder(appId, userId, plan, points, channel, provider.providerCode(), key, mode);
         PaymentCreateResult payment = provider.createPayment(new PaymentCreateContext(order.getOrderNo(),
-                order.getAmountCents(), plan.getPlanName(), mode, null, config));
-        if (key != null) order.recordShopPaymentParams(writePaymentParams(payment.paymentParams()));
-        return shopCheckoutResult(order, payment.paymentParams());
+                order.getAmountCents(), plan.getPlanName(), mode, null, config, order.getExpireAt()));
+        order.recordShopPaymentParams(writePaymentParams(payment.paymentParams()));
+        return new ShopCheckoutResult(order, payment.paymentParams());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -117,23 +121,16 @@ public class PaymentService {
         }
     }
 
-    public Map<String, Object> replayShopCheckout(PaymentOrder order) {
+    public ShopCheckoutResult replayShopCheckout(PaymentOrder order) {
         try {
-            Map<String, Object> params = order.isPending() && !order.isExpired(LocalDateTime.now())
+            Map<String, Object> params = order.isPending() && !order.isExpired(LocalDateTime.now()) && order.getShopPaymentParams() != null
                     ? objectMapper.readValue(order.getShopPaymentParams(),
                         new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {})
                     : java.util.Collections.emptyMap();
-            return shopCheckoutResult(order, params);
+            return new ShopCheckoutResult(order, params);
         } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
             throw new IllegalStateException("支付参数无法读取", ex);
         }
-    }
-
-    private Map<String, Object> shopCheckoutResult(PaymentOrder order, Map<String, Object> params) {
-        Map<String, Object> result = new HashMap<>();
-        result.put("order", new com.lianpayhub.web.api.PublicPaymentOrderResult(order));
-        result.put("paymentParams", params);
-        return result;
     }
 
     public PaymentService(PaymentOrderRepository paymentOrderRepository,
@@ -234,6 +231,26 @@ public class PaymentService {
         return paymentChannelConfigService.findByAppAndChannel(appId, PayChannel.ALIPAY)
                 .filter(PaymentChannelConfig::isEnabled).isPresent()
                 ? java.util.Collections.singletonList(PayChannel.ALIPAY) : java.util.Collections.emptyList();
+    }
+
+    public List<PayMode> shopBrowserModes(String appId) {
+        return paymentChannelConfigService.findByAppAndChannel(appId, PayChannel.ALIPAY)
+                .filter(PaymentChannelConfig::isEnabled)
+                .map(config -> shopMobileWebEnabled(config)
+                        ? java.util.Arrays.asList(PayMode.PAGE, PayMode.WAP)
+                        : java.util.Collections.singletonList(PayMode.PAGE))
+                .orElseGet(java.util.Collections::emptyList);
+    }
+
+    private boolean shopMobileWebEnabled(PaymentChannelConfig config) {
+        try {
+            String json = config.getConfigJson();
+            if (json == null || json.trim().isEmpty()) return false;
+            com.fasterxml.jackson.databind.JsonNode settings = objectMapper.readTree(json);
+            return settings != null && settings.path("shopMobileWebEnabled").asBoolean(false);
+        } catch (java.io.IOException ex) {
+            return false;
+        }
     }
 
     private PayChannel resolvePayChannel(String appId, PayChannel requested) {
@@ -496,10 +513,10 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public org.springframework.data.domain.Page<PaymentOrder> manualShopOrders(
-            String appId, Long userId, int page, int size) {
+    public org.springframework.data.domain.Page<PaymentOrder> shopOrders(
+            String appId, Long userId, Boolean pointsOrder, PayStatus status, int page, int size) {
         return paymentOrderRepository.findShopOrders(
-                appId, userId, org.springframework.data.domain.PageRequest.of(
+                appId, userId, pointsOrder, status, org.springframework.data.domain.PageRequest.of(
                         Math.max(0, page), Math.min(100, Math.max(1, size))));
     }
 

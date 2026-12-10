@@ -51,9 +51,20 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
     Optional<PaymentOrder> lockShopRequest(String appId, Long userId, String key);
     Page<PaymentOrder> findByAppId(String appId, Pageable pageable);
     Page<PaymentOrder> findByUserId(Long userId, Pageable pageable);
+    @Query("select o from PaymentOrder o where o.appId = :appId and o.userId = :userId "
+            + "and (o.shopPlanId is not null or o.payProvider = 'manual-shop') "
+            + "and (:status is null or o.payStatus = :status) "
+            + "and (:pointsOrder is null or (:pointsOrder = true and o.aiCreditAmount > 0) "
+            + "or (:pointsOrder = false and (o.aiCreditAmount is null or o.aiCreditAmount <= 0))) "
+            + "order by o.id desc")
+    Page<PaymentOrder> findShopOrders(@Param("appId") String appId, @Param("userId") Long userId,
+            @Param("pointsOrder") Boolean pointsOrder, @Param("status") PayStatus status, Pageable pageable);
     @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 "
-            + "and (o.shopPlanId is not null or o.payProvider = 'manual-shop') order by o.id desc")
-    Page<PaymentOrder> findShopOrders(String appId, Long userId, Pageable pageable);
+            + "and o.shopPlanId is not null and o.payStatus = ?3 and o.shopPayMode in (?4) "
+            + "and o.expireAt > ?5 and o.shopPaymentParams is not null order by o.id desc")
+    java.util.List<PaymentOrder> findResumableShopOrders(String appId, Long userId, PayStatus status,
+            java.util.Collection<com.lianpayhub.domain.payment.PayMode> modes, java.time.LocalDateTime now, Pageable pageable);
+
     Page<PaymentOrder> findByUserIdAndPayStatus(Long userId, PayStatus payStatus, Pageable pageable);
     List<PaymentOrder> findTop10ByUserIdOrderByIdDesc(Long userId);
 

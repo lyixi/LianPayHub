@@ -697,6 +697,7 @@ function paymentConfigBody(prefix, includeCredential) {
   var credentialPatch = {};
   if (channel === "ALIPAY") {
     configPatch.sandbox = $(prefix + "Sandbox").checked;
+    configPatch.shopMobileWebEnabled = $(prefix + "ShopMobileWeb").checked;
     applyEnvPatch(configPatch, credentialPatch, prefix);
     legacyAlipayFallbackFields(configPatch, credentialPatch, prefix);
   } else if (channel === "WECHAT") {
@@ -1988,7 +1989,12 @@ function openAppEdit(id) {
         select("purchaseWalletScope", "点数钱包", [
           { value: "shared", label: "账号共享钱包" }, { value: "app", label: "APP 独立钱包" }
         ], item.independentPointWallet ? "app" : "shared") +
-        input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number"));
+        input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number")) +
+      section("人工付款", textarea("purchaseManualInstructions", "付款指引", item.manualPaymentInstructions || "", {
+        required: false, hint: "填写收款方式、联系入口和确认时效。留空关闭人工下单。"
+      }) + input("purchaseSupportUrl", "商城客服链接", item.purchaseSupportUrl || "", {
+        required: false, type: "url", hint: "用于处理付款和到账问题，填写 HTTPS 链接"
+      }));
     openModal("编辑 APP", '<form id="appEditForm" class="app-edit-form">' +
       basic + account + purchase + device + session + '</form>',
       '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
@@ -1996,6 +2002,8 @@ function openAppEdit(id) {
     $("editAppName").required = true;
     if ($("purchaseValidityDays")) {
       Object.assign($("purchaseValidityDays"), { min: "1", max: "3650", required: true });
+      $("purchaseManualInstructions").maxLength = 1000;
+      $("purchaseSupportUrl").maxLength = 512;
     }
     $("appEditForm").onsubmit = function (event) {
       event.preventDefault();
@@ -2027,7 +2035,9 @@ async function saveAppEdit(current) {
       points: $("purchasePoints").checked,
       sharedMembership: $("purchaseMembershipScope").value === "shared",
       independentPointWallet: $("purchaseWalletScope").value === "app",
-      pointValidityDays: $("purchaseValidityDays").valueAsNumber
+      pointValidityDays: $("purchaseValidityDays").valueAsNumber,
+      manualPaymentInstructions: $("purchaseManualInstructions").value,
+      supportUrl: $("purchaseSupportUrl").value.trim()
     };
   }
   var save = async function () {
@@ -2325,6 +2335,7 @@ function alipayPaymentFields(prefix, item, normal, credential, mode) {
   return noteBlock(alipayConfigHint()) +
     inputWithLink(prefix + "Merchant", "支付宝商户 PID", item.merchantId || "", links.pid, "", { required: false, hint: "直连应用通常可不填；仅部分场景需要" }) +
     checkbox(prefix + "Sandbox", "启用沙箱模式", sandbox) +
+    checkbox(prefix + "ShopMobileWeb", "商城启用手机网站支付", normal.shopMobileWebEnabled === true) +
     select(prefix + "DefaultPayMode", "默认拉起方式", [
       { value: "QR", label: "扫码支付/二维码" },
       { value: "PAGE", label: "浏览器网页支付" },
@@ -2395,6 +2406,7 @@ function bindPaymentChannelForm(prefix, item, mode) {
       credential.prodAlipayPublicKey = ($(prefix + 'EnvAlipayPublicKey') || {}).value || '';
     }
     normal.sandbox = sandbox.checked;
+    normal.shopMobileWebEnabled = $(prefix + "ShopMobileWeb").checked;
     item.configJson = JSON.stringify(normal);
     item.credentialJson = JSON.stringify(credential);
   }

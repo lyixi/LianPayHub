@@ -1223,7 +1223,17 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 
 商城人工下单和在线下单支持 `Idempotency-Key`。每次新的购买意图生成一个随机 UUID，请求超时或响应丢失时用原键和相同参数重试。键限 16 至 64 个 ASCII 字母、数字、下划线或连字符，按账号和 APP 隔离。相同键和参数返回原订单，改用不同方案、渠道或支付方式会返回业务码 `409`。在线订单待支付且未过期时会同时返回原支付参数。已支付、已关闭或超过支付有效期时应查询订单状态。
 
-客户端可以用登录令牌直接调用 `GET /api/purchase/catalog?appId=1003` 读取套餐与 `onlinePaymentChannels`，通过 `POST /api/purchase/checkout?appId=1003` 发起在线支付。例如请求体为 `{"planId":123,"payChannel":"ALIPAY","payMode":"APP"}`。响应包含 `order` 与 `paymentParams`。支付宝支持 `PAGE`、`APP`、`QR`。客户端支付完成后调用 `GET /api/purchase/orders/{orderNo}?appId=1003` 查询服务端支付结果。人工订单使用 `POST /api/purchase/orders?appId=1003`，请求体为 `{"planId":123}`。
+客户端按通用鉴权规则发送用户访问令牌及当前部署要求的 APP 鉴权头，例如密钥模式的 `X-App-Id` 和 `X-App-Secret`。客户端可以调用 `GET /api/purchase/catalog?appId=1003` 读取套餐与 `onlinePaymentChannels`，通过 `POST /api/purchase/checkout?appId=1003` 发起在线支付。例如请求体为 `{"planId":123,"payChannel":"ALIPAY","payMode":"APP"}`。响应包含 `order` 与 `paymentParams`。支付宝支持 `PAGE`、`APP`、`QR`。管理员为该 APP 的支付宝渠道开通「商城启用手机网站支付」后，可请求 `WAP`。开通前需要在支付宝商户侧开通手机网站支付并将同步跳转地址配置为正式商城的 `/account-purchase/index.html`。客户端支付完成后调用 `GET /api/purchase/orders/{orderNo}?appId=1003` 查询服务端支付结果。人工订单使用 `POST /api/purchase/orders?appId=1003`，请求体为 `{"planId":123}`。
+
+在线支付响应中，`PAGE` 和 `WAP` 使用 `paymentParams.browserUrl`，`APP` 使用 `paymentParams.orderString`，`QR` 使用 `paymentParams.qrCode`。商城目录的 `browserPaymentModes` 列出已开通的网页支付方式。业务码 `1502` 表示商城支付渠道或方式未开通。业务码 `1501` 表示浏览器购买会话已失效，应从 APP 重新申请商城链接。
+
+`GET /api/purchase/orders/{orderNo}/payment?appId=1003` 可读取本人已有订单的支付参数，无需重新下单。订单响应包含 `shopPlanName`、`durationMonths`、`payMode`、`expireAt`、`expired` 和 `canResume`。只有待支付、仍在有效期且有已保存参数的订单可继续支付。其他订单返回当前状态和空的 `paymentParams`。浏览器购买记录提供「继续付款」，适用于 `PAGE` 和 `WAP` 订单。
+
+`GET /api/purchase/orders/{orderNo}` 的订单详情返回支付时间、退款金额和购买的会员类型、等级。点数已发放时返回 `pointBatch`，包含该笔购买的到账点数、剩余点数和到期时间。批次到期后 `expired=true`，`remainingPoints=0`。客户端只能查询当前 APP 下自己的商城订单。
+
+`GET /api/purchase/orders?appId=1003&page=0&size=20&type=AI_CREDITS&status=PAID` 可按订单类型和支付状态筛选。两个条件均可省略，也可组合。类型支持 `VIP` 和 `AI_CREDITS`，状态支持 `PENDING`、`PAID`、`FAILED`、`CANCELLED`、`PARTIAL_REFUNDED` 和 `REFUNDED`。分页总数按筛选条件计算。
+
+商城目录的 `pendingBrowserOrders` 包含同一 APP 和账户可继续支付的网页订单，可按 `planId` 优先展示「继续付款」。目录也会返回会员和点数的使用范围。管理员在「编辑 APP → 人工付款」填写付款指引后，商城才允许新建人工订单。客服链接为可选 HTTPS 地址。原有人工订单仍可查询和确认。
 
 支付宝回调延迟时，系统自动超时关闭的商城订单仍可在验签通过且金额匹配后更新为 `PAID`。客户端支付 SDK 报告成功后应查询服务端订单状态，避免把短暂的 `PENDING` 或 `CANCELLED` 直接当作支付失败。管理员主动关闭的订单进入人工核对流程。
 
@@ -1233,7 +1243,7 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 
 1. 用户点击「会员与 AI 点数」时，如果尚未登录，先走 APP 登录流程。带当前 APP 的 `Authorization: Bearer <accessToken>` 和 `Content-Type: application/json` 调用 `POST /api/purchase/session`，请求体为 `{"appId":"1003"}`。后端校验账号与 APP 的绑定关系。
 2. 收到 `code: 0` 后，从 `data.url` 读取相对路径（形如 `/account-purchase/index.html#<购买凭证>`），以正式环境的 HTTPS API 地址解析，确认目标与 API 同源，再用系统浏览器打开。保留 URL 的 `#` 片段。页面自动以 `X-Purchase-Session` 请求头使用凭证，并从地址栏移除片段，用户无需再登录。
-3. `data.expiresIn` 单位为秒，当前为 `900`。凭证绑定账号与 APP，服务端存储其哈希，有效期内可重复使用。客户端只显示打开商城的入口，避免把完整链接写入日志、埋点或剪贴板。访问令牌与刷新令牌都留在客户端。刷新商城页面或购买凭证过期时，从 APP 重新申请链接。如果 APP 登录已失效，先按登录续期流程恢复。
-4. 网页加载当前 APP 的会员、点数套餐和购买记录。以服务端订单状态确认到账。人工收款订单由管理员在交易管理中确认，网页可刷新该订单并重新读取权益。
+3. `data.expiresIn` 单位为秒，当前为 `900`。凭证绑定账号与 APP，服务端存储其哈希，有效期内可重复使用。客户端只显示打开商城的入口，避免把完整链接写入日志、埋点或剪贴板。访问令牌与刷新令牌都留在客户端。同一个浏览器标签页可以在凭证有效期内刷新恢复。新标签页或凭证过期时，从 APP 重新申请链接，已创建的订单仍可在购买记录查到。如果 APP 登录已失效，先按登录续期流程恢复。
+4. 网页加载当前 APP 的会员、点数套餐和购买记录。以服务端订单状态确认到账。人工收款订单由管理员在交易管理中确认，网页返回前台会查询当前订单，发起网页支付后也会短时查询，确认到账后自动更新权益。APP 回到前台时可调用 `GET /api/user/profile` 刷新会员和点数。
 5. APP 可用登录令牌调用 `GET /api/purchase/orders?appId=1003&page=0&size=20` 查看商城订单，或调用 `GET /api/purchase/point-batches?appId=1003&page=0&size=20` 查看当前钱包的购买批次。批次包含 `orderNo`、`grantedPoints`、`remainingPoints` 和 `expiresAt`。
 6. `GET /api/user/profile` 返回当前会员和 AI 点数摘要。会员状态包含类型、等级、范围和到期时间。`GET /api/ai/points` 和流水接口按 APP 选定的钱包读取。购买点数从确认支付开始计有效期，余额即时排除已过期的点数。

@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.Max;
+import javax.validation.constraints.Size;
+import javax.validation.constraints.Pattern;
 
 @RestController
 @RequestMapping("/admin/account-purchase")
@@ -35,12 +37,17 @@ public class AdminAccountPurchaseController {
         @Min(1) @Max(3650) public Integer pointValidityDays;
         public Boolean independentPointWallet;
         public Boolean sharedMembership;
+        @Size(max = 1000) public String manualPaymentInstructions;
+        @Size(max = 512) @Pattern(regexp = "^(?:https://[^\\s]+)?$", message = "商城客服链接必须使用 HTTPS")
+        public String supportUrl;
         public Options() {}
         void applyTo(AppInfo app) {
             app.setPurchaseOptions(vip, points);
             if (pointValidityDays != null) app.setPointValidityDays(pointValidityDays);
             if (independentPointWallet != null) app.setIndependentPointWallet(independentPointWallet);
             if (sharedMembership != null) app.setSharedMembership(sharedMembership);
+            if (manualPaymentInstructions != null) app.setManualPaymentInstructions(manualPaymentInstructions);
+            if (supportUrl != null) app.setPurchaseSupportUrl(supportUrl);
         }
         Options(AppInfo app) {
             vip = app.isVipPurchaseEnabled();
@@ -48,6 +55,8 @@ public class AdminAccountPurchaseController {
             pointValidityDays = app.getPointValidityDays();
             independentPointWallet = app.isIndependentPointWallet();
             sharedMembership = app.isSharedMembership();
+            manualPaymentInstructions = app.getManualPaymentInstructions();
+            supportUrl = app.getPurchaseSupportUrl();
         }
     }
 }

@@ -71,6 +71,24 @@ public class AppInfo extends BaseEntity {
     @Column(name = "points_purchase_enabled", nullable = false)
     private boolean pointsPurchaseEnabled;
 
+    @Column(name = "manual_payment_instructions", length = 1000)
+    private String manualPaymentInstructions;
+
+    public String getManualPaymentInstructions() { return manualPaymentInstructions; }
+
+    public void setManualPaymentInstructions(String instructions) {
+        manualPaymentInstructions = instructions == null || instructions.trim().isEmpty() ? null : instructions.trim();
+    }
+
+    @Column(name = "purchase_support_url", length = 512)
+    private String purchaseSupportUrl;
+
+    public String getPurchaseSupportUrl() { return purchaseSupportUrl; }
+
+    public void setPurchaseSupportUrl(String url) {
+        purchaseSupportUrl = url == null || url.trim().isEmpty() ? null : url.trim();
+    }
+
     @Column(name = "point_validity_days", nullable = false, columnDefinition = "int default 365")
     private int pointValidityDays = 365;
 

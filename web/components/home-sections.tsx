@@ -17,7 +17,7 @@ export function ProductBento({ products, site, onOpen }: { products: Product[]; 
   return (
     <section className="products-section" id="products">
       {(hasText(site.productsHeading) || hasText(site.productsIntro)) && <header>
-        {hasText(site.productsHeading) && <h2>{site.productsHeading}</h2>}
+        {hasText(site.productsHeading) && <h2 data-page-title>{site.productsHeading}</h2>}
         {hasText(site.productsIntro) && <p>{site.productsIntro}</p>}
       </header>}
       <div className={`product-catalog${products.length === 2 ? " has-two" : ""}`}>

@@ -17,15 +17,15 @@ const fallbackProducts: Product[] = [];
 const fallbackArticles: Article[] = [];
 
 function ArticleView({ article, site, products }: { article: Article; site: SiteContent; products: Product[] }) {
-  return <><main className="article-page"><a href="/news" className="back-link"><KineticArrow direction="left" size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1>{article.title}</h1>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><RichTextContent content={article.content}/></main><SiteFooter site={site} products={products} /></>;
+  return <><main className="article-page"><a href="/news" className="back-link"><KineticArrow direction="left" size={16} /> 返回全部动态</a><header><span>{article.category}</span><h1 data-page-title>{article.title}</h1>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<small>{String(article.publishedAt || article.updatedAt || "").slice(0, 10)}</small></header><RichTextContent content={article.content}/></main><SiteFooter site={site} products={products} /></>;
 }
 
 function NewsDirectory({ articles, site, products }: { articles: Article[]; site: SiteContent; products: Product[] }) {
-  return <><main className={`news-page ${articles.length === 1 ? "is-single" : ""}`}><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a>{(hasText(site.newsHeading) || hasText(site.newsIntro)) && <header>{hasText(site.newsHeading) && <h1>{site.newsHeading}</h1>}{hasText(site.newsIntro) && <p>{site.newsIntro}</p>}</header>}<div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<KineticArrow size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
+  return <><main className={`news-page ${articles.length === 1 ? "is-single" : ""}`}><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a>{(hasText(site.newsHeading) || hasText(site.newsIntro)) && <header>{hasText(site.newsHeading) && <h1 data-page-title>{site.newsHeading}</h1>}{hasText(site.newsIntro) && <p>{site.newsIntro}</p>}</header>}<div>{articles.map(article => <a href={`/news/${article.slug}`} key={article.id}><span>{article.category}</span><h2>{article.title}</h2>{hasText(article.excerpt) && <p>{article.excerpt}</p>}<KineticArrow size={20} /></a>)}</div></main><SiteFooter site={site} products={products} /></>;
 }
 
 function PageView({ page, site, products }: { page: ContentPage; site: SiteContent; products: Product[] }) {
-  return <><main className="content-page"><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a><header><h1>{page.title}</h1>{hasText(page.excerpt) && <p>{page.excerpt}</p>}</header>{page.coverUrl && <figure><img src={page.coverUrl} alt={page.title}/></figure>}<RichTextContent content={page.content}/></main><SiteFooter site={site} products={products}/></>;
+  return <><main className="content-page"><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a><header><h1 data-page-title>{page.title}</h1>{hasText(page.excerpt) && <p>{page.excerpt}</p>}</header>{page.coverUrl && <figure><img src={page.coverUrl} alt={page.title}/></figure>}<RichTextContent content={page.content}/></main><SiteFooter site={site} products={products}/></>;
 }
 
 function RouteFailure({ site }: { site: SiteContent }) {
@@ -41,9 +41,10 @@ export default function Home() {
   const [routeFailed, setRouteFailed] = useState(false);
   const [pathname, setPathname] = useState("");
   const transitionActive = useRef(false);
+  const [routeTransitioning, setRouteTransitioning] = useState(false);
   const path = pathname.split("/").filter(Boolean);
   const changeProductRoute = (nextPath: string, source?: HTMLAnchorElement, scrollPosition = 0) => {
-    if (transitionActive.current) { flushSync(() => setPathname(nextPath)); window.scrollTo(0, scrollPosition); return; }
+    if (transitionActive.current) { flushSync(() => setPathname(nextPath)); window.scrollTo({ top: scrollPosition, behavior: "instant" }); return; }
     const movingToProduct = nextPath.startsWith("/product/");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const transition = !reduced && document.startViewTransition;
@@ -55,7 +56,7 @@ export default function Home() {
     const detailImage = product && getProductCoverUrl(product);
     const sourceRoot = source?.closest(".showcase-feature, .product-feature, .product-item");
     const sourceImage = sourceRoot?.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img:not(.is-outgoing)");
-    const visibleImage = movingToProduct ? sourceImage : document.querySelector(".detail-media-stage>img");
+    const visibleImage = movingToProduct ? sourceImage : document.querySelector(".detail-gallery-current");
     const imageMatches = Boolean(detailImage && visibleImage?.getAttribute("src") === detailImage);
     if (imageMatches) document.documentElement.dataset.productTransitionImage = "true";
     if (movingToProduct && sourceRoot) {
@@ -63,8 +64,11 @@ export default function Home() {
       if (imageMatches) name(sourceImage || null, "product-image");
     }
     const update = () => {
-      flushSync(() => setPathname(nextPath));
-      window.scrollTo(0, scrollPosition);
+      flushSync(() => {
+        setPathname(nextPath);
+        setRouteTransitioning(Boolean(transition));
+      });
+      window.scrollTo({ top: scrollPosition, behavior: "instant" });
       if (!movingToProduct) {
         const slug = pathname.split("/")[2];
         const target = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-product-slug]")).find(link => link.dataset.productSlug === slug);
@@ -75,7 +79,12 @@ export default function Home() {
     if (!transition) { update(); delete document.documentElement.dataset.productTransitionImage; named.forEach(element => { element.style.viewTransitionName = ""; }); return; }
     transitionActive.current = true;
     const animation = document.startViewTransition(update);
-    const cleanup = () => { named.forEach(element => { element.style.viewTransitionName = ""; }); delete document.documentElement.dataset.productTransitionImage; transitionActive.current = false; };
+    const cleanup = () => {
+      named.forEach(element => { element.style.viewTransitionName = ""; });
+      delete document.documentElement.dataset.productTransitionImage;
+      transitionActive.current = false;
+      setRouteTransitioning(false);
+    };
     void animation.finished.then(cleanup, cleanup);
   };
   const openProduct = (event: MouseEvent<HTMLAnchorElement>, product: Product) => {
@@ -140,6 +149,8 @@ export default function Home() {
   }, [ready]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
+      // Leave same-page hash navigation to the browser.
+      if (location.pathname === pathname) return;
       if (location.pathname === "/" || (location.pathname.startsWith("/product/") && products.some(product => `/product/${product.slug}` === location.pathname))) {
         changeProductRoute(location.pathname, undefined, Number(event.state?.lyixiScroll || 0));
       }
@@ -152,11 +163,11 @@ export default function Home() {
   const selectedPage = pages.find(item => item.slug === (path[0] === "page" ? path[1] : path[0]));
   if (!ready) return <div className="route-loading" role="status" aria-live="polite">正在打开内容…</div>;
   if (routeFailed) return <><SiteHeader site={site}/><RouteFailure site={site}/></>;
-  if (selectedProduct) return <><SiteHeader site={site} returnTo={{ label: "返回产品列表", href: "/#products", onClick: backToProducts }} /><ProductDetail product={selectedProduct} site={site} products={products} /></>;
-  if (selectedArticle) return <><SiteHeader site={site} returnTo={{ label: "返回全部动态", href: "/news" }} /><ArticleView article={selectedArticle} site={site} products={products} /></>;
-  if (selectedPage) return <><SiteHeader site={site} returnTo={{ label: "返回首页", href: "/" }} /><PageView page={selectedPage} site={site} products={products}/></>;
-  if (path[0] === "product") return <><SiteHeader site={site} returnTo={{ label: "返回首页", href: "/" }}/><main className="official-home product-directory"><ProductBento products={products} site={site} onOpen={openProduct}/></main><SiteFooter site={site} products={products}/></>;
-  if (path[0] === "news") return <><SiteHeader site={site} returnTo={{ label: "返回首页", href: "/" }} /><NewsDirectory articles={articles} site={site} products={products} /></>;
+  if (selectedProduct) return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={selectedProduct.name} returnTo={{ label: "返回产品列表", href: "/#products", onClick: backToProducts }} /><ProductDetail key={selectedProduct.id} product={selectedProduct} site={site} products={products} /></>;
+  if (selectedArticle) return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={selectedArticle.title} returnTo={{ label: "返回全部动态", href: "/news" }} /><ArticleView article={selectedArticle} site={site} products={products} /></>;
+  if (selectedPage) return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={selectedPage.title} returnTo={{ label: "返回首页", href: "/" }} /><PageView page={selectedPage} site={site} products={products}/></>;
+  if (path[0] === "product") return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={site.productsHeading?.trim() || "产品列表"} returnTo={{ label: "返回首页", href: "/" }}/><main className="official-home product-directory"><ProductBento products={products} site={site} onOpen={openProduct}/></main><SiteFooter site={site} products={products}/></>;
+  if (path[0] === "news") return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={site.newsHeading?.trim() || "动态列表"} returnTo={{ label: "返回首页", href: "/" }} /><NewsDirectory articles={articles} site={site} products={products} /></>;
   let heroSlides: HeroSlide[] = [];
   try {
     const raw = JSON.parse(site.heroCarouselJson || "[]");

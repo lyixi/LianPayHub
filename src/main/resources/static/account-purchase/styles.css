@@ -24,9 +24,30 @@ button:focus-visible { outline: 3px solid #98601e; outline-offset: 3px; }
 #order { padding-block: .1rem 1rem; border-bottom: 1px solid #cdd7cc; }
 #preview-note { padding-block: .5rem; color: #44584f; }
 #membership small, #history-list small { display: block; color: #44584f; font-size: .875rem; font-weight: 400; }
+#history-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .65rem; }
+#history-controls select { min-height: 44px; max-width: 100%; padding: .45rem .65rem; border: 1px solid #96a99e; border-radius: 6px; background: #fff; color: inherit; font: inherit; }
+#history-controls select:focus-visible { outline: 3px solid #98601e; outline-offset: 3px; }
 #history-list { list-style: none; padding: 0; margin: 0 0 1rem; }
-#history-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .75rem; border-bottom: 1px solid #cdd7cc; }
-#history-list small { flex-basis: 100%; }
+#history-list li { border-bottom: 1px solid #cdd7cc; }
+button.history-order { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; width: 100%; padding: .75rem .5rem; text-align: start; background: transparent; color: inherit; font-weight: 400; }
+button.history-order:hover { background: #e3eee8; }
+.history-order small { flex-basis: 100%; }
+#order-details { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+#order-details dd { font-size: 1rem; }
+#order-number { font-size: .875rem; color: #44584f; }
 #history-pages { display: flex; align-items: center; gap: 1rem; }
 ::selection { background: #c7eadb; color: #182323; }
 @media (max-width: 36rem) { header { padding-block: 1.6rem; } h1 { font-size: 1.65rem; } }
+#shop-nav, .plan-actions, .order-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#shop-nav { gap: .25rem 1rem; padding-block: .5rem; }
+#shop-nav a { color: #14594a; padding-block: .5rem; text-underline-offset: .2em; }
+.plan-actions { margin-top: auto; }
+button.secondary { background: #e3eee8; color: #143b35; }
+button.secondary:hover { background: #d4e5db; }
+.action-link { display: inline-flex; align-items: center; min-height: 44px; border-radius: 6px; padding: .55rem 1rem; background: #14594a; color: white; text-decoration: none; font-weight: 650; }
+.action-link:focus-visible, #shop-nav a:focus-visible { outline: 3px solid #98601e; outline-offset: 3px; }
+#manual-payment { border-bottom: 1px solid #cdd7cc; }
+#manual-instructions, #manual-dialog-instructions { white-space: pre-wrap; }
+#manual-dialog { width: min(100% - 2rem, 30rem); max-height: calc(100% - 2rem); border: 1px solid #cdd7cc; border-radius: 8px; padding: 1rem; color: inherit; }
+#manual-dialog::backdrop { background: rgb(20 59 53 / .55); }
+#manual-dialog h2 { margin-top: 0; }
