@@ -133,6 +133,13 @@ body::before {
 
 .hidden { display: none !important; }
 
+.console-startup {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  color: var(--muted);
+}
+
 .login-shell {
   min-height: 100vh;
   display: grid;

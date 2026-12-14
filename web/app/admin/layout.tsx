@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import "../admin-compact.css";
+import "../admin-controls.css";
 
 export const metadata: Metadata = {
   title: { absolute: "懒一夕官网运营后台" },

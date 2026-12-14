@@ -168,21 +168,27 @@ public class AiModelSelectionService {
     @Transactional(readOnly = true)
     public AiModelSelection resolveForChat(Long userId, String appId, String providerCode,
                                            Long platformId, String requestedModel) {
-        AppAiProviderSetting fallback = chatDefault(appId);
+        AppPlatformPolicy policy = policies.find(appId, PlatformConfigCategory.AI).orElse(null);
+        requireEnabledPolicy(policy);
+        DefaultModel chat = typeDefaults(appId).get("chat");
+        List<AppAiProviderSetting> appSettings = settings.findByAppIdOrderByIdAsc(appId);
         UserAppBinding binding = bindings.findByUserIdAndAppId(userId, appId).orElse(null);
         String preferred = binding == null ? null : binding.getPreferredAiModel();
         Long preferredPlatform = binding == null ? null : binding.getPreferredAiPlatformId();
-        AppAiProviderSetting preferredSetting = preferredPlatform == null ? null : findEnabled(appId, preferredPlatform);
-        AppAiProviderSetting selected = requireSettingForType(appId, providerCode, platformId, "chat");
-        DefaultModel chat = typeDefaults(appId).get("chat");
-        String defaultModel = fallback == null ? null : firstText(chat == null ? null : chat.getModel(), modelFor(fallback));
+        Long targetPlatform = platformId == null && blank(providerCode) && chat != null ? chat.getPlatformId() : platformId;
+        AppAiProviderSetting selected = requireSetting(policy, appSettings, providerCode, targetPlatform);
+        Long selectedId = idOf(selected);
         String model = firstText(requestedModel,
-                preferredSetting != null && java.util.Objects.equals(idOf(selected), preferredPlatform) ? preferred : null,
-                chat != null && chat.getPlatformId().equals(idOf(selected)) ? chat.getModel() : null,
-                modelFor(selected), defaultModel);
+                selectedId != null && selectedId.equals(preferredPlatform) ? preferred : null,
+                chat != null && java.util.Objects.equals(chat.getPlatformId(), selectedId) ? chat.getModel() : null);
+        if (model == null) model = modelFor(selected);
+        if (model == null) {
+            AppAiProviderSetting fallback = chat == null ? defaultSetting(policy, appSettings) : findEnabled(appSettings, chat.getPlatformId());
+            if (fallback != null) model = firstText(chat == null ? null : chat.getModel(), modelFor(fallback));
+        }
         if (model == null) throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "请先为 APP 设置默认模型或在请求中指定模型");
         return new AiModelSelection(java.util.Collections.emptyMap(), preferred, preferredPlatform,
-                model, idOf(selected), selected.getProviderCode());
+                model, selectedId, selected.getProviderCode());
     }
 
     @Transactional
@@ -213,9 +219,17 @@ public class AiModelSelectionService {
     @Transactional(readOnly = true)
     public AppAiProviderSetting requireSetting(String appId, String providerCode, Long platformId) {
         AppPlatformPolicy policy = policies.find(appId, PlatformConfigCategory.AI).orElse(null);
+        requireEnabledPolicy(policy);
+        return requireSetting(policy, settings.findByAppIdOrderByIdAsc(appId), providerCode, platformId);
+    }
+
+    private void requireEnabledPolicy(AppPlatformPolicy policy) {
         if (policy != null && !policy.isEnabled())
             throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "APP AI 策略已停用");
-        List<AppAiProviderSetting> appSettings = settings.findByAppIdOrderByIdAsc(appId);
+    }
+
+    private AppAiProviderSetting requireSetting(AppPlatformPolicy policy, List<AppAiProviderSetting> appSettings,
+                                                  String providerCode, Long platformId) {
         if (platformId != null) {
             AppAiProviderSetting selected = findEnabled(appSettings, platformId);
             if (selected == null) throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "APP 未启用该 AI 平台配置");
@@ -224,7 +238,7 @@ public class AiModelSelectionService {
             return selected;
         }
         if (blank(providerCode)) {
-            AppAiProviderSetting selectedDefault = defaultSetting(appId);
+            AppAiProviderSetting selectedDefault = defaultSetting(policy, appSettings);
             if (selectedDefault != null) return selectedDefault;
         }
         String code = firstText(providerCode, policy == null ? null : policy.getProviderCode());
@@ -246,7 +260,10 @@ public class AiModelSelectionService {
     private AppAiProviderSetting defaultSetting(String appId) {
         AppPlatformPolicy policy = policies.find(appId, PlatformConfigCategory.AI).orElse(null);
         if (policy != null && !policy.isEnabled()) return null;
-        List<AppAiProviderSetting> appSettings = settings.findByAppIdOrderByIdAsc(appId);
+        return defaultSetting(policy, settings.findByAppIdOrderByIdAsc(appId));
+    }
+
+    private AppAiProviderSetting defaultSetting(AppPlatformPolicy policy, List<AppAiProviderSetting> appSettings) {
         AppAiProviderSetting selected = defaultSetting(appSettings);
         if (selected != null && selected.isDefaultProvider()) return selected;
         if (policy != null && !blank(policy.getProviderCode())) {

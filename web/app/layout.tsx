@@ -7,8 +7,6 @@ import "./studio.css";
 import "./atelier.css";
 import "./product-icons.css";
 import "./product-actions.css";
-import "./admin-compact.css";
-import "./admin-controls.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });

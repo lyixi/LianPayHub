@@ -1,5 +1,7 @@
 package com.lianpayhub.service.ai;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.service.ai.AceUsagePriceService;
@@ -10,6 +12,8 @@ import com.lianpayhub.domain.ai.AiPointAmount;
 import com.lianpayhub.repository.AiPointAccountRepository;
 import com.lianpayhub.repository.AiPointLedgerRepository;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,6 +28,8 @@ import org.springframework.data.domain.PageRequest;
 
 @Service
 public class AiPointService {
+    private static final int PURCHASE_BATCH_PAGE_SIZE = 64;
+    private static final ObjectMapper PRICING_JSON = new ObjectMapper();
     private final AiPointAccountRepository accountRepository;
     private final AiPointLedgerRepository ledgerRepository;
     private final AceUsagePriceService priceService;
@@ -190,8 +196,9 @@ public class AiPointService {
     }
 
     private JsonNodePricing managedPricing(AiProviderConfig platform, com.fasterxml.jackson.databind.JsonNode rates) {
-            BigDecimal conversion = providerCatalogs.currencyToPoints(platform);
-            BigDecimal multiplier = providerCatalogs.multiplier(platform);
+            JsonNode pointPricing = providerCatalogs.pointConfig(platform);
+            BigDecimal conversion = ProviderModelCatalogService.currencyToPoints(pointPricing);
+            BigDecimal multiplier = ProviderModelCatalogService.multiplier(pointPricing);
             if (conversion.signum() <= 0 || multiplier.signum() <= 0)
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "点数折算或倍率无效");
             JsonNodePricing price = new JsonNodePricing(decimal(rates, "prompt").multiply(conversion),
@@ -200,7 +207,7 @@ public class AiPointService {
             price.cacheWritePerMillion = rates.path("cacheWrite").isNumber() ? rates.path("cacheWrite").decimalValue().multiply(conversion) : price.inputPerMillion;
             price.requestCost = rates.path("requestCost").isNumber() ? rates.path("requestCost").decimalValue().multiply(conversion) : BigDecimal.ZERO;
             price.currencyToPoints = conversion;
-            price.sourceRates = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(rates, Map.class);
+            price.sourceRates = PRICING_JSON.convertValue(rates, Map.class);
             return price;
     }
 
@@ -208,8 +215,7 @@ public class AiPointService {
         if (ProviderModelCatalogService.managed(platform.getProviderCode()))
             return managedPricing(platform, providerCatalogs.requireRates(platform, model));
         try {
-            com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson()).path("tokenPricing");
+            JsonNode root = PRICING_JSON.readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson()).path("tokenPricing");
             com.fasterxml.jackson.databind.JsonNode rates = root.path("models").path(model);
             if (!rates.isObject()) rates = root.path("models").path("default");
             BigDecimal input = decimal(rates, "prompt");
@@ -448,16 +454,61 @@ public class AiPointService {
 
     private void consumeBatches(AiPointAccount account, BigDecimal amount) {
         if (jdbc == null) return;
-        List<Map<String, Object>> batches = jdbc.queryForList("select order_id,remaining_points from ai_point_purchase_batch "
-                        + "where user_id = ? and wallet_id = ? and remaining_points > 0 order by expires_at,order_id for update",
-                account.getUserId(), account.getAppId());
-        for (Map<String, Object> batch : batches) {
-            if (amount.signum() <= 0) break;
-            BigDecimal remaining = (BigDecimal) batch.get("remaining_points");
-            BigDecimal used = amount.min(remaining);
-            jdbc.update("update ai_point_purchase_batch set remaining_points = ? where order_id = ?",
-                    remaining.subtract(used), batch.get("order_id"));
-            amount = amount.subtract(used);
+        PurchaseBalance last = null;
+        while (amount.signum() > 0) {
+            List<PurchaseBalance> page = nextPurchaseBalances(account, last);
+            if (page.isEmpty()) return;
+            List<Long> orderIds = new ArrayList<>(page.size());
+            BigDecimal remainingAfterLast = BigDecimal.ZERO;
+            for (PurchaseBalance batch : page) {
+                BigDecimal debit = amount.min(batch.remaining);
+                amount = amount.subtract(debit);
+                last = batch;
+                orderIds.add(batch.orderId);
+                if (amount.signum() == 0) {
+                    remainingAfterLast = batch.remaining.subtract(debit);
+                    break;
+                }
+            }
+            if (orderIds.size() == 1) {
+                jdbc.update("update ai_point_purchase_batch set remaining_points = ? where order_id = ?",
+                        remainingAfterLast, last.orderId);
+            } else {
+                // All visited batches except a possibly partial final one are exhausted.
+                List<Object> updateParameters = new ArrayList<>(orderIds.size() + 2);
+                updateParameters.add(last.orderId);
+                updateParameters.add(remainingAfterLast);
+                updateParameters.addAll(orderIds);
+                String ids = String.join(",", Collections.nCopies(orderIds.size(), "?"));
+                jdbc.update("update ai_point_purchase_batch set remaining_points = case when order_id = ? then ? "
+                        + "else 0 end where order_id in (" + ids + ")", updateParameters.toArray());
+            }
+            if (page.size() < PURCHASE_BATCH_PAGE_SIZE) return;
+        }
+    }
+
+    private List<PurchaseBalance> nextPurchaseBalances(AiPointAccount account, PurchaseBalance last) {
+        String sql = "select order_id,remaining_points,expires_at from ai_point_purchase_batch "
+                + "where user_id = ? and wallet_id = ? and remaining_points > 0";
+        Object[] parameters = last == null
+                ? new Object[] {account.getUserId(), account.getAppId(), PURCHASE_BATCH_PAGE_SIZE}
+                : new Object[] {account.getUserId(), account.getAppId(), last.expiresAt,
+                        last.expiresAt, last.orderId, PURCHASE_BATCH_PAGE_SIZE};
+        if (last != null) sql += " and (expires_at > ? or (expires_at = ? and order_id > ?))";
+        return jdbc.query(sql + " order by expires_at,order_id limit ? for update",
+                (row, index) -> new PurchaseBalance(row.getLong(1), row.getBigDecimal(2),
+                        row.getObject(3, LocalDateTime.class)), parameters);
+    }
+
+    private static final class PurchaseBalance {
+        final long orderId;
+        final BigDecimal remaining;
+        final LocalDateTime expiresAt;
+
+        PurchaseBalance(long orderId, BigDecimal remaining, LocalDateTime expiresAt) {
+            this.orderId = orderId;
+            this.remaining = remaining;
+            this.expiresAt = expiresAt;
         }
     }
 

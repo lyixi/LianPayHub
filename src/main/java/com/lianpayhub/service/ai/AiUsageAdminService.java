@@ -16,8 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class AiUsageAdminService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
-    private static final String JOINS = " FROM ai_point_ledger l LEFT JOIN user_info u ON u.id=l.user_id"
-            + " LEFT JOIN ai_provider_config p ON p.id=l.platform_id LEFT JOIN app_info a ON a.app_id=l.app_id ";
+    private static final String LEDGER = " FROM ai_point_ledger l";
+    private static final String SEARCH_JOINS = LEDGER + " LEFT JOIN user_info u ON u.id=l.user_id"
+            + " LEFT JOIN ai_provider_config p ON p.id=l.platform_id";
+    private static final String JOINS = SEARCH_JOINS + " LEFT JOIN app_info a ON a.app_id=l.app_id ";
     private static final String COLUMNS = "SELECT l.id,l.user_id AS userId,COALESCE(NULLIF(u.nickname,''),NULLIF(u.username,''),u.mobile) AS userName,"
             + "u.mobile,l.app_id AS appId,a.app_name AS appName,l.platform_id AS platformId,p.display_name AS platformName,"
             + "p.provider_code AS providerCode,l.operation_id AS operation,l.feature_path AS feature,"
@@ -32,7 +34,8 @@ public class AiUsageAdminService {
         List<Object> params = new ArrayList<Object>();
         if (platformId != null) { where.append(" AND l.platform_id=?"); params.add(platformId); }
         if (appId != null && !appId.trim().isEmpty()) { where.append(" AND l.app_id=?"); params.add(appId.trim()); }
-        if (query != null && !query.trim().isEmpty()) {
+        boolean searching = query != null && !query.trim().isEmpty();
+        if (searching) {
             String q = "%" + query.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
             where.append(" AND (u.nickname LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR u.mobile LIKE ? ESCAPE '!'"
                     + " OR l.model_name LIKE ? ESCAPE '!' OR l.request_key LIKE ? ESCAPE '!' OR p.display_name LIKE ? ESCAPE '!'"
@@ -40,7 +43,9 @@ public class AiUsageAdminService {
                     + " OR l.feature_path LIKE ? ESCAPE '!' OR l.feature_label LIKE ? ESCAPE '!')");
             for (int i = 0; i < 10; i++) params.add(q);
         }
-        Map<String, Object> totals = jdbc.queryForMap("SELECT COUNT(*) AS totalElements,COALESCE(SUM(-l.delta_points),0) AS totalPoints" + JOINS + where, params.toArray());
+        Map<String, Object> totals = jdbc.queryForMap(
+                "SELECT COUNT(*) AS totalElements,COALESCE(SUM(-l.delta_points),0) AS totalPoints"
+                        + (searching ? SEARCH_JOINS : LEDGER) + where, params.toArray());
         long total = ((Number) totals.get("totalElements")).longValue();
         BigDecimal sum = new BigDecimal(totals.get("totalPoints").toString());
         List<Object> paged = new ArrayList<Object>(params); paged.add(size); paged.add((long) page * size);

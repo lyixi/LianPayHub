@@ -463,11 +463,36 @@ Content-Type: application/json
 
 账号首选模型使用当前用户 JWT 的 APP 作用域，不需要另传用户 ID 或 APP ID：`PUT /api/ai/model-preference` 请求体为 `{"model":"gpt-main","platformId":123}`，其中 `platformId` 可省略，省略时选择 APP 默认平台；模型必须属于该 APP 已启用的平台。`GET /api/ai/model-preference` 读取当前选择；`DELETE /api/ai/model-preference` 清除账号首选并恢复 APP 默认。账号跨 APP 共用时，各 APP 的模型首选彼此独立。
 
-`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。统一聊天请求是本服务的稳定 JSON 格式，不是原样透传的 OpenAI `/v1/chat/completions`：只要求 `appId` 和 `message`，可选 `model`、`platformId`、`providerCode`、`stream`、`imageUrl`。省略 `model` 时依次使用所选平台上的账号首选模型、所选平台的默认模型、APP 默认模型；仍没有可用模型时返回 `1404`。省略 `platformId` 和 `providerCode` 时使用 APP 默认平台。显式 `platformId` 可在提供同一模型的多个平台实例间切换，其余聊天字段保持不变；同时传 `providerCode` 时两者必须匹配。模型名只用于选择上游模型，不用于推断接口协议；后端按平台类型调用 ACE、API2D、DeepSeek、MoaCode 或通用 OpenAI 兼容适配器。通用兼容平台的 Base URL 应指向 `/v1`，支持 `/models` 与 `/chat/completions`，按后台配置的 token 价格扣点。
+`/api/ai/chat` 和 `/api/ai/acedata/invoke` 都是后台托管平台调用，只使用管理员配置在 AI 平台中的凭据；请求体没有上游 API Key 字段。统一聊天请求是本服务的稳定 JSON 格式，不是原样透传的 OpenAI `/v1/chat/completions`：必须传 `appId` 和聊天内容（`message`，或支持对应协议时使用 `messages`），可选 `model`、`platformId`、`providerCode`、`stream`、`imageUrl`。省略 `model` 时依次使用所选平台上的账号首选模型、所选平台的默认模型、APP 默认模型；仍没有可用模型时返回 `1404`。省略 `platformId` 和 `providerCode` 时使用 APP 默认平台。显式 `platformId` 可在提供同一模型的多个平台实例间切换，其余聊天字段保持不变；同时传 `providerCode` 时两者必须匹配。模型名只用于选择上游模型，不用于推断接口协议；后端按平台类型调用 ACE、API2D、DeepSeek、MoaCode 或通用 OpenAI 兼容适配器。通用兼容平台的 Base URL 应指向 `/v1`，支持 `/models` 与 `/chat/completions`，按后台配置的 token 价格扣点。
 
 API2D 使用后台主账号模型 Key，不会为用户创建或分发子 Key。API2D 和通用兼容平台按平台配置的模型输入/输出 token 单价、点数换算值和倍率记入用户内部点数流水；成功响应包含 `billing.pointsCharged`、`billing.pointsRemaining`，流水 `requestId` 与聊天响应一致。管理员需要为默认模型或具体模型配置 token 单价，否则模型不可用于托管聊天。`POST /api/ai/chat` 必须带 `Idempotency-Key` 请求头（1–128 位字母、数字、点、下划线、冒号或横线）。同一用户和 APP 下，同键同请求成功后返回原响应，不会再次调用上游或扣点；同键不同请求返回 `409`。响应 `data` 包含 `providerCode`、`platformId`、`model`、`content`、`requestId`、`usage`、`providerRequestId`、`billing`。ACE 聊天按实际用量结算，流水 `requestId` 与响应一致；预估额度不足时不调用上游。实际用量超过预估时余额可能短暂为负，后续点数发放先抵扣欠额。
 
-MoaCode GPT 支持用 `messages` 替代 `message`，接收按顺序排列的 `system`、`developer`、`user` 和 `assistant` 文本消息。可选 `max_completion_tokens`（兼容 `max_tokens` 和 `max_output_tokens`）和 `response_format: {"type":"json_object"}`。JSON 模式的 `data.content` 仍是字符串，客户端需解析一次。纯文本、截断或拒答返回 `1452`，该请求不会写扣点流水。同一幂等键重试返回原错误。其他平台或模型协议遇到这些扩展参数时返回 `1404`。
+MoaCode GPT 支持用 `messages` 替代 `message`，接收按顺序排列的 `system`、`developer`、`user` 和 `assistant` 文本消息。可选 `max_completion_tokens`（兼容 `max_tokens` 和 `max_output_tokens`）和 `response_format: {"type":"json_object"}`。JSON 模式的 `data.content` 仍是字符串，客户端需解析一次。纯文本、截断或拒答返回 `1452`，该请求不会写扣点流水。同一幂等键重试返回原错误。
+
+DeepSeek 的 `/api/ai/chat` 支持按顺序发送 `system`、`user` 和 `assistant` 文本消息，支持 `response_format: {"type":"json_object"}`。客户端继续传 `max_completion_tokens`，后台转发为 DeepSeek 的 `max_tokens`。请在提示词中明确要求输出 JSON，并给出所需结构的示例。后台在该 JSON 模式下关闭上游思考，将输出预算留给 JSON 正文。成功时 `data.content` 保留上游正文的原始字符串。DeepSeek 遇到 `json_schema` 或 `developer` 角色时返回 `1404`。其他未适配的平台或模型协议遇到扩展参数时也返回 `1404`。
+
+DeepSeek JSON 输出失败仍返回 HTTP 200、`code=1452`，且不扣点。新请求的错误响应示例：
+
+```json
+{
+  "code": 1452,
+  "message": "AI 未返回完整的 JSON 对象（上游达到输出长度上限），请求 ID 47c91e72-f9a8-484b-a146-4ad8c8217c3b",
+  "data": {
+    "requestId": "47c91e72-f9a8-484b-a146-4ad8c8217c3b",
+    "reason": "OUTPUT_TRUNCATED"
+  }
+}
+```
+
+| `data.reason` | 含义 |
+| --- | --- |
+| `OUTPUT_TRUNCATED` | 上游以 `length` 结束，达到输出长度上限 |
+| `EMPTY_CONTENT` | 上游结束后正文缺失、为 null 或只有空白 |
+| `INVALID_JSON` | 上游正文无法解析为单个完整的 JSON 对象 |
+| `OUTPUT_REFUSED` | 上游拒答或触发内容过滤 |
+| `UNEXPECTED_RESPONSE` | 上游聊天响应结构或结束状态异常 |
+
+同一幂等键重试返回原错误和请求 ID。可用 `GET /api/ai/chat/requests/{requestId}?appId=...` 查询状态。调整输出预算或精简任务后，应以新的幂等键发出请求。
 
 #### 按 JSON Schema 输出
 

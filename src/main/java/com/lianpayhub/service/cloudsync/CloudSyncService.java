@@ -11,12 +11,13 @@ import com.lianpayhub.repository.UserStorageQuotaRepository;
 import com.lianpayhub.service.storage.AllowedFileType;
 import com.lianpayhub.service.storage.FileValidator;
 import com.lianpayhub.service.storage.StorageService;
-import com.lianpayhub.service.storage.StoredFile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.security.crypto.codec.Hex;
 
 @Service
 public class CloudSyncService {
@@ -83,14 +85,14 @@ public class CloudSyncService {
 
         String ext = fileName.contains(".") ? fileName.substring(fileName.lastIndexOf('.')) : "";
         String storageKey = "sync/" + cmd.getAppId() + "/" + cmd.getUserId() + "/" + UUID.randomUUID() + ext;
-        String checksum = computeChecksum(cmd);
-
-        try {
-            storageService.store(storageKey, cmd.getFile().getInputStream(), fileSize, type.getMimeType());
+        MessageDigest digest = sha256();
+        try (DigestInputStream input = new DigestInputStream(cmd.getFile().getInputStream(), digest)) {
+            storageService.store(storageKey, input, fileSize, type.getMimeType());
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "文件存储失败");
         }
 
+        String checksum = new String(Hex.encode(digest.digest()));
         UserFile userFile;
         if (isOverwrite) {
             userFile = existing.get();
@@ -187,18 +189,11 @@ public class CloudSyncService {
         return name;
     }
 
-    private String computeChecksum(UploadCommand cmd) {
+    private static MessageDigest sha256() {
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = cmd.getFile().getBytes();
-            byte[] digest = md.digest(bytes);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : digest) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return null;
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
 

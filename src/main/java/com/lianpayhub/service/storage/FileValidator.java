@@ -8,8 +8,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -140,8 +140,8 @@ public class FileValidator {
     }
 
     private void validateImageDimensions(MultipartFile file) {
-        try {
-            BufferedImage img = ImageIO.read(new ByteArrayInputStream(file.getBytes()));
+        try (InputStream input = file.getInputStream()) {
+            BufferedImage img = ImageIO.read(input);
             if (img == null) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "图片无法解析，文件可能已损坏");
             }

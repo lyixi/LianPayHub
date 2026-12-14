@@ -1,6 +1,7 @@
 package com.lianpayhub.service.security;
 
 import org.springframework.stereotype.Service;
+import org.springframework.security.crypto.codec.Hex;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -34,11 +35,7 @@ public class ApiSignatureService {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] bytes = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
-            StringBuilder builder = new StringBuilder(bytes.length * 2);
-            for (byte item : bytes) {
-                builder.append(String.format("%02x", item & 0xff));
-            }
-            return builder.toString();
+            return new String(Hex.encode(bytes));
         } catch (Exception ex) {
             throw new IllegalStateException("HmacSHA256 sign failed", ex);
         }

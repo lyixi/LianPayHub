@@ -13,4 +13,9 @@ public interface AiProviderAdapter {
         throw new com.lianpayhub.common.error.BusinessException(
                 com.lianpayhub.common.error.ErrorCode.AI_MODEL_UNAVAILABLE, "当前平台不支持所请求的聊天参数");
     }
+
+    default AiChatResult chat(AiProviderConfig config, String apiKey, String model,
+                              com.lianpayhub.web.api.AiChatRequest request, String requestId) {
+        return chat(config, apiKey, model, request);
+    }
 }

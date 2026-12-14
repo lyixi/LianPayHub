@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,6 +87,17 @@ public class PaymentOrderLifecycleIntegrationTest {
 
     @Autowired
     private PaymentChannelConfigService channelConfigs;
+
+    @Test
+    public void channelQueryReleasesTheDatabaseTransactionBeforeCallingTheProvider() {
+        PaymentOrder order = createAlipayShopFixture("READ-ONLY-CHANNEL", 987654327L);
+        doAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return channelResult(order, "read-only-trade", 990);
+        }).when(alipay).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
+        assertTrue(paymentService.queryChannelOrder(order.getId()).isSuccess());
+        assertEquals(PayStatus.PENDING, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
+    }
 
     @Test
     public void scheduledReconciliationRetriesOnIntervalAndRecordsSystemFulfillment() {

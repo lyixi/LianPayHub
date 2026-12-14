@@ -2,6 +2,8 @@ package com.lianpayhub;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.lianpayhub.common.error.BusinessException;
+import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.*;
 import com.lianpayhub.repository.*;
 import com.lianpayhub.service.ai.*;
@@ -123,6 +125,48 @@ class ProviderModelCatalogServiceTest {
         platform.update("MoaCode", platform.getBaseUrl(), null, j("{'apiType':'chat_completions'}"), null);
         assertFalse(service.modelUsable(platform, old));
         assertTrue(service.modelUsable(platform, mapper.readTree(j("{'id':'claude-test','apiType':'responses'}"))));
+    }
+
+    @Test void billingSelectsFirstUsableRateForTheRequestedType() {
+        AiModelCatalogSnapshot snapshot = new AiModelCatalogSnapshot(1L);
+        snapshot.succeed(j("[{'id':'gpt-test','type':'image','rates':{'prompt':8}},"
+                + "{'id':'gpt-test','apiType':'chat_completions','rates':{'prompt':3}},"
+                + "{'id':'gpt-test','apiType':'responses','rates':{'prompt':5,'currency':'USD'}},"
+                + "{'id':'gpt-test','apiType':'responses','rates':{'prompt':9}}]"));
+        store.put(1L, snapshot);
+        JsonNode rate = service.requireRates(platform, "gpt-test");
+        assertEquals(5, rate.path("prompt").asInt());
+        assertEquals("CNY", rate.path("currency").asText());
+        assertEquals(8, service.requireRates(platform, "gpt-test", "image").path("prompt").asInt());
+
+        platform.update("MoaCode", platform.getBaseUrl(), null, j("{'apiType':'chat_completions'}"), null);
+        assertEquals(3, service.requireRates(platform, "gpt-test").path("prompt").asInt());
+        assertEquals(ErrorCode.AI_MODEL_UNAVAILABLE, assertThrows(BusinessException.class,
+                () -> service.requireRates(platform, "missing")).errorCode());
+    }
+
+    @Test void aMatchingRateCannotHideACorruptCatalogTail() {
+        AiModelCatalogSnapshot snapshot = new AiModelCatalogSnapshot(1L);
+        store.put(1L, snapshot);
+        String matching = j("[{'id':'gpt-test','rates':{'prompt':5}}");
+        for (String tail : Arrays.asList("", j(", {'other': [}]}]"), ",\"\\q\"]")) {
+            snapshot.succeed(matching + tail);
+            assertEquals(ErrorCode.SERVER_ERROR, assertThrows(BusinessException.class,
+                    () -> service.requireRates(platform, "gpt-test")).errorCode());
+        }
+        snapshot.succeed(matching + ",null,42,{},[]]");
+        assertEquals(5, service.requireRates(platform, "gpt-test").path("prompt").asInt());
+    }
+
+    @Test void billingReadsModelIdsRegardlessOfFieldOrderAndHonorsLegacyIds() {
+        AiModelCatalogSnapshot snapshot = new AiModelCatalogSnapshot(1L);
+        store.put(1L, snapshot);
+        snapshot.succeed(j("[{'id':'gpt-test','rates':{'prompt':1},'id':'ignored'},"
+                + "{'rates':{'prompt':7},'id':'gpt-test'}, {'id':123,'rates':{'prompt':2}}]"));
+        assertEquals(7, service.requireRates(platform, "gpt-test").path("prompt").asInt());
+        assertEquals(2, service.requireRates(platform, "123").path("prompt").asInt());
+        snapshot.succeed(j("{'legacy':{'rates':{'prompt':4},'id':'gpt-test'}}"));
+        assertEquals(4, service.requireRates(platform, "gpt-test").path("prompt").asInt());
     }
 
     @Test void geminiSelectsGoogleRouteAndKeepsPricesAcrossGptProtocolChanges() throws Exception {

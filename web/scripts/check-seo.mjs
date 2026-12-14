@@ -48,19 +48,22 @@ try {
   await delayedScripts.route("**/official-app/_next/**/*.js", route => route.abort());
   await delayedScripts.goto(baseUrl, { waitUntil: "networkidle" });
   assert.equal(await delayedScripts.locator("#seo-content").isVisible(), false, "Text fallback must never flash before hydration");
-  assert.equal(await delayedScripts.locator(".hero").isVisible(), true, "Exported homepage must render without client bundles");
+  assert.equal(await delayedScripts.locator(".route-loading[role=status]").isVisible(), true, "The loading view must render without client bundles");
   assert.equal(await delayedScripts.locator("html[data-site-ready]").count(), 0);
   await delayedScripts.close();
   results.push({ check: "styled first paint with client bundles blocked", passed: true });
   const slowPage = await context.newPage();
+  let contentRequests = 0;
   await slowPage.route("**/api/site/v1/**", async route => {
+    contentRequests++;
     await new Promise(resolve => setTimeout(resolve, 1500));
     await route.continue();
   });
   await slowPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert.equal(await slowPage.locator("#seo-content").isVisible(), false, "Text fallback must stay hidden while APIs load");
-  assert.equal(await slowPage.locator(".hero").isVisible(), true, "Styled homepage must be visible before APIs finish");
   await slowPage.locator('html[data-site-ready="true"]').waitFor();
+  assert.equal(await slowPage.locator(".showcase-hero").isVisible(), true);
+  assert.equal(contentRequests, 0, "The homepage must hydrate from its embedded content");
   await slowPage.close();
   results.push({ check: "slow APIs never expose the text fallback", passed: true });
   const interactive = await context.newPage();
@@ -99,10 +102,15 @@ try {
   const failedApi = await browser.newContext();
   await failedApi.route("**/api/site/v1/**", route => route.abort());
   const fallback = await failedApi.newPage();
+  await fallback.route(`${baseUrl}${productPath}`, async route => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(/<script id="site-bootstrap"[^>]*>[\s\S]*?<\/script>/, "");
+    await route.fulfill({ status: response.status(), contentType: "text/html; charset=UTF-8", body: html });
+  });
   await fallback.goto(`${baseUrl}${productPath}`, { waitUntil: "networkidle" });
+  await fallback.locator('html[data-site-failed="true"]').waitFor();
   assert.equal(await fallback.locator("#seo-content").isVisible(), true);
   assert.equal(await fallback.locator("#seo-content h1").textContent(), product.name);
-  assert.equal(await fallback.locator("html[data-site-ready]").count(), 0);
   await failedApi.close();
   results.push({ check: "content remains visible when APIs fail", passed: true });
   console.log(JSON.stringify(results, null, 2));

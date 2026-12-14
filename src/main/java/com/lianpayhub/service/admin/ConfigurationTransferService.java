@@ -1,5 +1,6 @@
 package com.lianpayhub.service.admin;
 
+import com.lianpayhub.service.website.WebsiteContentRevision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -51,11 +52,14 @@ public class ConfigurationTransferService {
     private final EntityManager em;
     private final ObjectMapper mapper;
     private final DefaultAdminProperties adminProperties;
+    private final WebsiteContentRevision websiteRevision;
 
-    public ConfigurationTransferService(EntityManager em, ObjectMapper mapper, DefaultAdminProperties adminProperties) {
+    public ConfigurationTransferService(EntityManager em, ObjectMapper mapper, DefaultAdminProperties adminProperties,
+                                        WebsiteContentRevision websiteRevision) {
         this.em = em;
         this.mapper = mapper;
         this.adminProperties = adminProperties;
+        this.websiteRevision = websiteRevision;
     }
 
     @Transactional(readOnly = true)
@@ -83,6 +87,10 @@ public class ConfigurationTransferService {
         Set<String> allowed = new HashSet<>();
         for (Section section : SECTIONS) allowed.add(section.name);
         data.fieldNames().forEachRemaining(name -> { if (!allowed.contains(name)) fail("Unknown section: " + name); });
+        if (!preview && (data.has("websiteProducts") || data.has("websiteArticles")
+                || data.has("websitePages") || data.has("websiteSettings"))) {
+            websiteRevision.beginChange();
+        }
         ObjectNode result = mapper.createObjectNode();
         result.put("preview", preview);
         result.put("strategy", strategy);
@@ -210,7 +218,9 @@ public class ConfigurationTransferService {
             if (type == String.class) {
                 if (!value.isTextual()) fail("Invalid string: " + name);
                 if (!column.nullable() && value.asText().trim().isEmpty()) fail("Empty field: " + name);
-                if (!field.isAnnotationPresent(javax.persistence.Lob.class) && !column.columnDefinition().equals("TEXT")
+                String columnType = column.columnDefinition();
+                if (!field.isAnnotationPresent(javax.persistence.Lob.class)
+                        && !"TEXT".equalsIgnoreCase(columnType) && !"MEDIUMTEXT".equalsIgnoreCase(columnType)
                         && value.asText().length() > column.length()) fail("Field too long: " + name);
             } else if (type == boolean.class || type == Boolean.class) {
                 if (!value.isBoolean()) fail("Invalid boolean: " + name);

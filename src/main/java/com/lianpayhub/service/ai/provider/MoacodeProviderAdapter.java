@@ -120,7 +120,7 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
                     throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
                 content = choice.path("message").path("content").asText("");
             }
-            if (jsonObject) validateJsonObject(content);
+            if (jsonObject) ChatJsonOutput.requireObject(objectMapper, content);
             if (content.trim().isEmpty()) throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 未返回文本回复");
             if (!root.path("usage").isObject()) throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 响应缺少用量");
             Map<String, Object> usage = objectMapper.convertValue(root.path("usage"), Map.class);
@@ -164,19 +164,6 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
         }
         if (responses) body.put("text", Collections.singletonMap("format", upstream));
         else body.put("response_format", upstream);
-    }
-
-    private void validateJsonObject(String content) {
-        try {
-            JsonNode parsed = objectMapper.reader()
-                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .with(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .readTree(content);
-            if (parsed != null && parsed.isObject()) return;
-        } catch (java.io.IOException ignored) {
-            // Keep upstream content out of client errors.
-        }
-        throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
     }
 
     public AiChatResult generateImage(AiProviderConfig config, String apiKey, String model, String prompt, String image) {

@@ -1,3 +1,9 @@
+server:
+  compression:
+    enabled: true
+    min-response-size: 4KB
+    mime-types: text/css,text/javascript,application/javascript
+
 spring:
   flyway:
     enabled: true

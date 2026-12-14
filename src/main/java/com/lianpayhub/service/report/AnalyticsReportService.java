@@ -1,20 +1,13 @@
 package com.lianpayhub.service.report;
 
-import com.lianpayhub.domain.payment.PayStatus;
-import com.lianpayhub.domain.payment.RefundStatus;
-import com.lianpayhub.repository.AdapterReportRepository;
-import com.lianpayhub.repository.AppLoginLogRepository;
-import com.lianpayhub.repository.DeviceInfoRepository;
-import com.lianpayhub.repository.LaunchRecordRepository;
-import com.lianpayhub.repository.PaymentOrderRepository;
-import com.lianpayhub.repository.PaymentRefundRepository;
-import com.lianpayhub.repository.UserInfoRepository;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,53 +16,37 @@ public class AnalyticsReportService {
 
     private static final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
 
-    private final PaymentOrderRepository paymentOrderRepository;
-    private final LaunchRecordRepository launchRecordRepository;
-    private final AppLoginLogRepository appLoginLogRepository;
-    private final PaymentRefundRepository paymentRefundRepository;
-    private final AdapterReportRepository adapterReportRepository;
-    private final UserInfoRepository userInfoRepository;
-    private final DeviceInfoRepository deviceInfoRepository;
+    private final JdbcTemplate jdbc;
 
-    public AnalyticsReportService(PaymentOrderRepository paymentOrderRepository,
-                                  LaunchRecordRepository launchRecordRepository,
-                                  AppLoginLogRepository appLoginLogRepository,
-                                  PaymentRefundRepository paymentRefundRepository,
-                                  AdapterReportRepository adapterReportRepository,
-                                  UserInfoRepository userInfoRepository,
-                                  DeviceInfoRepository deviceInfoRepository) {
-        this.paymentOrderRepository = paymentOrderRepository;
-        this.launchRecordRepository = launchRecordRepository;
-        this.appLoginLogRepository = appLoginLogRepository;
-        this.paymentRefundRepository = paymentRefundRepository;
-        this.adapterReportRepository = adapterReportRepository;
-        this.userInfoRepository = userInfoRepository;
-        this.deviceInfoRepository = deviceInfoRepository;
+    public AnalyticsReportService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
     public AnalyticsResult analytics(AnalyticsGranularity granularity, AnalyticsMetric metric,
                                      String appId, int periods) {
+        return analytics(granularity, metric, appId, periods, LocalDate.now());
+    }
+
+    AnalyticsResult analytics(AnalyticsGranularity granularity, AnalyticsMetric metric,
+                              String appId, int periods, LocalDate today) {
         AnalyticsGranularity safeGranularity = granularity == null ? AnalyticsGranularity.DAY : granularity;
         AnalyticsMetric safeMetric = metric == null ? AnalyticsMetric.ORDER_COUNT : metric;
         int safePeriods = safePeriods(safeGranularity, periods);
         String safeAppId = normalizeAppId(appId);
-        LocalDate cursor = firstPeriodStart(safeGranularity, safePeriods);
-        List<AnalyticsPoint> points = new ArrayList<>();
+        LocalDate cursor = firstPeriodStart(safeGranularity, safePeriods, today);
+        long[] values = loadPeriods(safeGranularity, safeMetric, safeAppId, cursor, safePeriods);
+        List<AnalyticsPoint> points = new ArrayList<>(safePeriods);
         long totalValue = 0L;
         long totalAmountCents = 0L;
+        boolean monetary = safeMetric == AnalyticsMetric.PAID_AMOUNT || safeMetric == AnalyticsMetric.REFUND_AMOUNT;
 
-        for (int i = 0; i < safePeriods; i++) {
-            LocalDate startDate = cursor;
-            LocalDate endDate = nextPeriod(safeGranularity, startDate);
-            LocalDateTime start = startDate.atStartOfDay();
-            LocalDateTime end = endDate.atStartOfDay();
-            long amountCents = amountFor(safeMetric, safeAppId, start, end);
-            long value = valueFor(safeMetric, safeAppId, start, end, amountCents);
-            points.add(new AnalyticsPoint(formatPeriod(safeGranularity, startDate), value, amountCents));
+        for (long value : values) {
+            long amountCents = monetary ? value : 0;
+            points.add(new AnalyticsPoint(formatPeriod(safeGranularity, cursor), value, amountCents));
             totalValue += value;
             totalAmountCents += amountCents;
-            cursor = endDate;
+            cursor = nextPeriod(safeGranularity, cursor);
         }
 
         return new AnalyticsResult(safeGranularity, safeMetric, safeAppId, points, totalValue, totalAmountCents);
@@ -83,8 +60,7 @@ public class AnalyticsReportService {
         return Math.min(Math.max(periods, 1), max);
     }
 
-    private LocalDate firstPeriodStart(AnalyticsGranularity granularity, int periods) {
-        LocalDate today = LocalDate.now();
+    private LocalDate firstPeriodStart(AnalyticsGranularity granularity, int periods, LocalDate today) {
         if (granularity == AnalyticsGranularity.MONTH) {
             return YearMonth.from(today).minusMonths(periods - 1L).atDay(1);
         }
@@ -114,98 +90,100 @@ public class AnalyticsReportService {
         return start.toString();
     }
 
-    private long valueFor(AnalyticsMetric metric, String appId, LocalDateTime start, LocalDateTime end,
-                          long amountCents) {
-        if (metric == AnalyticsMetric.PAID_AMOUNT || metric == AnalyticsMetric.REFUND_AMOUNT) {
-            return amountCents;
+    private long[] loadPeriods(AnalyticsGranularity granularity, AnalyticsMetric metric,
+                               String appId, LocalDate start, int periods) {
+        if (granularity == AnalyticsGranularity.DAY && metric == AnalyticsMetric.LAUNCH_COUNT
+                && appId == null && periods > 1 && isMySql57()) {
+            return loadGlobalLaunchDays(start, periods);
         }
-        if (metric == AnalyticsMetric.ORDER_COUNT) {
-            return countOrders(appId, start, end);
+        String table;
+        String timeColumn = "created_at";
+        String predicate = "";
+        String aggregate = "COUNT(*)";
+        switch (metric) {
+            case ORDER_COUNT:
+                table = "payment_order";
+                break;
+            case PAID_AMOUNT:
+            case PAID_ORDER_COUNT:
+                table = "payment_order";
+                timeColumn = "paid_at";
+                predicate = " AND pay_status='PAID'";
+                if (metric == AnalyticsMetric.PAID_AMOUNT) aggregate = "COALESCE(SUM(amount_cents),0)";
+                break;
+            case LAUNCH_COUNT:
+                table = "launch_record";
+                break;
+            case LOGIN_COUNT:
+                table = "app_login_log";
+                break;
+            case REFUND_AMOUNT:
+            case REFUND_COUNT:
+                table = "payment_refund";
+                timeColumn = "processed_at";
+                predicate = " AND status='SUCCESS'";
+                if (metric == AnalyticsMetric.REFUND_AMOUNT) aggregate = "COALESCE(SUM(amount_cents),0)";
+                break;
+            case ADAPTER_REPORT_COUNT:
+                table = "adapter_report";
+                break;
+            case NEW_USER_COUNT:
+                table = "user_info";
+                break;
+            case NEW_DEVICE_COUNT:
+                table = "device_info";
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported analytics metric " + metric);
         }
-        if (metric == AnalyticsMetric.PAID_ORDER_COUNT) {
-            return countPaidOrders(appId, start, end);
+
+        // Keep an independently optimizable range predicate for each bucket and send the whole
+        // report in one round trip. BETWEEN intentionally includes both adjacent midnights.
+        boolean scoped = appId != null && metric != AnalyticsMetric.NEW_USER_COUNT;
+        String bucket = "(SELECT " + aggregate + " FROM " + table
+                + " WHERE " + timeColumn + " BETWEEN ? AND ?" + predicate + (scoped ? " AND app_id=?" : "") + ")";
+        String sql = "SELECT " + String.join(", ", Collections.nCopies(periods, bucket));
+        List<Object> parameters = new ArrayList<>(periods * (scoped ? 3 : 2));
+        for (int i = 0; i < periods; i++) {
+            LocalDate end = nextPeriod(granularity, start);
+            parameters.add(start.atStartOfDay());
+            parameters.add(end.atStartOfDay());
+            if (scoped) parameters.add(appId);
+            start = end;
         }
-        if (metric == AnalyticsMetric.LAUNCH_COUNT) {
-            return countLaunches(appId, start, end);
-        }
-        if (metric == AnalyticsMetric.LOGIN_COUNT) {
-            return countLogins(appId, start, end);
-        }
-        if (metric == AnalyticsMetric.REFUND_COUNT) {
-            return countRefunds(appId, start, end);
-        }
-        if (metric == AnalyticsMetric.ADAPTER_REPORT_COUNT) {
-            return countAdapterReports(appId, start, end);
-        }
-        if (metric == AnalyticsMetric.NEW_USER_COUNT) {
-            return countNewUsers(start, end);
-        }
-        if (metric == AnalyticsMetric.NEW_DEVICE_COUNT) {
-            return countNewDevices(appId, start, end);
-        }
-        return 0L;
+        return jdbc.queryForObject(sql, (row, rowNum) -> {
+            long[] values = new long[periods];
+            for (int i = 0; i < periods; i++) {
+                values[i] = row.getLong(i + 1);
+            }
+            return values;
+        }, parameters.toArray());
     }
 
-    private long amountFor(AnalyticsMetric metric, String appId, LocalDateTime start, LocalDateTime end) {
-        if (metric == AnalyticsMetric.PAID_AMOUNT) {
-            Long amount = appId == null
-                    ? paymentOrderRepository.sumAmountCentsByPayStatusAndPaidAtBetween(PayStatus.PAID, start, end)
-                    : paymentOrderRepository.sumAmountCentsByAppIdAndPayStatusAndPaidAtBetween(appId, PayStatus.PAID, start, end);
-            return amount == null ? 0L : amount;
-        }
-        if (metric == AnalyticsMetric.REFUND_AMOUNT) {
-            Long amount = appId == null
-                    ? paymentRefundRepository.sumAmountCentsByStatusAndProcessedAtBetween(RefundStatus.SUCCESS, start, end)
-                    : paymentRefundRepository.sumAmountCentsByAppIdAndStatusAndProcessedAtBetween(appId, RefundStatus.SUCCESS, start, end);
-            return amount == null ? 0L : amount;
-        }
-        return 0L;
+    private boolean isMySql57() {
+        return Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+            java.sql.DatabaseMetaData metadata = connection.getMetaData();
+            return "MySQL".equals(metadata.getDatabaseProductName())
+                    && metadata.getDatabaseMajorVersion() == 5 && metadata.getDatabaseMinorVersion() == 7;
+        }));
     }
 
-    private long countOrders(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? paymentOrderRepository.countByCreatedAtBetween(start, end)
-                : paymentOrderRepository.countByAppIdAndCreatedAtBetween(appId, start, end);
-    }
-
-    private long countPaidOrders(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? paymentOrderRepository.countByPayStatusAndPaidAtBetween(PayStatus.PAID, start, end)
-                : paymentOrderRepository.countByAppIdAndPayStatusAndPaidAtBetween(appId, PayStatus.PAID, start, end);
-    }
-
-    private long countLaunches(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? launchRecordRepository.countByCreatedAtBetween(start, end)
-                : launchRecordRepository.countByAppIdAndCreatedAtBetween(appId, start, end);
-    }
-
-    private long countLogins(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? appLoginLogRepository.countByCreatedAtBetween(start, end)
-                : appLoginLogRepository.countByAppIdAndCreatedAtBetween(appId, start, end);
-    }
-
-    private long countRefunds(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? paymentRefundRepository.countByStatusAndProcessedAtBetween(RefundStatus.SUCCESS, start, end)
-                : paymentRefundRepository.countByAppIdAndStatusAndProcessedAtBetween(appId, RefundStatus.SUCCESS, start, end);
-    }
-
-    private long countAdapterReports(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? adapterReportRepository.countByCreatedAtBetween(start, end)
-                : adapterReportRepository.countByAppIdAndCreatedAtBetween(appId, start, end);
-    }
-
-    private long countNewUsers(LocalDateTime start, LocalDateTime end) {
-        return userInfoRepository.countByCreatedAtBetween(start, end);
-    }
-
-    private long countNewDevices(String appId, LocalDateTime start, LocalDateTime end) {
-        return appId == null
-                ? deviceInfoRepository.countByCreatedAtBetween(start, end)
-                : deviceInfoRepository.countByAppIdAndCreatedAtBetween(appId, start, end);
+    private long[] loadGlobalLaunchDays(LocalDate start, int periods) {
+        // MySQL 5.7 scans the (app_id, created_at) index for every unscoped bucket.
+        String sql = "SELECT DATE(created_at), COUNT(*), SUM(TIME(created_at)='00:00:00')"
+                + " FROM launch_record FORCE INDEX (idx_launch_record_app_time)"
+                + " WHERE created_at BETWEEN ? AND ? GROUP BY DATE(created_at)";
+        long startDay = start.toEpochDay();
+        return jdbc.query(sql, rows -> {
+            long[] values = new long[periods];
+            while (rows.next()) {
+                int day = (int) (rows.getObject(1, LocalDate.class).toEpochDay() - startDay);
+                if (day < periods) values[day] += rows.getLong(2);
+                // Each midnight also belongs to the preceding inclusive reporting bucket.
+                if (day > 0) values[day - 1] += rows.getLong(3);
+            }
+            return values;
+        }, start.atStartOfDay(), start.plusDays(periods).atStartOfDay());
     }
 
     private String normalizeAppId(String appId) {

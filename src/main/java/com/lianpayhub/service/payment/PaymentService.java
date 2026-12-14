@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +51,7 @@ public class PaymentService {
     private final PaymentProperties paymentProperties;
     private final AiPointService aiPointService;
     private final TransactionTemplate transactions;
+    private final TransactionTemplate channelSnapshotRead;
 
     @Transactional
     public PaymentOrder createManualShopOrder(String appId, Long userId,
@@ -156,6 +158,8 @@ public class PaymentService {
         this.paymentProperties = paymentProperties;
         this.aiPointService = aiPointService;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.channelSnapshotRead = new TransactionTemplate(transactionManager);
+        this.channelSnapshotRead.setReadOnly(true);
     }
 
     @Transactional
@@ -525,18 +529,23 @@ public class PaymentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
     }
 
-    @Transactional(readOnly = true)
     public ChannelOrderResult queryChannelOrder(Long orderId) {
-        PaymentOrder order = paymentOrderRepository.findById(orderId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
-        return queryChannelOrder(order);
+        Supplier<ChannelOrderResult> query = channelSnapshotRead.execute(status -> {
+            PaymentOrder order = paymentOrderRepository.findById(orderId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+            return prepareChannelQuery(order);
+        });
+        return query.get();
     }
 
-    private ChannelOrderResult queryChannelOrder(PaymentOrder order) {
+    private Supplier<ChannelOrderResult> prepareChannelQuery(PaymentOrder order) {
         PaymentProvider provider = providerRegistry.require(order.getPayChannel());
         PaymentChannelConfig config = paymentChannelConfigService.findByAppAndChannel(order.getAppId(), order.getPayChannel())
                 .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "支付渠道未配置"));
-        return provider.queryOrder(new PaymentChannelContext(config), order.getOrderNo(), order.getTradeNo());
+        PaymentChannelContext channel = new PaymentChannelContext(config);
+        String orderNo = order.getOrderNo();
+        String tradeNo = order.getTradeNo();
+        return () -> provider.queryOrder(channel, orderNo, tradeNo);
     }
 
     public Map<String, Object> reconcileShopOrder(Long orderId, String operatorId) {
@@ -555,7 +564,7 @@ public class PaymentService {
         if (!canConfirmChannelPayment(snapshot)) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前订单状态不允许补发权益");
         }
-        ChannelOrderResult result = queryChannelOrder(snapshot);
+        ChannelOrderResult result = prepareChannelQuery(snapshot).get();
         if (!result.isSupported() || !result.isSuccess()
                 || !("TRADE_SUCCESS".equals(result.getStatus()) || "TRADE_FINISHED".equals(result.getStatus()))) {
             throw new BusinessException(ErrorCode.CONFLICT, "支付宝尚未确认该订单支付成功");

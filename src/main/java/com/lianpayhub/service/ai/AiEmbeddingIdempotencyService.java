@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.codec.Hex;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -96,9 +97,7 @@ public class AiEmbeddingIdempotencyService {
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(
                     mapper.writeValueAsString(request).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte value : bytes) hex.append(String.format("%02x", value & 0xff));
-            return hex.toString();
+            return new String(Hex.encode(bytes));
         } catch (Exception ex) { throw new BusinessException(ErrorCode.SERVER_ERROR, "向量请求摘要生成失败"); }
     }
 

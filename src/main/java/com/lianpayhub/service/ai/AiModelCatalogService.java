@@ -113,14 +113,18 @@ public class AiModelCatalogService {
     }
 
     private void appendManaged(List<Map<String, Object>> result, AiProviderConfig platform) {
-        for (JsonNode model : providerCatalogs.models(platform)) {
+        List<JsonNode> models = providerCatalogs.models(platform);
+        if (models.isEmpty()) return;
+        JsonNode config = providerCatalogs.platformConfig(platform);
+        JsonNode pointPricing = providerCatalogs.pointConfig(platform, config);
+        BigDecimal conversion = ProviderModelCatalogService.currencyToPoints(pointPricing);
+        BigDecimal multiplier = ProviderModelCatalogService.multiplier(pointPricing);
+        for (JsonNode model : models) {
             Map<String, Object> item = base(model.path("id").asText(), model.path("type").asText("chat"),
                     model.path("owned_by").asText(platform.getDisplayName()), platform);
             Map<String, Object> pricing = new LinkedHashMap<String, Object>();
             JsonNode rates = model.path("rates");
-            BigDecimal conversion = providerCatalogs.currencyToPoints(platform);
-            BigDecimal multiplier = providerCatalogs.multiplier(platform);
-            boolean available = providerCatalogs.modelUsable(platform, model) && rates.path("prompt").isNumber() && rates.path("completion").isNumber()
+            boolean available = providerCatalogs.modelUsable(platform, model, config) && rates.path("prompt").isNumber() && rates.path("completion").isNumber()
                     && conversion.signum() > 0 && multiplier.signum() > 0;
             pricing.put("available", available);
             pricing.put("billable", available);

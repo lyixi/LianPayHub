@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.codec.Hex;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -39,8 +40,12 @@ public class AiChatIdempotencyService {
             if (!hash.equals(record.getPayloadHash()))
                 throw new BusinessException(ErrorCode.CONFLICT, "同一 Idempotency-Key 不能用于不同请求");
             if ("SUCCEEDED".equals(record.getStatus())) return parseResult(record.getResultJson());
-            if ("FAILED".equals(record.getStatus()))
-                throw new BusinessException(errorCode(record.getErrorCode()), record.getErrorMessage());
+            if ("FAILED".equals(record.getStatus())) {
+                ErrorCode code = errorCode(record.getErrorCode());
+                if (code == ErrorCode.AI_INVALID_JSON_OUTPUT)
+                    throw AiChatOutputException.replay(record.getRequestId(), record.getErrorMessage());
+                throw new BusinessException(code, record.getErrorMessage());
+            }
             throw new BusinessException(ErrorCode.AI_REQUEST_PENDING,
                     "请求已受理，请查询 /api/ai/chat/requests/" + record.getRequestId());
         }
@@ -63,17 +68,22 @@ public class AiChatIdempotencyService {
         AiChatRequestRecord record = repository.findByUserIdAndAppIdAndRequestId(userId, appId, requestId)
                 .filter(item -> !item.getIdempotencyKey().startsWith("invoke/"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 请求不存在"));
-        return new AiChatRequestStatus(requestId, record.getStatus(),
-                "SUCCEEDED".equals(record.getStatus()) ? parseResult(record.getResultJson()) : null,
-                record.getErrorCode(), record.getErrorMessage(), record.getCreatedAt());
+        return statusOf(record, requestId);
     }
 
     public AiChatRequestStatus statusByKey(Long userId, String appId, String key) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}"))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Idempotency-Key 格式错误");
         AiChatRequestRecord record = repository.findByUserIdAndAppIdAndIdempotencyKey(userId, appId, key)
+                .filter(item -> !item.getIdempotencyKey().startsWith("invoke/"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "AI 请求不存在"));
-        return status(userId, appId, record.getRequestId());
+        return statusOf(record, record.getRequestId());
+    }
+
+    private AiChatRequestStatus statusOf(AiChatRequestRecord record, String requestId) {
+        return new AiChatRequestStatus(requestId, record.getStatus(),
+                "SUCCEEDED".equals(record.getStatus()) ? parseResult(record.getResultJson()) : null,
+                record.getErrorCode(), record.getErrorMessage(), record.getCreatedAt());
     }
 
     private ErrorCode errorCode(Integer code) {
@@ -99,9 +109,7 @@ public class AiChatIdempotencyService {
             if (request.getFeature() != null) payload.put("feature", request.getFeature());
             byte[] bytes = MessageDigest.getInstance("SHA-256")
                     .digest(mapper.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte value : bytes) hex.append(String.format("%02x", value & 0xff));
-            return hex.toString();
+            return new String(Hex.encode(bytes));
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "AI 请求摘要生成失败");
         }

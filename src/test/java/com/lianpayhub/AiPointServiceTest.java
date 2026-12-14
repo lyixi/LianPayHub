@@ -128,8 +128,8 @@ class AiPointServiceTest {
         AiProviderConfig p = new AiProviderConfig("moacode", "MoaCode", "https://vendor.test/v1", null, "{}", "{}");
         when(catalogs.requireRates(p, "model-a")).thenReturn(new ObjectMapper().readTree(
                 "{\"prompt\":1,\"completion\":2,\"cacheHit\":0.1,\"cacheWrite\":0.5,\"requestCost\":0.001}"));
-        when(catalogs.currencyToPoints(p)).thenReturn(new BigDecimal("100"));
-        when(catalogs.multiplier(p)).thenReturn(new BigDecimal("1.5"));
+        when(catalogs.pointConfig(p)).thenReturn(new ObjectMapper().readTree(
+                "{\"currencyToPoints\":100,\"billingMultiplier\":1.5}"));
         return p;
     }
 

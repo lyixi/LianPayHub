@@ -8,9 +8,12 @@
   <link rel="icon" href="/brand/favicon.png" type="image/png">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./enterprise.css">
+  <script src="./app.js" defer></script>
+  <script src="./acedata.js" defer></script>
 </head>
 <body>
-  <div id="loginView" class="login-shell">
+  <div id="consoleStartup" class="console-startup" role="status">正在加载控制台…</div>
+  <div id="loginView" class="login-shell hidden">
     <section class="login-context">
       <a class="login-brand" href="/"><span class="console-mark"><i></i><i></i><i></i></span><span><b>懒一夕</b><small>LYIXI INTELLIGENCE</small></span></a>
       <div class="login-statement"><h1>业务控制台</h1></div>
@@ -119,7 +122,5 @@
       <div id="subModalFooter" class="modal-footer"></div>
     </div>
   </div>
-  <script src="./app.js"></script>
-  <script src="./acedata.js"></script>
 </body>
 </html>

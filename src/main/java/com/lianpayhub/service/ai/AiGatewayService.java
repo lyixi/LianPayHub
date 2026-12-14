@@ -48,7 +48,8 @@ public class AiGatewayService {
         if (!provider.isEnabled()) throw new BusinessException(ErrorCode.CONFLICT, "AI平台已停用");
         boolean extended = request.getResponseFormat() != null || request.getMessages() != null
                 || request.getMaxCompletionTokens() != null;
-        if (extended && !"moacode".equalsIgnoreCase(provider.getProviderCode()))
+        if (extended && !"moacode".equalsIgnoreCase(provider.getProviderCode())
+                && !"deepseek".equalsIgnoreCase(provider.getProviderCode()))
             throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "当前平台不支持所请求的聊天参数");
         String apiKey = platformApiKey(provider);
         if ("acedata".equalsIgnoreCase(provider.getProviderCode())) {
@@ -73,7 +74,7 @@ public class AiGatewayService {
             String input = request.getMessages() == null ? message : request.getMessages().stream()
                     .map(item -> item.content).collect(java.util.stream.Collectors.joining("\n"));
             return aiPointService.executeTokenPricedChat(userId, appId, provider, model, input, requestId,
-                    () -> extended ? adapter.chat(provider, apiKey, model, request)
+                    () -> extended ? adapter.chat(provider, apiKey, model, request, requestId)
                             : adapter.chat(provider, apiKey, model, message, stream, imageUrl));
         }
         return new AiChatResult(aiProviderRegistry.require(provider.getProviderCode())
@@ -165,7 +166,7 @@ public class AiGatewayService {
                 .filter(AppAiProviderSetting::isEnabled)
                 .filter(AppAiProviderSetting::isDefaultProvider)
                 .findFirst()
-                .orElseGet(() -> appAiProviderSettingRepository.findByAppIdOrderByIdAsc(appId).stream()
+                .orElseGet(() -> appSettings.stream()
                         .filter(AppAiProviderSetting::isEnabled).findFirst()
                         .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "APP 未配置可用 AI 平台")));
     }

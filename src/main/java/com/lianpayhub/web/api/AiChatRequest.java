@@ -28,6 +28,7 @@ public class AiChatRequest {
     @com.fasterxml.jackson.annotation.JsonProperty("max_completion_tokens")
     @com.fasterxml.jackson.annotation.JsonAlias({"max_tokens", "max_output_tokens"})
     @javax.validation.constraints.Min(1)
+    @Schema(description = "最大输出 token 数。DeepSeek 转发时使用 max_tokens", example = "8192")
     private Integer maxCompletionTokens;
 
     public static class Message {
@@ -56,7 +57,7 @@ public class AiChatRequest {
     public static class ResponseFormat {
         @NotBlank
         @javax.validation.constraints.Pattern(regexp = "json_object|json_schema")
-        @Schema(description = "MoaCode GPT 的 JSON 输出模式", allowableValues = {"json_object", "json_schema"}, example = "json_object")
+        @Schema(description = "DeepSeek 与 MoaCode GPT 支持 json_object。json_schema 由 MoaCode GPT 支持", allowableValues = {"json_object", "json_schema"}, example = "json_object")
         public String type;
 
         @com.fasterxml.jackson.annotation.JsonProperty("json_schema")

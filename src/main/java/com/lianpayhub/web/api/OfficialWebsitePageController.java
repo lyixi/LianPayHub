@@ -13,13 +13,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -34,29 +38,43 @@ public class OfficialWebsitePageController {
     private final WebsiteContentService content;
     private final ObjectMapper objectMapper;
     private final String publicBaseUrl;
+    private final OfficialWebsitePageCache cache;
 
     public OfficialWebsitePageController(WebsiteContentService content, ObjectMapper objectMapper,
+                                         OfficialWebsitePageCache cache,
                                          @Value("${lianpayhub.website.public-base-url:https://lyixi.com}") String publicBaseUrl) {
         this.content = content;
         this.objectMapper = objectMapper;
+        this.cache = cache;
         this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
     }
 
     @GetMapping(value = "/", produces = MediaType.TEXT_HTML_VALUE)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> home() {
+        return cache.get(OfficialWebsitePageCache.Page.HOME, this::renderHome);
+    }
+
+    private ResponseEntity<String> renderHome() {
         WebsiteSiteSettings site = content.siteSettings();
+        List<WebsiteProduct> products = content.publicProducts();
+        List<WebsiteArticle> articles = content.publicArticles(null);
         String name = site.getName();
         String description = site.getSeoDescription();
         Map<String, Object> organization = jsonLd("Organization");
         organization.put("name", name); organization.put("url", publicBaseUrl); organization.put("email", site.getEmail());
         if(hasText(site.getLogoUrl())) organization.put("logo",absoluteUrl(site.getLogoUrl()));
         return seoPage(text(site.getSeoTitle(),name), description, "/", site.getSocialImageUrl(), "website", organization,
-                "<main><h1>" + html(name) + "</h1>" + (hasText(description) ? "<p>" + html(description) + "</p>" : "") + directoryContent(false) + directoryContent(true) + "</main>");
+                "<main><h1>" + html(name) + "</h1>" + (hasText(description) ? "<p>" + html(description) + "</p>" : "") + productDirectory(products) + articleDirectory(articles) + "</main>",
+                bootstrap("/", site, products, articles, Collections.emptyList()), site);
     }
 
     @GetMapping(value = "/product/{slug}", produces = MediaType.TEXT_HTML_VALUE)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> product(@PathVariable String slug) {
         WebsiteProduct product = content.publicProduct(slug);
+        WebsiteSiteSettings site = content.siteSettings();
+        String path = "/product/" + product.getSlug();
         String description = text(product.getSummary(), product.getTagline());
         Map<String, Object> software = jsonLd("SoftwareApplication");
         software.put("name", product.getName()); software.put("description", description);
@@ -64,50 +82,67 @@ public class OfficialWebsitePageController {
         software.put("url", absoluteUrl("/product/" + product.getSlug()));
         if (hasText(product.getIconUrl())) software.put("image", absoluteUrl(product.getIconUrl()));
         if (hasText(product.getCoverUrl())) software.put("image", absoluteUrl(product.getCoverUrl()));
-        return seoPage(product.getName() + (hasText(product.getTagline()) ? "｜" + product.getTagline() : ""), description, "/product/" + product.getSlug(), product.getCoverUrl(), "website", software,
-                productFallback(product, description));
+        return seoPage(product.getName() + (hasText(product.getTagline()) ? "｜" + product.getTagline() : ""), description, path, product.getCoverUrl(), "website", software, productFallback(product, description),
+                bootstrap(path, site, content.publicProducts(), Collections.emptyList(), Collections.emptyList()), site);
     }
 
     @GetMapping(value = "/news/{slug}", produces = MediaType.TEXT_HTML_VALUE)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> article(@PathVariable String slug) {
         WebsiteArticle article = content.publicArticle(slug);
+        WebsiteSiteSettings site = content.siteSettings();
+        String path = "/news/" + article.getSlug();
         String title = text(article.getSeoTitle(), article.getTitle());
         String description = text(article.getSeoDescription(), article.getExcerpt());
         Map<String, Object> articleData = jsonLd("Article");
         articleData.put("headline", article.getTitle()); articleData.put("description", description);
         articleData.put("datePublished", article.getPublishedAt()); articleData.put("dateModified", article.getUpdatedAt());
         articleData.put("mainEntityOfPage", absoluteUrl("/news/" + article.getSlug()));
-        articleData.put("author", organizationReference()); articleData.put("publisher", organizationReference());
+        articleData.put("author", organizationReference(site)); articleData.put("publisher", organizationReference(site));
         if (hasText(article.getCoverUrl())) articleData.put("image", absoluteUrl(article.getCoverUrl()));
-        return seoPage(title, description, "/news/" + article.getSlug(), article.getCoverUrl(), "article", articleData,
-                articleFallback(article, description));
+        return seoPage(title, description, path, article.getCoverUrl(), "article", articleData, articleFallback(article, description),
+                bootstrap(path, site, content.publicProducts(), Collections.singletonList(article), Collections.emptyList()), site);
     }
 
     @GetMapping(value = {"/about", "/culture", "/page/{slug}"}, produces = MediaType.TEXT_HTML_VALUE)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> page(@PathVariable(required = false) String slug,
                                        javax.servlet.http.HttpServletRequest request) {
         String pageSlug = hasText(slug) ? slug : request.getRequestURI().substring(1);
         WebsitePage page = content.publicPage(pageSlug);
-        String title = text(page.getSeoTitle(), page.getTitle() + "｜" + content.siteSettings().getName());
+        WebsiteSiteSettings site = content.siteSettings();
+        String title = text(page.getSeoTitle(), page.getTitle() + "｜" + site.getName());
         String description = text(page.getSeoDescription(), page.getExcerpt());
         String publicPath = "about".equals(pageSlug) || "culture".equals(pageSlug) ? "/" + pageSlug : "/page/" + pageSlug;
         Map<String, Object> data = jsonLd("AboutPage");
         data.put("name", page.getTitle()); data.put("description", description);
-        data.put("url", absoluteUrl(publicPath)); data.put("isPartOf", organizationReference());
+        data.put("url", absoluteUrl(publicPath)); data.put("isPartOf", organizationReference(site));
         if (hasText(page.getCoverUrl())) data.put("image", absoluteUrl(page.getCoverUrl()));
         return seoPage(title, description, publicPath, page.getCoverUrl(), "website", data,
-                pageFallback(page, description));
+                pageFallback(page, description),
+                bootstrap(publicPath, site, content.publicProducts(), Collections.emptyList(), Collections.singletonList(page)), site);
     }
 
     @GetMapping(value = {"/product", "/news"}, produces = MediaType.TEXT_HTML_VALUE)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> directory(javax.servlet.http.HttpServletRequest request) {
         boolean news = request.getRequestURI().startsWith("/news");
+        return cache.get(news ? OfficialWebsitePageCache.Page.NEWS : OfficialWebsitePageCache.Page.PRODUCTS,
+                () -> renderDirectory(news));
+    }
+
+    private ResponseEntity<String> renderDirectory(boolean news) {
         WebsiteSiteSettings site=content.siteSettings();
         String heading=news?site.getNewsHeading():site.getProductsHeading();
         String description=news?site.getNewsIntro():site.getProductsIntro();
+        List<WebsiteProduct> products = content.publicProducts();
+        List<WebsiteArticle> articles = news ? content.publicArticles(null) : Collections.emptyList();
+        String path = news ? "/news" : "/product";
         return seoPage((hasText(heading)?heading+"｜":"")+site.getName(),description,
-                news ? "/news" : "/product",null,"website",null,
-                "<main>"+(hasText(heading)?"<h1>"+html(heading)+"</h1>":"")+directoryContent(news)+"</main>");
+                path,null,"website",null,
+                "<main>" + (hasText(heading) ? "<h1>" + html(heading) + "</h1>" : "")
+                        + (news ? articleDirectory(articles) : productDirectory(products)) + "</main>",
+                bootstrap(path, site, products, articles, Collections.emptyList()), site);
     }
 
     @ExceptionHandler(BusinessException.class)
@@ -152,8 +187,8 @@ public class OfficialWebsitePageController {
 
     // Select the shell before body parsing; API latency must not expose the text fallback.
     private ResponseEntity<String> seoPage(String title, String description, String path, String image, String type,
-                                           Map<String, Object> structuredData, String fallback) {
-        WebsiteSiteSettings site=content.siteSettings();
+                                           Map<String, Object> structuredData, String fallback, String bootstrap,
+                                           WebsiteSiteSettings site) {
         if(!hasText(image))image=site.getSocialImageUrl();
         String page = websiteShell()
                 .replaceAll("(?s)<title>.*?</title>", "")
@@ -177,7 +212,7 @@ public class OfficialWebsitePageController {
                 + "#seo-content{max-width:1120px;margin:auto;padding:48px 24px;line-height:1.8;overflow-wrap:anywhere}"
                 + "#seo-content img{max-width:100%;height:auto}#seo-content table{display:block;overflow:auto}"
                 + "#seo-content a{text-decoration:underline}</style>");
-        head.append("<script id=\"site-bootstrap\" type=\"application/json\">").append(bootstrap(path,site)).append("</script>");
+        head.append("<script id=\"site-bootstrap\" type=\"application/json\">").append(bootstrap).append("</script>");
         String html = page.replace("<html ","<html data-site-theme=\""+("forest".equals(site.getThemeKey())?"forest":"graphite")
                 +"\" data-markdown-theme=\""+html(site.getMarkdownTheme())+"\" ").replace("</head>", head + "</head>");
         if (hasText(fallback)) html = html.replace("</body>", "<div id=\"seo-content\"><nav><a href=\"/\">首页</a> · <a href=\"/product\">产品</a> · <a href=\"/news\">动态</a></nav>" + fallback + "</div></body>");
@@ -185,14 +220,14 @@ public class OfficialWebsitePageController {
     }
 
     /** Same public projections as /api/site/v1; never embed internal product appId or drafts. */
-    private String bootstrap(String path,WebsiteSiteSettings site) {
+    private String bootstrap(String path, WebsiteSiteSettings site, List<WebsiteProduct> products,
+                             List<WebsiteArticle> articles, List<WebsitePage> pages) {
         Map<String,Object> initial=new LinkedHashMap<>();
-        initial.put("path",path);initial.put("site",site);
-        initial.put("products",content.publicProducts().stream().map(PublicWebsiteProduct::from).collect(java.util.stream.Collectors.toList()));
-        initial.put("articles",("/".equals(path)||"/news".equals(path))?content.publicArticles(null):
-                path.startsWith("/news/")?java.util.Collections.singletonList(content.publicArticle(path.substring(6))):java.util.Collections.emptyList());
-        initial.put("pages",("/about".equals(path)||"/culture".equals(path)||path.startsWith("/page/"))?
-                java.util.Collections.singletonList(content.publicPage(path.startsWith("/page/")?path.substring(6):path.substring(1))):java.util.Collections.emptyList());
+        initial.put("path",path);
+        initial.put("site",site);
+        initial.put("products", products.stream().map(PublicWebsiteProduct::from).collect(Collectors.toList()));
+        initial.put("articles", articles);
+        initial.put("pages", pages);
         try {
             // An inert JSON script still needs HTML-safe escaping: </script> must not terminate it.
             return objectMapper.writeValueAsString(initial).replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
@@ -201,11 +236,12 @@ public class OfficialWebsitePageController {
     }
 
     private String websiteShell() {
-        try { return StreamUtils.copyToString(new ClassPathResource("static/official-ui/index.html").getInputStream(), StandardCharsets.UTF_8); }
-        catch (IOException exception) { throw new IllegalStateException("官网静态页面不存在，请先构建并部署前端", exception); }
+        try (java.io.InputStream stream = OfficialWebsitePageCache.SHELL.getInputStream()) {
+            return StreamUtils.copyToString(stream, StandardCharsets.UTF_8);
+        } catch (IOException exception) { throw new IllegalStateException("官网静态页面不存在，请先构建并部署前端", exception); }
     }
     private Map<String, Object> jsonLd(String type) { Map<String, Object> data = new LinkedHashMap<>(); data.put("@context", "https://schema.org"); data.put("@type", type); return data; }
-    private Map<String, Object> organizationReference() { Map<String, Object> data = new LinkedHashMap<>(); data.put("@type", "Organization"); data.put("name", content.siteSettings().getName()); data.put("url", publicBaseUrl); return data; }
+    private Map<String, Object> organizationReference(WebsiteSiteSettings site) { Map<String, Object> data = new LinkedHashMap<>(); data.put("@type", "Organization"); data.put("name", site.getName()); data.put("url", publicBaseUrl); return data; }
     private String productFallback(WebsiteProduct product, String description) {
         StringBuilder fallback = new StringBuilder("<main id=\"seo-product-fallback\"><article><h1>")
                 .append(html(product.getName())).append("</h1>");
@@ -246,12 +282,18 @@ public class OfficialWebsitePageController {
         return fallback.append("</article></main>").toString();
     }
 
-    private String directoryContent(boolean news) {
-        StringBuilder links = new StringBuilder("<section><h2>").append(news ? "产品动态" : "全部产品").append("</h2><ul>");
-        if (news) {
-            for (WebsiteArticle article : content.publicArticles(null)) appendDirectoryItem(links, "/news/" + article.getSlug(), article.getTitle(), article.getExcerpt());
-        } else {
-            for (WebsiteProduct product : content.publicProducts()) appendDirectoryItem(links, "/product/" + product.getSlug(), product.getName(), text(product.getSummary(), product.getTagline()));
+    private String articleDirectory(List<WebsiteArticle> articles) {
+        StringBuilder links = new StringBuilder("<section><h2>产品动态</h2><ul>");
+        for (WebsiteArticle article : articles) {
+            appendDirectoryItem(links, "/news/" + article.getSlug(), article.getTitle(), article.getExcerpt());
+        }
+        return links.append("</ul></section>").toString();
+    }
+
+    private String productDirectory(List<WebsiteProduct> products) {
+        StringBuilder links = new StringBuilder("<section><h2>全部产品</h2><ul>");
+        for (WebsiteProduct product : products) {
+            appendDirectoryItem(links, "/product/" + product.getSlug(), product.getName(), text(product.getSummary(), product.getTagline()));
         }
         return links.append("</ul></section>").toString();
     }

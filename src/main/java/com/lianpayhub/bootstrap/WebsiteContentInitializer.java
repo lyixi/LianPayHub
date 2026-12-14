@@ -2,6 +2,7 @@ package com.lianpayhub.bootstrap;
 
 import com.lianpayhub.domain.website.*;
 import com.lianpayhub.repository.*;
+import com.lianpayhub.service.website.WebsiteContentRevision;
 import org.springframework.boot.*;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,9 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class WebsiteContentInitializer implements ApplicationRunner {
     private final WebsiteProductRepository products; private final WebsiteArticleRepository articles;
     private final WebsitePageRepository pages; private final WebsiteSiteSettingsRepository settings;
-    public WebsiteContentInitializer(WebsiteProductRepository products,WebsiteArticleRepository articles,WebsitePageRepository pages,WebsiteSiteSettingsRepository settings){this.products=products;this.articles=articles;this.pages=pages;this.settings=settings;}
+    private final WebsiteContentRevision revision;
+    public WebsiteContentInitializer(WebsiteProductRepository products,WebsiteArticleRepository articles,WebsitePageRepository pages,WebsiteSiteSettingsRepository settings,WebsiteContentRevision revision){this.products=products;this.articles=articles;this.pages=pages;this.settings=settings;this.revision=revision;}
 
     @Override @Transactional public void run(ApplicationArguments args){
+        revision.beginChange();
         if(settings.count()==0)settings.save(defaultSettings());
         seedPages();
         if(products.count()==0)seedProducts();

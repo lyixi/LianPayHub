@@ -1,20 +1,50 @@
 package com.lianpayhub;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.lianpayhub.service.website.WebsiteContentService;
+import com.lianpayhub.web.api.OfficialWebsitePageController;
+import java.util.Collections;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @MySqlIntegrationTest
 @SpringBootTest(properties = {"lianpayhub.test.production-migrations=true",
-        "spring.main.banner-mode=off", "logging.level.root=WARN"})
+        "lianpayhub.website.page-cache-enabled=true", "spring.main.banner-mode=off", "logging.level.root=WARN"})
 class ProductionMigrationIntegrationTest {
     @Autowired private Flyway flyway;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper mapper;
+    @Autowired private OfficialWebsitePageController website;
+    @Autowired private WebsiteContentService websiteContent;
+    @Autowired private PlatformTransactionManager transactions;
+
+    @Test void pageCacheTracksCommittedChangesAcrossRequests() {
+        String original = websiteContent.siteSettings().getSeoTitle();
+        ResponseEntity<String> initial = website.home();
+        assertSame(initial, website.home());
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            websiteContent.patchAutomationSite(Collections.singletonMap("seoTitle", "reverted home title"));
+            status.setRollbackOnly();
+        });
+        assertSame(initial, website.home());
+        try {
+            websiteContent.patchAutomationSite(Collections.singletonMap("seoTitle", "committed home title"));
+            ResponseEntity<String> updated = website.home();
+            assertTrue(updated.getBody().contains("<title>committed home title</title>"));
+            assertSame(updated, website.home());
+        } finally {
+            websiteContent.patchAutomationSite(Collections.singletonMap("seoTitle", original == null ? "" : original));
+        }
+    }
 
     @Test void freshDatabaseMigratesAndValidatesWithoutHibernateSchemaUpdate() {
         assertEquals(0, flyway.info().pending().length);

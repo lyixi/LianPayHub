@@ -396,6 +396,8 @@ public class FullWorkflowIntegrationTest {
         Long configFileId = longValue(uploadConfig, "/data/id");
         assertEquals("/settings/config.json", text(uploadConfig, "/data/virtualPath"));
         assertEquals("CONFIG", text(uploadConfig, "/data/fileCategory"));
+        assertEquals("0f4f87db4567232a7f1756aa1534ec1314777b39c3bf5209f87cf9739321cddc",
+                text(uploadConfig, "/data/checksum"));
         assertEquals(1L, longValue(uploadConfig, "/data/version").longValue());
 
         // 同路径覆盖写入，version 自增，id 不变
@@ -404,6 +406,8 @@ public class FullWorkflowIntegrationTest {
         assertCode(overwrittenConfig, 0);
         assertEquals(configFileId.longValue(), longValue(overwrittenConfig, "/data/id").longValue());
         assertEquals(2L, longValue(overwrittenConfig, "/data/version").longValue());
+        assertEquals("db4a4b6a9f8a6b562294371d4315bb2179f3a13f36c2db630aa6268bc8ecf58c",
+                text(overwrittenConfig, "/data/checksum"));
 
         // 上传有效图片（最小 1×1 PNG）
         JsonNode uploadPng = syncUpload(appUserToken, "/images/icon.png", "icon.png",

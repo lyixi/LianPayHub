@@ -1401,14 +1401,19 @@ function currentPage(view) {
   return typeof state.pageByView[view] === "number" ? state.pageByView[view] : 0;
 }
 
+function showConsoleView(signedIn) {
+  $("loginView").classList.toggle("hidden", signedIn);
+  $("appView").classList.toggle("hidden", !signedIn);
+  var startup = $("consoleStartup");
+  if (startup) startup.classList.add("hidden");
+}
+
 function showLogin() {
-  $("loginView").classList.remove("hidden");
-  $("appView").classList.add("hidden");
+  showConsoleView(false);
 }
 
 function showApp() {
-  $("loginView").classList.add("hidden");
-  $("appView").classList.remove("hidden");
+  showConsoleView(true);
   switchView(state.view);
   loadApps().catch(function (err) { toast(err.message); });
 }
@@ -1558,6 +1563,8 @@ function renderCommerce() {
 function setBusy(busy) {
   var refreshBtn = $("refreshBtn");
   if (refreshBtn) refreshBtn.disabled = !!busy;
+  var analyticsButton = $("analyticsGenerateBtn");
+  if (analyticsButton) analyticsButton.disabled = !!busy || analyticsButton.getAttribute("aria-busy") === "true";
 }
 
 function openModal(title, body, footer, extraClass) {
@@ -1680,30 +1687,29 @@ function confirmRiskAction() {
   if (typeof state.pendingRiskAction === "function") state.pendingRiskAction();
 }
 
+function dashboardAnalytics(filters) {
+  return api("/admin/reports/analytics" + queryString({
+    appId: filters.appId,
+    granularity: filters.granularity || "DAY",
+    metric: filters.metric || "PAID_AMOUNT",
+    periods: filters.periods || "30"
+  }));
+}
+
 function renderDashboard() {
   var filters = queryFilters("dashboard");
-  var appId = filters.appId || "";
-  var granularity = filters.granularity || "DAY";
-  var metricName = filters.metric || "PAID_AMOUNT";
-  var periods = filters.periods || "30";
-  var analyticsPath = "/admin/reports/analytics" + queryString({
-    appId: appId,
-    granularity: granularity,
-    metric: metricName,
-    periods: periods
-  });
   return Promise.all([
     api("/admin/reports/overview" + queryString({appId: state.appScope})),
     api("/admin/reports/trend" + queryString({days: 14, appId: state.appScope})),
     api("/admin/reports/payment-summary" + queryString({appId: state.appScope})),
-    api(analyticsPath)
+    dashboardAnalytics(filters)
   ]).then(function (res) {
     var overview = res[0], trend = res[1], summary = res[2] || {}, analytics = res[3] || {};
     var analyticsBar = '<div class="toolbar analytics-toolbar">' +
-      select("analyticsGranularityFilter", "粒度", analyticsGranularityOptions(), granularity) +
-      select("analyticsMetricFilter", "指标", analyticsMetricOptions(), metricName) +
-      input("analyticsPeriodsFilter", "周期数", periods, "number") +
-      '<button class="secondary" type="button" onclick="applyAnalyticsFilter()">生成统计</button>' +
+      select("analyticsGranularityFilter", "粒度", analyticsGranularityOptions(), filters.granularity || "DAY") +
+      select("analyticsMetricFilter", "指标", analyticsMetricOptions(), filters.metric || "PAID_AMOUNT") +
+      input("analyticsPeriodsFilter", "周期数", filters.periods || "30", "number") +
+      '<button id="analyticsGenerateBtn" class="secondary" type="button" onclick="applyAnalyticsFilter(this)">生成统计</button>' +
       "</div>";
     $("dashboard").innerHTML =
       '<section class="operations-banner"><div><span class="operations-label"><i></i> SYSTEM OPERATIONAL</span>' +
@@ -1719,7 +1725,7 @@ function renderDashboard() {
       metric("收入(元)", formatMoney(overview.paidAmountCents)) +
       metric("启动", overview.launchCount) +
       "</div>" +
-      panel("统计分析", analyticsBar + renderAnalyticsChart(analytics), "analytics-panel") +
+      panel("统计分析", analyticsBar + '<div id="dashboardAnalyticsChart">' + renderAnalyticsChart(analytics) + '</div>', "analytics-panel") +
       '<div class="dashboard-pair">' +
         panel("近 14 天趋势", table([
           { title: "日期", key: "date" },
@@ -1749,13 +1755,28 @@ function metric(label, value) {
   return '<div class="metric"><div class="label">' + label + '</div><div class="value">' + formatValue(value) + '</div><div class="metric-halo" aria-hidden="true"></div></div>';
 }
 
-function applyAnalyticsFilter() {
+function applyAnalyticsFilter(button) {
   setFilters("dashboard", {
     granularity: $("analyticsGranularityFilter").value,
     metric: $("analyticsMetricFilter").value,
     periods: $("analyticsPeriodsFilter").value
   });
-  renderDashboard();
+  var filters = queryFilters("dashboard");
+  var chart = $("dashboardAnalyticsChart");
+  button.setAttribute("aria-busy", "true");
+  button.disabled = true;
+  return dashboardAnalytics(filters).then(function (analytics) {
+    if (chart.isConnected && state.view === "dashboard" && state.appScope === filters.appId) {
+      chart.innerHTML = renderAnalyticsChart(analytics || {});
+    }
+  }).catch(function (err) {
+    if (chart.isConnected && state.view === "dashboard" && state.appScope === filters.appId) {
+      toast(err.message);
+    }
+  }).then(function () {
+    button.removeAttribute("aria-busy");
+    button.disabled = $("refreshBtn").disabled;
+  });
 }
 
 function renderAnalyticsChart(data) {

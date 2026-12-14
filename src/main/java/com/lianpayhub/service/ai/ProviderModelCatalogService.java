@@ -1,5 +1,8 @@
 package com.lianpayhub.service.ai;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -8,6 +11,7 @@ import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.*;
 import com.lianpayhub.repository.*;
 import com.lianpayhub.service.ai.provider.MoacodeEndpoints;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -47,13 +51,14 @@ public class ProviderModelCatalogService {
     }
     public List<JsonNode> models(AiProviderConfig platform) {
         AiModelCatalogSnapshot snapshot = snapshots.findById(platform.getId()).orElse(null);
+        return models(platform, snapshot);
+    }
+    private List<JsonNode> models(AiProviderConfig platform, AiModelCatalogSnapshot snapshot) {
         if (snapshot == null || snapshot.getModelsJson() == null) return Collections.emptyList();
         try {
             List<JsonNode> models = new ArrayList<JsonNode>();
             for (JsonNode model : mapper.readTree(snapshot.getModelsJson())) {
-                // Previously cached MoaCode rates already contain the original amounts.
-                if ("moacode".equalsIgnoreCase(platform.getProviderCode()) && model.path("rates").isObject())
-                    ((ObjectNode) model.get("rates")).put("currency", "CNY");
+                normalizeRates(platform, model.path("rates"));
                 models.add(model);
             }
             return models;
@@ -64,16 +69,77 @@ public class ProviderModelCatalogService {
     }
 
     public JsonNode requireRates(AiProviderConfig platform, String name, String type) {
-        for (JsonNode model : models(platform)) {
-            if (name.equals(model.path("id").asText()) && type.equals(model.path("type").asText("chat"))
-                    && model.path("rates").isObject() && modelUsable(platform, model)) return model.path("rates");
+        AiModelCatalogSnapshot snapshot = snapshots.findById(platform.getId()).orElse(null);
+        if (snapshot != null && snapshot.getModelsJson() != null) {
+            String json = snapshot.getModelsJson();
+            try (JsonParser parser = mapper.getFactory().createParser(json)) {
+                if (parser.nextToken() == JsonToken.START_ARRAY
+                        && !mapper.isEnabled(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                        && !mapper.isEnabled(DeserializationFeature.USE_LONG_FOR_INTS)
+                        && !mapper.isEnabled(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)) {
+                    JsonNode rates = null;
+                    JsonToken token;
+                    while ((token = parser.nextToken()) != JsonToken.END_ARRAY) {
+                        if (token == null) throw new IOException("Unclosed model catalog");
+                        if (rates != null || token != JsonToken.START_OBJECT) {
+                            // Validate the entire array before charging, without allocating the remaining model trees.
+                            parser.skipChildren();
+                            continue;
+                        }
+                        int start = (int) parser.getTokenLocation().getCharOffset();
+                        if (mightMatchId(parser, name)) {
+                            int end = (int) parser.getCurrentLocation().getCharOffset();
+                            JsonNode model = mapper.readTree(json.substring(start, end));
+                            if (matchesModel(platform, name, type, model)) rates = model.path("rates");
+                        }
+                    }
+                    if (mapper.isEnabled(DeserializationFeature.FAIL_ON_TRAILING_TOKENS) && parser.nextToken() != null)
+                        throw new IOException("Trailing model catalog content");
+                    if (rates != null) return normalizeRates(platform, rates);
+                } else {
+                    for (JsonNode model : models(platform, snapshot)) {
+                        if (matchesModel(platform, name, type, model)) return model.path("rates");
+                    }
+                }
+            } catch (IOException ex) {
+                throw new BusinessException(ErrorCode.SERVER_ERROR, "模型价格目录读取失败");
+            }
         }
         throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "模型价格尚未同步，暂不可计费调用");
+    }
+    private boolean mightMatchId(JsonParser parser, String name) throws IOException {
+        boolean matches = name.isEmpty();
+        JsonToken token;
+        while ((token = parser.nextToken()) != JsonToken.END_OBJECT) {
+            if (token != JsonToken.FIELD_NAME) throw new IOException("Invalid model catalog object");
+            boolean id = "id".equals(parser.currentName());
+            JsonToken value = parser.nextToken();
+            // Legacy non-string ids are evaluated using JsonNode.asText on the candidate object.
+            // The last occurrence wins, as it does when reading the object as a tree.
+            if (id) matches = value != JsonToken.VALUE_STRING || name.equals(parser.getText());
+            parser.skipChildren();
+        }
+        return matches;
+    }
+    private boolean matchesModel(AiProviderConfig platform, String name, String type, JsonNode model) {
+        return name.equals(model.path("id").asText()) && type.equals(model.path("type").asText("chat"))
+                && model.path("rates").isObject() && modelUsable(platform, model);
+    }
+    private JsonNode normalizeRates(AiProviderConfig platform, JsonNode rates) {
+        // Older MoaCode snapshots already contain the original CNY amounts.
+        if ("moacode".equalsIgnoreCase(platform.getProviderCode()) && rates.isObject())
+            ((ObjectNode) rates).put("currency", "CNY");
+        return rates;
     }
     public boolean modelUsable(AiProviderConfig platform, JsonNode model) {
         if (!"moacode".equals(platform.getProviderCode())) return true;
         try {
-            JsonNode config = mapper.readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson());
+            return modelUsable(platform, model, platformConfig(platform));
+        } catch (BusinessException ex) { return false; }
+    }
+    boolean modelUsable(AiProviderConfig platform, JsonNode model, JsonNode config) {
+        if (!"moacode".equals(platform.getProviderCode())) return true;
+        try {
             String family = MoacodeEndpoints.family(model.path("id").asText());
             String path = MoacodeEndpoints.path(config, family);
             if (model.has("upstreamPath")) return path.equals(model.path("upstreamPath").asText());
@@ -84,25 +150,37 @@ public class ProviderModelCatalogService {
     }
 
     public JsonNode pointConfig(AiProviderConfig platform) {
+        return pointConfig(platform, platformConfig(platform));
+    }
+    JsonNode platformConfig(AiProviderConfig platform) {
         try {
-            JsonNode config = mapper.readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson());
-            if (config.path("modelPointPricing").isObject()) return config.path("modelPointPricing");
-            ObjectNode fallback = mapper.createObjectNode();
-            JsonNode legacy = config.path("tokenPricing");
-            if (legacy.path("billingMultiplier").isNumber()) fallback.set("billingMultiplier", legacy.get("billingMultiplier"));
-            BigDecimal pointValue = legacy.path("pointValueCny").isNumber() ? legacy.get("pointValueCny").decimalValue() : null;
-            if ("deepseek".equals(platform.getProviderCode()) && pointValue != null && pointValue.signum() > 0)
-                fallback.put("currencyToPoints", BigDecimal.ONE.divide(pointValue, 12, java.math.RoundingMode.HALF_UP));
-            return fallback;
+            return mapper.readTree(platform.getConfigJson() == null ? "{}" : platform.getConfigJson());
+        } catch (IOException ex) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "AI 点数配置格式错误");
         }
-        catch (Exception ex) { throw new BusinessException(ErrorCode.BAD_REQUEST, "AI 点数配置格式错误"); }
+    }
+    JsonNode pointConfig(AiProviderConfig platform, JsonNode config) {
+        if (config.path("modelPointPricing").isObject()) return config.path("modelPointPricing");
+        ObjectNode fallback = mapper.createObjectNode();
+        JsonNode legacy = config.path("tokenPricing");
+        if (legacy.path("billingMultiplier").isNumber()) fallback.set("billingMultiplier", legacy.get("billingMultiplier"));
+        BigDecimal pointValue = legacy.path("pointValueCny").isNumber() ? legacy.path("pointValueCny").decimalValue() : null;
+        if ("deepseek".equals(platform.getProviderCode()) && pointValue != null && pointValue.signum() > 0)
+            fallback.put("currencyToPoints", BigDecimal.ONE.divide(pointValue, 12, java.math.RoundingMode.HALF_UP));
+        return fallback;
     }
     public BigDecimal currencyToPoints(AiProviderConfig platform) {
-        JsonNode value = pointConfig(platform).path("currencyToPoints");
+        return currencyToPoints(pointConfig(platform));
+    }
+    static BigDecimal currencyToPoints(JsonNode pricing) {
+        JsonNode value = pricing.path("currencyToPoints");
         return value.isNumber() ? value.decimalValue() : new BigDecimal("100");
     }
     public BigDecimal multiplier(AiProviderConfig platform) {
-        JsonNode value = pointConfig(platform).path("billingMultiplier");
+        return multiplier(pointConfig(platform));
+    }
+    static BigDecimal multiplier(JsonNode pricing) {
+        JsonNode value = pricing.path("billingMultiplier");
         return value.isNumber() ? value.decimalValue() : new BigDecimal("1.5");
     }
     public Map<String, Object> status(Long platformId) {
@@ -110,13 +188,14 @@ public class ProviderModelCatalogService {
         AiModelCatalogSnapshot snapshot = snapshots.findById(platformId).orElse(null);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("platformId", platformId);
-        result.put("models", models(platform));
+        result.put("models", models(platform, snapshot));
         result.put("lastSuccessAt", snapshot == null ? null : snapshot.getLastSuccessAt());
         result.put("lastAttemptAt", snapshot == null ? null : snapshot.getLastAttemptAt());
         result.put("lastError", snapshot == null ? null : snapshot.getLastError());
         result.put("usingPreviousCatalog", snapshot != null && snapshot.getLastError() != null && snapshot.getModelsJson() != null);
-        result.put("currencyToPoints", currencyToPoints(platform));
-        result.put("billingMultiplier", multiplier(platform));
+        JsonNode pricing = pointConfig(platform);
+        result.put("currencyToPoints", currencyToPoints(pricing));
+        result.put("billingMultiplier", multiplier(pricing));
         return result;
     }
     /** Network and validation complete before replacing the snapshot in a short repository transaction. */
