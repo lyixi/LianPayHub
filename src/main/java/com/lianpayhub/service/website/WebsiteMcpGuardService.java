@@ -95,6 +95,7 @@ public class WebsiteMcpGuardService {
         if(name.startsWith("leads_"))return "website_lead";
         if(name.equals("media_get")||name.equals("media_list")||name.equals("media_update")||name.equals("media_delete")||name.equals("media_upload"))return "website_media";
         if(name.startsWith("site_"))return "website_site_settings";
+        if(name.startsWith("redirects_"))return "website_redirect";
         return null;
     }
     private String column(String name){return name.equals("releases_activate")||name.equals("releases_deactivate")||name.startsWith("products_")||name.startsWith("articles_")||name.startsWith("pages_")?"slug":"id";}

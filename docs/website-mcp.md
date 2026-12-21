@@ -1,5 +1,11 @@
 # 官网 MCP
 
+## 旧站链接迁移
+
+站点级 Key 可分别授权 `redirects.read`、`redirects.create`、`redirects.update` 和 `redirects.delete`。对应工具为 `redirects_list`、`redirects_get`、`redirects_create`、`redirects_update` 和 `redirects_delete`。链接跳转与 `/admin` 使用同一份规则。更新支持只提交变化的字段，启停使用 `enabled`，修改与删除须提供 `expectedRevision`。
+
+Agent 可从旧站公开 sitemap、栏目链接或管理员提供的访问统计整理旧 URL，对照新站 sitemap 和已发布内容逐条匹配。使用访问统计才能按流量判断常用程度。写入前读取已有规则去重，只有明确匹配的目标才创建跳转，待核对的规则可用 `enabled: false` 暂存。旧链接查询参数会精确匹配，参数顺序不影响匹配。
+
 连接地址为站点根地址加 `/mcp/website`，测试环境为 `http://claw.iwxyi.com:8888/mcp/website`。使用 `Authorization: Bearer <API_KEY>`，生产环境通过 HTTPS 访问。服务器采用 MCP Streamable HTTP 的无会话 JSON 响应模式，协议版本 `2025-03-26`；GET 返回 405，POST 支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`。不提供独立 SSE 推送，也不运行 Agent。
 
 ## 发现与权限
@@ -10,6 +16,7 @@
 | --- | --- |
 | `products_*`、`articles_*`、`pages_*` | 列表、读取、创建草稿、局部修改、发布/撤回、删除 |
 | `site_read`、`site_update` | 读取与局部修改站点设置、主题及首页内容 |
+| `redirects_*` | 列表、读取、新建、修改、启停及删除旧链接跳转 |
 | `leads_list`、`leads_get`、`leads_update` | 查询咨询；状态 NEW、PROCESSING、CLOSED |
 | `media_list/get/update/delete/references` | 资源元数据、SHA-256、引用检查和删除保护 |
 | `media_formats` | 获取当前下载文件、图片、视频扩展名目录；只读，无需幂等键 |

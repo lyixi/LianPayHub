@@ -13,6 +13,7 @@ const groups: [string, [string, string][]][] = [
   ["页面", [["pages.read", "读取"], ["pages.create", "新增"], ["pages.update", "修改"], ["pages.delete", "删除"], ["pages.publish", "发布/撤回"]]],
   ["资源", [["media.read", "读取"], ["media.upload", "上传"], ["media.update", "修改"], ["media.delete", "删除"]]],
   ["站点", [["site.read", "读取"], ["site.update", "修改"]]],
+  ["链接跳转", [["redirects.read", "读取"], ["redirects.create", "新增"], ["redirects.update", "修改与启停"], ["redirects.delete", "删除"]]],
   ["版本发布", [["releases.read", "读取"], ["releases.create", "新增"], ["releases.activate", "启用/回退/撤下"], ["releases.delete", "删除"]]],
   ["咨询线索", [["leads.read", "读取"], ["leads.update", "处理"]]],
   ["调用记录", [["audit.read", "读取自身记录"]]],

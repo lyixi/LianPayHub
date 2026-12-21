@@ -3,13 +3,14 @@
 import { closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowRight, BookOpen, Boxes, Check, ChevronDown, ChevronRight, ChevronUp, Clipboard, ExternalLink, FileArchive, FileText, GripVertical, Home, ImageIcon, KeyRound, LayoutDashboard, LogOut, Menu, MessageSquare, Pencil, Plus, Save, Settings, Trash2, Upload, X } from "lucide-react";
+import { ArrowRight, BookOpen, Boxes, Check, ChevronDown, ChevronRight, ChevronUp, Clipboard, ExternalLink, FileArchive, FileText, GripVertical, Home, ImageIcon, KeyRound, Link2, LayoutDashboard, LogOut, Menu, MessageSquare, Pencil, Plus, Save, Settings, Trash2, Upload, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Glass } from "./glass";
 import { AdminSaveActions } from "./admin-save-actions";
 import { AdminHint } from "./admin-hint";
 import { WebsiteSettings } from "./website-settings";
+import { WebsiteRedirects } from "./website-redirects";
 import { WebsiteAutomationKeys } from "./website-automation-keys";
 import { ProductIcon } from "./product-icon";
 import { getProductCoverUrl, type Article, type ContentPage, type Product, type ProductAction, type SiteContent } from "@/lib/site-api";
@@ -21,8 +22,8 @@ const RichTextEditor = dynamic(() => import("./rich-text-editor").then(module =>
 
 type Lead = { id: number; name: string; contact: string; subject?: string; message: string; status: string; createdAt?: string };
 type Media = { id: number; url: string; fileName: string; contentType: string; sizeBytes: number; sha256?: string; title?: string; altText?: string; description?: string; createdAt?: string };
-type Tab = "dashboard" | "products" | "posts" | "pages" | "media" | "content" | "leads" | "settings" | "automation";
-const nav: [Tab, string, React.ElementType][] = [["dashboard","工作台",LayoutDashboard],["content","首页内容",Home],["products","产品管理",Boxes],["posts","文章管理",FileText],["pages","独立页面",BookOpen],["media","媒体库",ImageIcon],["leads","咨询线索",MessageSquare],["automation","API Key",KeyRound],["settings","站点设置",Settings]];
+type Tab = "dashboard" | "products" | "posts" | "pages" | "media" | "content" | "leads" | "settings" | "automation" | "redirects";
+const nav: [Tab, string, React.ElementType][] = [["dashboard","工作台",LayoutDashboard],["content","首页内容",Home],["products","产品管理",Boxes],["posts","文章管理",FileText],["pages","独立页面",BookOpen],["media","媒体库",ImageIcon],["leads","咨询线索",MessageSquare],["redirects","链接跳转",Link2],["automation","API Key",KeyRound],["settings","站点设置",Settings]];
 
 async function request<T>(path: string, token: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string,string> = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...((options.headers || {}) as Record<string,string>) };
@@ -264,6 +265,7 @@ export function AdminConsole() {
   {tab==="content"&&site&&<section className="admin-view content-admin-view"><HomeContentEditor site={site} products={products} posts={posts} media={media} onUpload={uploadMedia} onSave={async payload=>{setSite(await request<SiteContent>("/admin/website/site",token,{method:"PUT",body:JSON.stringify(payload)}));notify("首页内容已更新")}}/></section>}
   {tab==="leads"&&<section className="admin-view"><div className="lead-grid">{leads.map(lead=><div className="admin-card lead-item" key={lead.id}><span className={`admin-status ${lead.status==="NEW"?"is-live":""}`}>{lead.status}</span><h3>{lead.name} · {lead.subject||"官网咨询"}</h3><p>{lead.message}</p><a href={`mailto:${lead.contact}`}>{lead.contact}</a><div><button onClick={async()=>{await request(`/admin/website/leads/${lead.id}/status`,token,{method:"PATCH",body:JSON.stringify({status:"PROCESSING"})});load()}}>开始跟进</button><button onClick={async()=>{await request(`/admin/website/leads/${lead.id}/status`,token,{method:"PATCH",body:JSON.stringify({status:"CLOSED"})});load()}}>关闭</button></div></div>)}</div></section>}
   {tab==="settings"&&site&&<section className="admin-view"><WebsiteSettings site={site} media={media} onUpload={uploadMedia} onSave={async payload=>{const saved=await request<SiteContent>("/admin/website/site",token,{method:"PUT",body:JSON.stringify(payload)});setSite(saved);document.documentElement.dataset.markdownTheme=saved.markdownTheme||"classic";notify("站点设置已保存")}}/></section>}
+  {tab==="redirects"&&<WebsiteRedirects token={token} request={request} notify={notify}/>}
   {tab==="automation"&&<WebsiteAutomationKeys token={token} notify={notify}/>}
   </main>{editing!==undefined&&<ProductEditor item={editing} media={media} downloadExtensions={formats.downloadExtensions} onUploadMedia={uploadMedia} onClose={()=>setEditing(undefined)} onSave={saveProduct}/>} {editingPost!==undefined&&<ArticleEditor item={editingPost} media={media} onUploadMedia={uploadMedia} onClose={()=>setEditingPost(undefined)} onSave={savePost}/>} {editingPage!==undefined&&<PageEditor item={editingPage} media={media} onUploadMedia={uploadMedia} onClose={()=>setEditingPage(undefined)} onSave={savePage}/>} {editingMedia&&<MediaEditor item={editingMedia} onClose={()=>setEditingMedia(undefined)} onSave={saveMedia}/>} {toast&&<div className={`admin-toast ${toastTone==="error"?"is-error":""}`} role={toastTone==="error"?"alert":"status"}>{toastTone==="error"?<X size={15}/>:<Check size={15}/>}{toast}</div>}</div>;
 }

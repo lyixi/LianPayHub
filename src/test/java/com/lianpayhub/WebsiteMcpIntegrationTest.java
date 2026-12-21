@@ -50,6 +50,34 @@ class WebsiteMcpIntegrationTest {
     }
     private ObjectNode mediaTarget(String secret,long id)throws Exception {return args("id",id,"expectedRevision",call(secret,"media_get",args("id",id)).path("revision").asText());}
 
+    @Test void redirectToolsRespectPermissionsAndShareTheLiveRules() throws Exception {
+        String read = key(Collections.singletonList("redirects.read"), null);
+        String write = key(Arrays.asList("redirects.read","redirects.create","redirects.update","redirects.delete"), null);
+        JsonNode advertised = rpc(read,"tools/list",args()).at("/result/tools");
+        assertTrue(advertised.toString().contains("redirects_list"));
+        assertFalse(advertised.toString().contains("redirects_create"));
+        JsonNode all = rpc(write,"tools/list",args()).at("/result/tools");
+        assertTrue(all.toString().contains("redirects_update"));
+        ObjectNode create = args("sourceUrl","/legacy-mcp?type=productinfo&S_id=100","targetUrl","/product/writing-world",
+                "enabled",false,"idempotencyKey","legacy-mcp-rule");
+        denied(read,"redirects_create",create,403);
+        JsonNode staged = call(write,"redirects_create",create);
+        long id = staged.path("id").asLong();
+        assertFalse(staged.path("enabled").asBoolean());
+        assertEquals(id,call(write,"redirects_create",create).path("id").asLong());
+        assertEquals(id,call(read,"redirects_list",args("page",0,"size",10)).get(0).path("id").asLong());
+        JsonNode fetched = call(read,"redirects_get",args("id",id));
+        String firstRevision = fetched.path("revision").asText();
+        assertFalse(firstRevision.isEmpty());
+        JsonNode enabled = call(write,"redirects_update",args("id",id,"expectedRevision",firstRevision,"enabled",true));
+        assertEquals("/product/writing-world",enabled.path("targetUrl").asText());
+        denied(write,"redirects_update",args("id",id,"expectedRevision",firstRevision,"statusCode",302),409);
+        mvc.perform(get("/legacy-mcp?S_id=100&type=productinfo")).andExpect(status().isMovedPermanently())
+                .andExpect(header().string("Location","/product/writing-world"));
+        call(write,"redirects_delete",args("id",id,"expectedRevision",enabled.path("revision").asText()));
+        denied(read,"redirects_get",args("id",id),404);
+    }
+
     @Test void crossPlatformDownloadsCanBeDiscoveredUploadedAndReleased() throws Exception {
         String secret=key(WebsiteAutomationKeyService.PERMISSIONS,null);
         JsonNode formats=call(secret,"media_formats",args());

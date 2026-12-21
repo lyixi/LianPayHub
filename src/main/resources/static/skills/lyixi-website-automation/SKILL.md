@@ -1,6 +1,6 @@
 ---
 name: lyixi-website-automation
-description: Manage Lyixi website content, files, product releases and consultation leads through its API Key-protected MCP server. Use with a Lyixi website MCP URL and Key; excludes unrelated app and account APIs.
+description: Manage Lyixi website content, redirects, files, product releases and consultation leads through its API Key-protected MCP server. Use with a Lyixi website MCP URL and Key; excludes unrelated app and account APIs.
 ---
 
 # Lyixi Website MCP
@@ -56,3 +56,9 @@ Check `result.isError`, then `result.structuredContent.data`. Errors include a s
 Use `site_read` then `site_update` for the same settings managed in the website admin: `brandName`, `logoUrl`, `faviconUrl`, `socialImageUrl`, `seoTitle`, `seoDescription`, `seoKeywords`, `newsHeading`, `newsIntro`, `footerSignature`, section labels, action labels and empty-list copy. Discover exact fields in `tools/list`. `featuredProductSlug` selects the published product used when no carousel is configured.
 
 `navigationJson` and `footerLinksJson` are JSON strings containing ordered arrays of `{label,url}` (max 20); `[]` hides the links. Upload images first and use the relative media URL. Optional copy/image fields accept an empty string to hide; omitted fields remain unchanged. Empty `brandName` or `seoTitle` uses the company name, which is required. Site media references are protected from deletion. Preserve `expectedRevision` and provide an `idempotencyKey` as for other writes.
+
+### Legacy website redirects
+
+Use a site-wide Key with `redirects.read` and the required write permissions. Discover `redirects_list`, `redirects_get`, `redirects_create`, `redirects_update`, and `redirects_delete` through `tools/list`. Use `enabled: false` to stage a rule and `redirects_update` to enable it. Include `expectedRevision` when updating or deleting a rule. Omitted fields on update are preserved. Rules appear in the website admin.
+
+Build the candidate list from the old public sitemap, navigation, or administrator-provided access statistics. Compare with published destinations on the new site. Deduplicate against `redirects_list`, verify the destination identifies the same content, and report ambiguous matches. Use visit counts when available to prioritize common pages. Keep the original query parameters that identify old content. For example, the old source `https://lyixi.com/?type=productinfo&S_id=100` maps to `/product/writing-world`. Query order is irrelevant. Use 301 for approved permanent moves and preserve the existing rules unless the task authorizes changing them.

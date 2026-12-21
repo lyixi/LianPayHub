@@ -14,6 +14,12 @@ node scripts/import-legacy-products.mjs --update-existing
 
 迁移器按产品 slug 和旧资源来源去重，不会重复创建数据；历史产品默认保持草稿，已有产品的发布状态不会改变。服务地址、管理员账号和密码可分别通过 `LIANPAYHUB_BASE_URL`、`LIANPAYHUB_ADMIN_USERNAME`、`LIANPAYHUB_ADMIN_PASSWORD` 环境变量覆盖。
 
+## 旧官网链接跳转
+
+进入 `/admin` 的「链接跳转」管理规则。旧链接和目标都支持 HTTP(S) 完整地址或站内路径。旧链接填写域名时限定来源域名，填写查询参数时按参数集合精确匹配，参数顺序不影响匹配。新建规则默认使用 301 永久跳转，也可切换为 302 临时跳转。
+
+数据库迁移包含 `https://lyixi.com/?type=productinfo&S_id=100` 到 `/product/writing-world` 的规则。域名切换时，让反向代理将 `lyixi.com` 的请求连同原始 Host、路径及查询参数交给本服务。
+
 ## 目标
 
 本项目为多个本地 APP 提供统一的：

@@ -17,6 +17,7 @@ public class WebsiteAutomationKeyService {
             "articles.read", "articles.create", "articles.update", "articles.delete", "articles.publish",
             "pages.read", "pages.create", "pages.update", "pages.delete", "pages.publish",
             "media.read", "media.upload", "media.update", "media.delete", "site.read", "site.update",
+            "redirects.read", "redirects.create", "redirects.update", "redirects.delete",
             "leads.read", "leads.update", "releases.read", "releases.create", "releases.activate", "releases.delete", "audit.read"));
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
@@ -82,6 +83,8 @@ public class WebsiteAutomationKeyService {
 
     public void require(Key key, String permission, String productSlug) {
         if (!key.permissions.contains(permission)) throw new BusinessException(ErrorCode.FORBIDDEN, "API Key 未获得 " + permission + " 权限");
+        if (!key.productSlugs.isEmpty() && permission.startsWith("redirects."))
+            throw new BusinessException(ErrorCode.FORBIDDEN, "链接跳转需要站点级 API Key");
         if (!key.productSlugs.isEmpty() && productSlug != null && !key.productSlugs.contains(productSlug))
             throw new BusinessException(ErrorCode.FORBIDDEN, "API Key 无权操作该产品");
     }

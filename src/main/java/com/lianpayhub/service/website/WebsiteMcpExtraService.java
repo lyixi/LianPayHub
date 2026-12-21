@@ -3,6 +3,7 @@ package com.lianpayhub.service.website;
 import com.lianpayhub.common.error.*;
 import com.lianpayhub.repository.WebsiteMediaRepository;
 import com.lianpayhub.domain.website.WebsiteSiteSettings;
+import com.lianpayhub.domain.website.WebsiteRedirect;
 import java.util.*;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,8 +17,9 @@ public class WebsiteMcpExtraService {
     private final WebsiteMcpReleaseService releases;
     private final WebsiteMcpGuardService guard;
     private final JdbcTemplate jdbc;
-    public WebsiteMcpExtraService(WebsiteContentService content,WebsiteMediaUsageService usage,WebsiteMediaRepository media,WebsiteMcpReleaseService releases,WebsiteMcpGuardService guard,JdbcTemplate jdbc){this.content=content;this.usage=usage;this.media=media;this.releases=releases;this.guard=guard;this.jdbc=jdbc;}
-    public static String permission(String name){switch(name){case "media_formats":case "key_read":case "operations_get":return "";case "leads_list":case "leads_get":return "leads.read";case "leads_update":return "leads.update";case "media_get":case "media_references":return "media.read";case "releases_list":case "releases_get":return "releases.read";case "releases_create":return "releases.create";case "releases_activate":case "releases_deactivate":return "releases.activate";case "releases_delete":return "releases.delete";case "audit_list":return "audit.read";default:return null;}}
+    private final WebsiteRedirectService redirects;
+    public WebsiteMcpExtraService(WebsiteContentService content,WebsiteMediaUsageService usage,WebsiteMediaRepository media,WebsiteMcpReleaseService releases,WebsiteMcpGuardService guard,JdbcTemplate jdbc,WebsiteRedirectService redirects){this.content=content;this.usage=usage;this.media=media;this.releases=releases;this.guard=guard;this.jdbc=jdbc;this.redirects=redirects;}
+    public static String permission(String name){switch(name){case "media_formats":case "key_read":case "operations_get":return "";case "leads_list":case "leads_get":return "leads.read";case "leads_update":return "leads.update";case "media_get":case "media_references":return "media.read";case "releases_list":case "releases_get":return "releases.read";case "releases_create":return "releases.create";case "releases_activate":case "releases_deactivate":return "releases.activate";case "releases_delete":return "releases.delete";case "audit_list":return "audit.read";case "redirects_list":case "redirects_get":return "redirects.read";case "redirects_create":return "redirects.create";case "redirects_update":return "redirects.update";case "redirects_delete":return "redirects.delete";default:return null;}}
     public List<Map<String,Object>> tools(WebsiteAutomationKeyService.Key key){
         List<Map<String,Object>> result=new ArrayList<Map<String,Object>>();
         add(result,key,"media_formats","Discover supported download, image and video extensions; use before uploading installers or creating releases",m(),Collections.emptyList());
@@ -35,8 +37,25 @@ public class WebsiteMcpExtraService {
         add(result,key,"releases_deactivate","Withdraw this channel from product downloads. Requires products.update and, for published products, products.publish. expectedRevision is the PRODUCT revision",m("slug",s("Product slug"),"id",integer()),Arrays.asList("slug","id"));
         add(result,key,"releases_delete","Delete an inactive release record; the file is retained. Remove references before deleting the file",m("slug",s("Product slug"),"id",integer()),Arrays.asList("slug","id"));
         add(result,key,"audit_list","List only this Key's calls; filter by runId or failuresOnly",merge(page(),m("runId",s("Run identifier"),"failuresOnly",m("type","boolean"))),Collections.emptyList());
+        if (key.productSlugs.isEmpty()) {
+            add(result,key,"redirects_list","List website redirect rules, newest first",page(),Collections.emptyList());
+            add(result,key,"redirects_get","Read a redirect rule and its revision",m("id",integer()),Arrays.asList("id"));
+            add(result,key,"redirects_create","Create a website redirect; use enabled=false to stage a rule for review",
+                    redirectFields(),Arrays.asList("sourceUrl","targetUrl"));
+            add(result,key,"redirects_update","Update or toggle a redirect rule; omitted fields are preserved",
+                    merge(redirectFields(),m("id",integer())),Arrays.asList("id"));
+            add(result,key,"redirects_delete","Delete a redirect rule",m("id",integer()),Arrays.asList("id"));
+        }
         return result;
     }
+
+    private Map<String,Object> redirectFields() {
+        return m("sourceUrl",m("type","string","maxLength",2048,"description","Old HTTP(S) URL or site-relative path. If supplied, query parameters must match; order is ignored."),
+                "targetUrl",m("type","string","maxLength",2048,"description","Destination HTTP(S) URL or site-relative path"),
+                "statusCode",m("type","integer","enum",Arrays.asList(301,302),"default",301),
+                "enabled",m("type","boolean","default",true));
+    }
+
     public Object call(WebsiteAutomationKeyService.Key key,HttpServletRequest request,String name,Map<String,Object> args){
         String slug=(String)args.get("slug");long id=args.containsKey("id")?((Number)args.get("id")).longValue():0;
         switch(name){
@@ -54,10 +73,24 @@ public class WebsiteMcpExtraService {
             case "releases_activate":return releases.activate(key,request,slug,id);
             case "releases_deactivate":return releases.deactivate(key,request,slug,id);
             case "releases_delete":return releases.delete(slug,id);
+            case "redirects_list":return redirects.list(pageNumber(args),pageSize(args));
+            case "redirects_get":return redirects.get(id);
+            case "redirects_create":return saveRedirect(null,args);
+            case "redirects_update":return saveRedirect(id,args);
+            case "redirects_delete":redirects.delete(id);return m("deleted",true,"id",id);
             case "audit_list":return jdbc.queryForList("SELECT * FROM website_automation_call WHERE key_id=? AND (? IS NULL OR run_id=?) AND (?=0 OR status_code>=400) ORDER BY id DESC LIMIT ? OFFSET ?",key.id,args.get("runId"),args.get("runId"),Boolean.TRUE.equals(args.get("failuresOnly"))?1:0,pageSize(args),pageNumber(args)*pageSize(args));
             default:throw new BusinessException(ErrorCode.NOT_FOUND,"工具不存在");
         }
     }
+    private WebsiteRedirect saveRedirect(Long id, Map<String,Object> args) {
+        WebsiteRedirect old = id == null ? null : redirects.get(id);
+        String source = (String) args.getOrDefault("sourceUrl", old == null ? null : old.getSourceUrl());
+        String target = (String) args.getOrDefault("targetUrl", old == null ? null : old.getTargetUrl());
+        Number status = (Number) args.getOrDefault("statusCode", old == null ? null : old.getStatusCode());
+        Boolean enabled = (Boolean) args.getOrDefault("enabled", old == null ? null : old.isEnabled());
+        return redirects.save(id, source, target, status == null ? null : status.intValue(), enabled);
+    }
+
     public static int pageNumber(Map<String,Object> a){return a.containsKey("page")?((Number)a.get("page")).intValue():0;}
     public void requireIconScope(WebsiteAutomationKeyService.Key key,String url){
         if(key.productSlugs.isEmpty()||url==null||url.trim().isEmpty())return;

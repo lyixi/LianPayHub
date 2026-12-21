@@ -21,6 +21,41 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class WebsiteContentIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper mapper;
+ @Test void websiteRedirectsMatchLegacyQueryAndKeepTheHomepage() throws Exception {
+  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+      .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  String authorization="Bearer "+token, endpoint="/admin/website/redirects";
+  mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+  String rule="{\"sourceUrl\":\"https://legacy.example/?type=productinfo&S_id=100\",\"targetUrl\":\"product/writing-world\"}";
+  String response=mvc.perform(post(endpoint).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON).content(rule))
+      .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.statusCode").value(301)).andReturn().getResponse().getContentAsString();
+  long id=mapper.readTree(response).at("/data/id").asLong();
+  mvc.perform(get(java.net.URI.create("http://legacy.example/?S_id=100&type=productinfo")))
+      .andExpect(status().isMovedPermanently()).andExpect(header().string("Location","/product/writing-world"));
+  mvc.perform(head(java.net.URI.create("http://legacy.example/?type=productinfo&S_id=100"))).andExpect(status().isMovedPermanently());
+  mvc.perform(get(java.net.URI.create("http://legacy.example/"))).andExpect(status().isOk());
+  mvc.perform(get(java.net.URI.create("http://legacy.example/?type=productinfo&S_id=101"))).andExpect(status().isOk());
+  mvc.perform(get(java.net.URI.create("http://another.example/?type=productinfo&S_id=100"))).andExpect(status().isOk());
+  mvc.perform(post(endpoint).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON)
+      .content(rule.replace("type=productinfo&S_id=100","S_id=100&type=productinfo"))).andExpect(jsonPath("$.code").value(409));
+  mvc.perform(put(endpoint+"/"+id).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON).content(rule.replace("}",",\"enabled\":false}")))
+      .andExpect(jsonPath("$.code").value(0));
+  mvc.perform(get(java.net.URI.create("http://legacy.example/?type=productinfo&S_id=100"))).andExpect(status().isOk());
+  mvc.perform(delete(endpoint+"/"+id).header("Authorization",authorization)).andExpect(jsonPath("$.code").value(0));
+  String fromPath="{\"sourceUrl\":\"legacy-file.html\",\"targetUrl\":\"https://new.example/info?from=legacy#download\",\"statusCode\":302}";
+  mvc.perform(post(endpoint).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON).content(fromPath))
+      .andExpect(jsonPath("$.code").value(0));
+  mvc.perform(get("/legacy-file.html")).andExpect(status().isFound())
+      .andExpect(header().string("Location","https://new.example/info?from=legacy#download"));
+  for (String payload : new String[] {
+      fromPath.replace("legacy-file.html","/admin"),
+      fromPath.replace("https://new.example/info?from=legacy#download","javascript:alert(1)"),
+      fromPath.replace("https://new.example/info?from=legacy#download","//evil.example"),
+      fromPath.replace("https://new.example/info?from=legacy#download","/legacy-file.html")}) {
+   mvc.perform(post(endpoint).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON).content(payload))
+       .andExpect(jsonPath("$.code").value(400));
+  }
+ }
  @Test void adminCanPublishProductWithoutDescriptions() throws Exception {
   String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
   String payload="{\"slug\":\"optional-description\",\"name\":\"仅有名称的产品\",\"summary\":\"\",\"content\":\"\",\"publish\":true}";

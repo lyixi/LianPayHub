@@ -108,3 +108,18 @@
  .admin-shell .admin-topbar>div:first-of-type{min-width:0}
  .admin-shell .admin-topbar h1{white-space:nowrap}
 }
+
+.redirect-admin .redirect-editor{display:grid;gap:14px;margin-bottom:16px}
+.redirect-editor h2{margin:0}
+.redirect-editor label{display:grid;gap:6px}
+.redirect-editor input:not([type="checkbox"]),.redirect-editor select{width:100%;min-width:0}
+.redirect-editor-options{display:flex;align-items:end;flex-wrap:wrap;gap:12px 24px}
+.redirect-editor .redirect-enabled{display:flex;align-items:center;gap:6px;min-height:40px}
+.redirect-admin .redirect-row{grid-template-columns:minmax(0,1fr) auto auto;gap:12px}
+.redirect-addresses{min-width:0;overflow-wrap:anywhere}
+.redirect-addresses small{display:flex;align-items:baseline;gap:5px}
+.redirect-addresses svg{flex:none}
+@media(max-width:640px){
+  .redirect-admin .redirect-row{grid-template-columns:minmax(0,1fr) auto}
+  .redirect-addresses{grid-column:1/-1}
+}
