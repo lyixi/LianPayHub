@@ -1,5 +1,6 @@
 package com.lianpayhub.domain.ai;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
 import javax.persistence.*;
 
@@ -53,6 +54,7 @@ public class AiProviderConfig extends BaseEntity {
     public String getBaseUrl() { return baseUrl; }
     public String getConsoleBaseUrl() { return consoleBaseUrl; }
     public String getConfigJson() { return configJson; }
+    @JsonIgnore
     public String getCredentialJson() { return credentialJson; }
     public boolean isEnabled() { return enabled; }
 

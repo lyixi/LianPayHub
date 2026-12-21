@@ -62,13 +62,13 @@ public class AdminUserService {
 
     @Transactional
     public AdminUserResult changeStatus(Long operatorAdminId, Long id, AdminUserStatus status) {
-        AdminUser adminUser = requireAdmin(id);
         if (operatorAdminId != null && operatorAdminId.equals(id) && status == AdminUserStatus.DISABLED) {
             throw new BusinessException(ErrorCode.CONFLICT, "不能停用当前登录管理员");
         }
-        if (status == AdminUserStatus.DISABLED
-                && adminUser.getStatus() == AdminUserStatus.ENABLED
-                && adminUserRepository.countByStatus(AdminUserStatus.ENABLED) <= 1) {
+        java.util.List<AdminUser> enabled = status == AdminUserStatus.DISABLED
+                ? adminUserRepository.findByStatusOrderById(AdminUserStatus.ENABLED) : java.util.Collections.emptyList();
+        AdminUser adminUser = requireAdminForUpdate(id);
+        if (status == AdminUserStatus.DISABLED && adminUser.isEnabled() && enabled.size() <= 1) {
             throw new BusinessException(ErrorCode.CONFLICT, "至少需要保留一个启用管理员");
         }
         adminUser.changeStatus(status);
@@ -76,9 +76,16 @@ public class AdminUserService {
     }
 
     @Transactional
+    public AdminUserResult clearPasswordLock(Long id) {
+        AdminUser user = requireAdminForUpdate(id);
+        user.clearPasswordLock();
+        return new AdminUserResult(user);
+    }
+
+    @Transactional
     public AdminUserResult resetPassword(Long id, String newPassword) {
         passwordPolicy.validate(newPassword);
-        AdminUser adminUser = requireAdmin(id);
+        AdminUser adminUser = requireAdminForUpdate(id);
         adminUser.resetPassword(passwordEncoder.encode(newPassword));
         return new AdminUserResult(adminUserRepository.save(adminUser));
     }
@@ -86,7 +93,7 @@ public class AdminUserService {
     @Transactional
     public void changeOwnPassword(Long adminId, String oldPassword, String newPassword) {
         passwordPolicy.validate(newPassword);
-        AdminUser adminUser = requireAdmin(adminId);
+        AdminUser adminUser = requireAdminForUpdate(adminId);
         if (!passwordEncoder.matches(oldPassword, adminUser.getPasswordHash())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "原密码不正确");
         }
@@ -96,6 +103,11 @@ public class AdminUserService {
 
     private AdminUser requireAdmin(Long id) {
         return adminUserRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "管理员不存在"));
+    }
+
+    private AdminUser requireAdminForUpdate(Long id) {
+        return adminUserRepository.lockById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "管理员不存在"));
     }
 

@@ -24,6 +24,7 @@
       <p id="order-number"></p>
       <div class="order-actions">
         <a id="pay-link" class="action-link" rel="noreferrer" hidden>继续付款</a>
+        <button id="report-payment" type="button" hidden>我已付款</button>
         <button id="refresh" class="secondary" type="button">刷新状态</button>
         <button id="copy-order" class="secondary" type="button">复制订单号</button>
         <a id="order-manual-link" href="#manual-payment" hidden>付款指引</a>
@@ -42,7 +43,8 @@
       <div id="history-controls">
         <select id="history-type" aria-label="订单类型">
           <option value="">全部类型</option>
-          <option value="VIP">会员</option>
+          <option value="VIP">订阅会员</option>
+          <option value="PERMANENT_ACCESS">永久授权</option>
           <option value="AI_CREDITS">AI 点数</option>
         </select>
         <select id="history-state" aria-label="订单状态">
@@ -68,13 +70,25 @@
   </main>
   <dialog id="manual-dialog" aria-labelledby="manual-dialog-title">
     <form method="dialog">
-      <h2 id="manual-dialog-title">确认人工付款</h2>
+      <h2 id="manual-dialog-title">创建人工付款订单</h2>
       <p id="manual-summary"></p>
       <p id="manual-dialog-instructions"></p>
       <p><a id="manual-support" target="_blank" rel="noopener noreferrer" hidden>联系人工收款客服</a></p>
       <div class="order-actions">
         <button class="secondary" value="cancel">取消</button>
         <button value="confirm">创建订单</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="simulation-dialog" aria-labelledby="simulation-title">
+    <form method="dialog">
+      <h2 id="simulation-title">模拟下单</h2>
+      <p id="simulation-summary"></p>
+      <p id="simulation-note"></p>
+      <p id="simulation-result" role="status" hidden></p>
+      <div class="order-actions">
+        <button id="simulation-close" type="submit" class="secondary" value="close">取消</button>
+        <button id="simulation-confirm" type="submit" value="confirm">确认模拟下单</button>
       </div>
     </form>
   </dialog>

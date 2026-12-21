@@ -1,5 +1,6 @@
 package com.lianpayhub.service.payment;
 
+import com.lianpayhub.common.config.CredentialJson;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.payment.PayChannel;
@@ -19,11 +20,13 @@ public class PaymentChannelConfigService {
     public static final String PLATFORM_APP_ID = "__PLATFORM__";
 
     private final PaymentChannelConfigRepository configRepository;
+    private final CredentialJson credentials;
     private final AppInfoRepository appInfoRepository;
 
     public PaymentChannelConfigService(PaymentChannelConfigRepository configRepository,
-                                       AppInfoRepository appInfoRepository) {
+                                       AppInfoRepository appInfoRepository, CredentialJson credentials) {
         this.configRepository = configRepository;
+        this.credentials = credentials;
         this.appInfoRepository = appInfoRepository;
     }
 
@@ -61,7 +64,7 @@ public class PaymentChannelConfigService {
 
     @Transactional
     public PaymentChannelConfig update(Long id, String providerCode, String merchantId, String channelAppId,
-                                       String notifyUrl, String configJson, String credentialJson) {
+                                       String notifyUrl, String configJson, String credentialJson, boolean mergeCredentials) {
         PaymentChannelConfig config = detail(id);
         config.update(
                 requireText(providerCode, "providerCode 不能为空"),
@@ -69,7 +72,8 @@ public class PaymentChannelConfigService {
                 normalize(channelAppId),
                 normalize(notifyUrl),
                 normalize(configJson),
-                normalize(credentialJson)
+                mergeCredentials
+                        ? credentials.merge(config.getCredentialJson(), credentialJson) : normalize(credentialJson)
         );
         return configRepository.save(config);
     }

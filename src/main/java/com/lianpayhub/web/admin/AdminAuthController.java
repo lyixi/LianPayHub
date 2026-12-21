@@ -13,13 +13,20 @@ import org.springframework.web.bind.annotation.*;
 public class AdminAuthController {
 
     private final AdminAuthService adminAuthService;
+    private final com.lianpayhub.service.rate.RateLimitService rates;
+    private final com.lianpayhub.security.ClientIpResolver ips;
 
-    public AdminAuthController(AdminAuthService adminAuthService) {
+    public AdminAuthController(AdminAuthService adminAuthService, com.lianpayhub.service.rate.RateLimitService rates,
+                               com.lianpayhub.security.ClientIpResolver ips) {
         this.adminAuthService = adminAuthService;
+        this.rates = rates;
+        this.ips = ips;
     }
 
     @PostMapping("/login")
-    public ApiResponse<AdminLoginResult> login(@Valid @RequestBody AdminLoginRequest request) {
+    public ApiResponse<AdminLoginResult> login(@Valid @RequestBody AdminLoginRequest request,
+                                               javax.servlet.http.HttpServletRequest httpRequest) {
+        rates.requireWithinLimit("admin-login:" + ips.resolve(httpRequest), 60, java.time.Duration.ofMinutes(5));
         return ApiResponse.ok(adminAuthService.login(request.username(), request.password()));
     }
 

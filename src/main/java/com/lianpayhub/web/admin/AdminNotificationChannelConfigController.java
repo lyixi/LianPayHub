@@ -119,7 +119,8 @@ public class AdminNotificationChannelConfigController {
                 request.sdkAppId(),
                 request.region(),
                 request.configJson(),
-                request.credentialJson()
+                request.credentialJson(),
+                request.mergeCredentials()
         ));
     }
 

@@ -18,6 +18,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -42,6 +43,7 @@ public class AdminAppController {
     }
 
     @PostMapping
+    @Transactional
     public ApiResponse<CreateAppResult> create(@Valid @RequestBody CreateAppRequest request) {
         CreateAppResult created = appService.createApp(new CreateAppCommand(
                 request.appId(),
@@ -58,6 +60,9 @@ public class AdminAppController {
                 request.defaultAiQuotaUnits(),
                 request.defaultAiProviderCode()
         ));
+        if (request.getPurchase() != null) {
+            request.getPurchase().applyTo(appInfoRepository.findById(created.getId()).orElseThrow());
+        }
         return ApiResponse.ok(created);
     }
 
@@ -84,7 +89,7 @@ public class AdminAppController {
     }
 
     @PutMapping("/{id}")
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public ApiResponse<AppInfo> update(@PathVariable Long id, @Valid @RequestBody UpdateAppRequest request) {
         if (Boolean.FALSE.equals(request.singleAppAccount()) && request.accountMergeChoices() != null) {
             appAccountScopeService.mergeAndDisable(id, request.accountMergeChoices());
@@ -102,7 +107,7 @@ public class AdminAppController {
                 request.defaultAiQuotaUnits(),
                 request.defaultAiProviderCode()
         ));
-        if (request.purchase() != null) request.purchase().applyTo(updated);
+        if (request.getPurchase() != null) request.getPurchase().applyTo(updated);
         return ApiResponse.ok(updated);
     }
 

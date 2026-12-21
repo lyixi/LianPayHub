@@ -12,6 +12,8 @@ public class AdminUserResult {
     private final LocalDateTime lastLoginAt;
     private final LocalDateTime createdAt;
     private final LocalDateTime updatedAt;
+    private final LocalDateTime lockedUntil;
+    private final int failedPasswordAttempts;
 
     public AdminUserResult(AdminUser adminUser) {
         this.id = adminUser.getId();
@@ -21,6 +23,8 @@ public class AdminUserResult {
         this.lastLoginAt = adminUser.getLastLoginAt();
         this.createdAt = adminUser.getCreatedAt();
         this.updatedAt = adminUser.getUpdatedAt();
+        this.lockedUntil = adminUser.getLockedUntil();
+        this.failedPasswordAttempts = adminUser.getFailedPasswordAttempts();
     }
 
     public Long getId() { return id; }
@@ -30,4 +34,7 @@ public class AdminUserResult {
     public LocalDateTime getLastLoginAt() { return lastLoginAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public LocalDateTime getLockedUntil() { return lockedUntil; }
+    public int getFailedPasswordAttempts() { return failedPasswordAttempts; }
+    public boolean isTemporarilyLocked() { return lockedUntil != null && lockedUntil.isAfter(LocalDateTime.now()); }
 }

@@ -1,6 +1,7 @@
 package com.lianpayhub.web.admin;
 
 import com.lianpayhub.domain.app.AppType;
+import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
 
@@ -21,6 +22,8 @@ public class CreateAppRequest {
     private boolean enableUserAiKey;
     private Long defaultAiQuotaUnits;
     private String defaultAiProviderCode;
+    @Valid
+    private AdminAccountPurchaseController.Options purchase;
 
     public String appId() { return appId; }
     public String appName() { return appName; }
@@ -35,4 +38,5 @@ public class CreateAppRequest {
     public boolean enableUserAiKey() { return enableUserAiKey; }
     public Long defaultAiQuotaUnits() { return defaultAiQuotaUnits; }
     public String defaultAiProviderCode() { return defaultAiProviderCode; }
+    public AdminAccountPurchaseController.Options getPurchase() { return purchase; }
 }

@@ -14,6 +14,7 @@ dd { margin: .25rem 0 0; font-size: 1.15rem; font-weight: 650; font-variant-nume
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem; }
 article { background: #fff; padding: 1rem; border: 1px solid #cdd7cc; border-radius: 8px; display: flex; flex-direction: column; align-items: start; }
 article h3, article p { margin: 0 0 .5rem; }
+.plan-badge { display: inline-block; margin-inline-start: .5rem; padding: .1rem .4rem; border-radius: 4px; background: #e3eee8; color: #143b35; font-size: .75rem; vertical-align: middle; }
 article .price { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 article del { margin-inline-start: .5rem; font-size: .9rem; color: #49554f; }
 article button { margin-top: auto; }
@@ -48,6 +49,6 @@ button.secondary:hover { background: #d4e5db; }
 .action-link:focus-visible, #shop-nav a:focus-visible { outline: 3px solid #98601e; outline-offset: 3px; }
 #manual-payment { border-bottom: 1px solid #cdd7cc; }
 #manual-instructions, #manual-dialog-instructions { white-space: pre-wrap; }
-#manual-dialog { width: min(100% - 2rem, 30rem); max-height: calc(100% - 2rem); border: 1px solid #cdd7cc; border-radius: 8px; padding: 1rem; color: inherit; }
-#manual-dialog::backdrop { background: rgb(20 59 53 / .55); }
-#manual-dialog h2 { margin-top: 0; }
+#manual-dialog, #simulation-dialog { width: min(100% - 2rem, 30rem); max-height: calc(100% - 2rem); border: 1px solid #cdd7cc; border-radius: 8px; padding: 1rem; color: inherit; }
+#manual-dialog::backdrop, #simulation-dialog::backdrop { background: rgb(20 59 53 / .55); }
+#manual-dialog h2, #simulation-dialog h2 { margin-top: 0; }

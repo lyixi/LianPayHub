@@ -95,6 +95,12 @@ public class AppInfo extends BaseEntity {
     @Column(name = "independent_point_wallet", nullable = false, columnDefinition = "bit(1) default 0")
     private boolean independentPointWallet;
 
+    @Embedded
+    private com.lianpayhub.domain.ai.PointBenefits pointBenefits;
+
+    public com.lianpayhub.domain.ai.PointBenefits getPointBenefits() { return pointBenefits; }
+    public void setPointBenefits(com.lianpayhub.domain.ai.PointBenefits value) { pointBenefits = value; }
+
     public boolean isIndependentPointWallet() { return independentPointWallet; }
 
     public void setIndependentPointWallet(boolean value) { independentPointWallet = value; }

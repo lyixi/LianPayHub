@@ -19,7 +19,7 @@ public class UpdateAppRequest {
     private AdminAccountPurchaseController.Options purchase;
     private java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> accountMergeChoices;
 
-    public AdminAccountPurchaseController.Options purchase() { return purchase; }
+    public AdminAccountPurchaseController.Options getPurchase() { return purchase; }
     public java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> accountMergeChoices() {
         return accountMergeChoices;
     }

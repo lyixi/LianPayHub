@@ -8,6 +8,8 @@ import com.lianpayhub.domain.device.DeviceInfo;
 import com.lianpayhub.domain.payment.PayChannel;
 import com.lianpayhub.domain.product.ProductInfo;
 import com.lianpayhub.domain.product.ProductPlan;
+import com.lianpayhub.domain.product.ProductPlanStatus;
+import com.lianpayhub.domain.product.ProductStatus;
 import com.lianpayhub.domain.product.ProductType;
 import com.lianpayhub.domain.purchase.PurchasePageConfig;
 import com.lianpayhub.repository.ProductInfoRepository;
@@ -19,6 +21,8 @@ import com.lianpayhub.service.payment.CreateOrderCommand;
 import com.lianpayhub.service.payment.CreateOrderResult;
 import com.lianpayhub.service.payment.PaymentService;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
@@ -55,8 +59,12 @@ public class PublicPurchasePageController {
         PurchasePageConfig page = purchasePageConfigRepository.findByPageSlug(slug)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "购买页不存在"));
         AppInfo app = appService.requireEnabledApp(page.getAppId());
-        List<ProductInfo> products = productInfoRepository.findByAppIdOrderBySortOrderAscIdAsc(page.getAppId());
-        List<ProductPlan> plans = productPlanRepository.findByAppIdOrderBySortOrderAscIdAsc(page.getAppId());
+        List<ProductInfo> products = productInfoRepository.findByAppIdOrderBySortOrderAscIdAsc(page.getAppId())
+                .stream().filter(this::available).collect(Collectors.toList());
+        Set<Long> productIds = products.stream().map(ProductInfo::getId).collect(Collectors.toSet());
+        List<ProductPlan> plans = productPlanRepository.findByAppIdOrderBySortOrderAscCreatedAtAscIdAsc(page.getAppId())
+                .stream().filter(plan -> productIds.contains(plan.getProductId()) && plan.getStatus() == ProductPlanStatus.ENABLED)
+                .collect(Collectors.toList());
         java.util.List<PayChannel> payChannels = paymentService.listEnabledPayChannels();
         return ApiResponse.ok(new PublicPurchasePageResult(page, app, products, plans, payChannels));
     }
@@ -67,7 +75,9 @@ public class PublicPurchasePageController {
         PurchasePageConfig page = purchasePageConfigRepository.findByPageSlug(request.pageSlug())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "购买页不存在"));
         ProductInfo product = resolveProduct(page.getAppId(), request);
+        if (!available(product)) throw new BusinessException(ErrorCode.NOT_FOUND, "商品不可在此购买页购买");
         ProductPlan plan = resolvePlan(product, request);
+        if (plan.getStatus() != ProductPlanStatus.ENABLED) throw new BusinessException(ErrorCode.NOT_FOUND, "方案不可购买");
         Long deviceId = request.deviceId();
         if (deviceId == null && request.deviceCode() != null && !request.deviceCode().trim().isEmpty()) {
             DeviceInfo device = deviceService.registerOrGet(new com.lianpayhub.service.device.RegisterDeviceCommand(
@@ -86,7 +96,7 @@ public class PublicPurchasePageController {
         }
         return ApiResponse.ok(paymentService.createOrder(new CreateOrderCommand(
                 page.getAppId(), request.userId(), deviceId, packageId, payChannel
-        ), aiCredits));
+        ), aiCredits, product.getProductType() == ProductType.VIP ? plan : null));
     }
 
     private ProductInfo resolveProduct(String appId, CreatePublicPurchaseOrderRequest request) {
@@ -106,7 +116,7 @@ public class PublicPurchasePageController {
         }
         if (request.productType() != null && !request.productType().trim().isEmpty()) {
             return productInfoRepository.findByAppIdOrderBySortOrderAscIdAsc(appId).stream()
-                    .filter(p -> request.productType().equals(p.getProductType().name()))
+                    .filter(p -> request.productType().equals(p.getProductType().name()) && available(p))
                     .findFirst()
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "商品不存在"));
         }
@@ -124,7 +134,12 @@ public class PublicPurchasePageController {
             return productPlanRepository.findByProductIdAndPlanCode(product.getId(), request.planCode().trim())
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "方案不存在"));
         }
-        return productPlanRepository.findByProductIdOrderBySortOrderAscIdAsc(product.getId()).stream().findFirst()
+        return productPlanRepository.findByProductIdOrderBySortOrderAscCreatedAtAscIdAsc(product.getId()).stream()
+                .filter(plan -> plan.getStatus() == ProductPlanStatus.ENABLED).findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "当前商品没有可购买方案"));
+    }
+
+    private boolean available(ProductInfo product) {
+        return product.getStatus() == ProductStatus.ENABLED && product.getProductType() != ProductType.PERMANENT_ACCESS;
     }
 }

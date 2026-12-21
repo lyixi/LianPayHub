@@ -7,9 +7,11 @@ import java.time.Duration;
 import javax.persistence.*;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "user_info", indexes = {
         @Index(name = "uk_user_info_scope_mobile", columnList = "account_scope,mobile", unique = true),
-        @Index(name = "uk_user_info_scope_username", columnList = "account_scope,username", unique = true)
+        @Index(name = "uk_user_info_scope_username", columnList = "account_scope,username", unique = true),
+        @Index(name = "idx_user_account_cleanup", columnList = "account_data_purged_at,account_closed_at")
 })
 public class UserInfo extends BaseEntity {
     public static final String GLOBAL_SCOPE = "*";
@@ -58,6 +60,15 @@ public class UserInfo extends BaseEntity {
 
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
+
+    @Column(name = "account_closed_at")
+    private LocalDateTime accountClosedAt;
+
+    @Column(name = "account_data_purged_at")
+    private LocalDateTime accountDataPurgedAt;
+
+    @Column(name = "account_purge_attempted_at")
+    private LocalDateTime accountPurgeAttemptedAt;
 
     @Column(name = "token_version", nullable = false)
     private Long tokenVersion = 1L;
@@ -199,12 +210,27 @@ public class UserInfo extends BaseEntity {
         return lockedUntil != null && lockedUntil.isAfter(LocalDateTime.now());
     }
 
+    public LocalDateTime getAccountClosedAt() { return accountClosedAt; }
+
+    public void closeAccount() {
+        changeStatus(UserStatus.DELETED);
+        accountClosedAt = LocalDateTime.now().withNano(0);
+        accountScope = "closed:" + id;
+        mobile = "deleted:" + id;
+        username = null;
+        nickname = null;
+        openId = null;
+        passwordHash = null;
+        passwordSetAt = null;
+        mustChangePassword = false;
+        avatarUrl = null;
+        avatarContentType = null;
+        avatarSizeBytes = null;
+        resetPasswordFailures();
+    }
+
     public void changeStatus(UserStatus status) {
         this.status = status;
-        if (status == UserStatus.ENABLED) {
-            this.lockedUntil = null;
-            this.failedPasswordAttempts = 0;
-        }
         this.tokenVersion = this.tokenVersion == null ? 1L : this.tokenVersion + 1L;
     }
 

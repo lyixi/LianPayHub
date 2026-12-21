@@ -15,11 +15,15 @@ public class PasswordFailureRecorder {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void record(Long userId, int maxAttempts, int lockMinutes) {
-        jdbc.update("UPDATE user_info SET "
-                        + "token_version = token_version + CASE WHEN failed_password_attempts + 1 >= ? THEN 1 ELSE 0 END, "
-                        + "locked_until = CASE WHEN failed_password_attempts + 1 >= ? THEN ? ELSE locked_until END, "
-                        + "failed_password_attempts = failed_password_attempts + 1 WHERE id = ?",
-                maxAttempts, maxAttempts, LocalDateTime.now().plusMinutes(lockMinutes), userId);
+    public void record(Long userId, Long tokenVersion) {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.query("select failed_password_attempts from user_info where id=? and token_version=? and status='ENABLED' "
+                        + "and (locked_until is null or locked_until<=?) for update",
+                (row, index) -> row.getInt(1), userId, tokenVersion, now).stream().findFirst().ifPresent(previous -> {
+                    int failures = previous + 1;
+                    LocalDateTime lockUntil = PasswordLockPolicy.lockUntil(failures, now);
+                    jdbc.update("update user_info set failed_password_attempts=?, locked_until=?, "
+                            + "token_version=token_version+? where id=?", failures, lockUntil, lockUntil == null ? 0 : 1, userId);
+                });
     }
 }

@@ -63,6 +63,55 @@ public class AppUserTokenIntegrationTest {
     @Autowired
     private com.lianpayhub.service.payment.PaymentService paymentService;
 
+    @Autowired
+    private com.lianpayhub.service.user.ClosedAccountCleanup accountCleanup;
+
+    @Autowired
+    private com.lianpayhub.service.config.UserConfigService userConfigs;
+
+    @Test
+    public void accountClosureRequiresSmsAndRevokesAllSessions() throws Exception {
+        String appId = "account-flow-app";
+        String mobile = "13800008887";
+        String admin = adminToken();
+        String secret = text(createApp(admin, appId), "/data/appSecret");
+        String loginBody = "{\"appId\":\"" + appId + "\",\"mobile\":\"" + mobile + "\"}";
+        JsonNode login = appLogin(appId, secret, mobile);
+        String token = text(login, "/data/accessToken");
+        String refresh = text(login, "/data/refreshToken");
+        long userId = longValue(login, "/data/userId");
+        userConfigs.put(userId, appId, "account-test", "text/plain", "test account data");
+        JsonNode profile = apiOk(requestJson(get("/api/user/profile").header("X-App-Id", appId)
+                .header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token), 200));
+        assertEquals("GLOBAL", text(profile, "/data/accountScope"));
+        String closureCode = accountCode(appId, secret, loginBody);
+        requestJson(post("/api/user/close-account").header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content("{}"), 400);
+        apiOk(requestJson(post("/api/user/close-account").header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"" + closureCode + "\"}"), 200));
+        requestJson(get("/api/user/profile").header("X-App-Id", appId).header("X-App-Secret", secret)
+                .header("Authorization", "Bearer " + token), 401);
+        assertCode(requestJson(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + refresh + "\"}"), 200), 1401);
+        JsonNode closed = apiOk(requestJson(get("/admin/users/" + userId)
+                .header("Authorization", "Bearer " + admin), 200));
+        assertEquals("DELETED", text(closed, "/data/status"));
+        assertFalse(mobile.equals(text(closed, "/data/mobile")));
+        accountCleanup.purgeClosedAccounts();
+        assertEquals(1, jdbc.queryForObject("select count(*) from user_info where id=? and account_data_purged_at is not null",
+                Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from user_config where user_id=?", Integer.class, userId));
+        assertTrue(userId != longValue(appLogin(appId, secret, mobile), "/data/userId"));
+    }
+
+    private String accountCode(String appId, String secret, String loginBody) throws Exception {
+        return text(apiOk(requestJson(post("/api/auth/send-code").header("X-App-Id", appId)
+                .header("X-App-Secret", secret).contentType(MediaType.APPLICATION_JSON).content(loginBody), 200)),
+                "/data/debugCode");
+    }
+
     @Test
     public void browserShopSessionResumesOwnedOrderAndReturnsStableExpiryCode() throws Exception {
         String appId = "purchase-browser-app";
@@ -101,7 +150,7 @@ public class AppUserTokenIntegrationTest {
         shopPlans.save(plan);
         com.lianpayhub.domain.payment.PaymentOrder order = com.lianpayhub.domain.payment.PaymentOrder.manual(
                 appId, userId, 0L, "TEST-PURCHASE-RESUME", 990, null, 30, java.time.LocalDateTime.now().plusMinutes(30));
-        order.snapshotPlan(plan, false);
+        order.snapshotPlan(plan, product, false);
         order.recordShopRequest("purchase-browser-fixture", com.lianpayhub.domain.payment.PayMode.PAGE);
         order.useOnlineShopChannel(com.lianpayhub.domain.payment.PayChannel.ALIPAY, "alipay",
                 java.time.LocalDateTime.now().plusMinutes(30));
@@ -460,8 +509,11 @@ public class AppUserTokenIntegrationTest {
     @Test
     public void repeatedWrongPasswordsShouldLockAccount() throws Exception {
         String appId = "password-lock-app";
-        String appSecret = text(createApp(adminToken(), appId), "/data/appSecret");
-        String token = text(appLogin(appId, appSecret, "13800008888"), "/data/accessToken");
+        String admin = adminToken();
+        String appSecret = text(createApp(admin, appId), "/data/appSecret");
+        JsonNode login = appLogin(appId, appSecret, "13800008888");
+        String token = text(login, "/data/accessToken");
+        long userId = longValue(login, "/data/userId");
         apiOk(requestJson(post("/api/user/password/set")
                 .header("X-App-Id", appId)
                 .header("X-App-Secret", appSecret)
@@ -482,6 +534,49 @@ public class AppUserTokenIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"account\":\"13800008888\","
                         + "\"password\":\"correct-password-123\"}"), 200), 409);
+        jdbc.update("update user_info set locked_until='2020-01-01 00:00:00' where id=?", userId);
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertCode(requestJson(post("/api/auth/password-login")
+                    .header("X-App-Id", appId).header("X-App-Secret", appSecret)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"appId\":\"" + appId + "\",\"account\":\"13800008888\","
+                            + "\"password\":\"wrong-password\"}"), 200), 400);
+        }
+        assertTrue(jdbc.queryForObject("select timestampdiff(minute, now(), locked_until) from user_info where id=?",
+                Integer.class, userId) >= 29);
+        apiOk(requestJson(post("/admin/users/" + userId + "/clear-freeze")
+                .header("Authorization", "Bearer " + admin), 200));
+        apiOk(requestJson(post("/api/auth/password-login").header("X-App-Id", appId)
+                .header("X-App-Secret", appSecret).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"appId\":\"" + appId + "\",\"account\":\"13800008888\","
+                        + "\"password\":\"correct-password-123\"}"), 200));
+    }
+
+    @Test
+    public void administratorFreezeAndBanHaveSeparateControls() throws Exception {
+        String operator = adminToken();
+        long id = longValue(apiOk(requestJson(post("/admin/admin-users")
+                .header("Authorization", "Bearer " + operator)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"freeze-admin\",\"displayName\":\"测试管理员\",\"password\":\"admin-test-123\"}"), 200)),
+                "/data/id");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertCode(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"username\":\"freeze-admin\",\"password\":\"wrong-test-123\"}"), 200), 400);
+        }
+        String goodLogin = "{\"username\":\"freeze-admin\",\"password\":\"admin-test-123\"}";
+        assertCode(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(goodLogin), 200), 429);
+        apiOk(requestJson(post("/admin/admin-users/" + id + "/clear-freeze")
+                .header("Authorization", "Bearer " + operator), 200));
+        String previousToken = text(apiOk(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(goodLogin), 200)), "/data/token");
+        for (String next : new String[] {"DISABLED", "ENABLED"}) {
+            apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/admin/admin-users/" + id + "/status")
+                    .header("Authorization", "Bearer " + operator).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"status\":\"" + next + "\"}"), 200));
+        }
+        requestJson(get("/admin/auth/me").header("Authorization", "Bearer " + previousToken), 401);
     }
 
     @Test

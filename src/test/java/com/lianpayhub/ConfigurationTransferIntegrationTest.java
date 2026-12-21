@@ -65,7 +65,8 @@ class ConfigurationTransferIntegrationTest {
                 "https://example.com/notify", "{}", "{\"privateKey\":\"transfer-secret\"}"));
 
         ObjectNode full = export(token);
-        assertEquals(16, full.path("sections").size());
+        assertEquals(17, full.path("sections").size());
+        assertTrue(full.path("sections").path("pointBenefitDefaults").isArray());
         JsonNode same = transfer(token, full, "KEEP_LOCAL", false, 200);
         for (JsonNode section : same.path("sections")) {
             assertEquals(0, section.path("added").asInt());

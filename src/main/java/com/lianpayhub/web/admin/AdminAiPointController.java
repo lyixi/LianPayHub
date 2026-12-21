@@ -6,6 +6,8 @@ import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.repository.UserInfoRepository;
 import com.lianpayhub.repository.AppInfoRepository;
 import com.lianpayhub.service.ai.AiPointService;
+import com.lianpayhub.service.ai.PointBenefitService;
+import com.lianpayhub.domain.ai.PointBenefits;
 import com.lianpayhub.service.ai.AiPointTransaction;
 import com.lianpayhub.service.ai.AiPointsSummary;
 import java.math.BigDecimal;
@@ -24,9 +26,22 @@ public class AdminAiPointController {
     private final AiPointService pointService;
     private final UserInfoRepository users;
     private final AppInfoRepository apps;
+    private final PointBenefitService pointBenefits;
 
-    public AdminAiPointController(AiPointService pointService, UserInfoRepository users, AppInfoRepository apps) {
+    public AdminAiPointController(AiPointService pointService, UserInfoRepository users, AppInfoRepository apps,
+                                  PointBenefitService pointBenefits) {
         this.pointService = pointService; this.users = users; this.apps = apps;
+        this.pointBenefits = pointBenefits;
+    }
+
+    @GetMapping("/benefit-defaults")
+    public ApiResponse<PointBenefits> benefitDefaults() {
+        return ApiResponse.ok(pointBenefits.sharedDefaults());
+    }
+
+    @PutMapping("/benefit-defaults")
+    public ApiResponse<PointBenefits> saveBenefitDefaults(@Valid @RequestBody PointBenefits request) {
+        return ApiResponse.ok(pointBenefits.saveSharedDefaults(request));
     }
 
     @GetMapping("/users/{userId}")

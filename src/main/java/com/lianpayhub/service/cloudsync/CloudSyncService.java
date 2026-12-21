@@ -38,6 +38,7 @@ public class CloudSyncService {
     private final StorageService storageService;
     private final FileValidator fileValidator;
     private final StorageProperties props;
+    private final com.lianpayhub.repository.UserInfoRepository accounts;
 
     // 简单内存速率限制：key = "userId:appId"，value = 本分钟上传次数
     // 生产环境可替换为 Redis
@@ -47,12 +48,13 @@ public class CloudSyncService {
                             UserStorageQuotaRepository quotaRepo,
                             StorageService storageService,
                             FileValidator fileValidator,
-                            StorageProperties props) {
+                            StorageProperties props, com.lianpayhub.repository.UserInfoRepository accounts) {
         this.fileRepo = fileRepo;
         this.quotaRepo = quotaRepo;
         this.storageService = storageService;
         this.fileValidator = fileValidator;
         this.props = props;
+        this.accounts = accounts;
     }
 
     @Transactional
@@ -62,6 +64,7 @@ public class CloudSyncService {
         AllowedFileType type = fileValidator.validate(cmd.getFile());
         String normalizedPath = fileValidator.validateVirtualPath(cmd.getVirtualPath());
         String fileName = extractFileName(normalizedPath);
+        requireActiveAccount(cmd.getUserId());
 
         long fileSize = cmd.getFile().getSize();
         UserStorageQuota quota = getOrCreateQuota(cmd.getUserId(), cmd.getAppId());
@@ -136,12 +139,18 @@ public class CloudSyncService {
 
     @Transactional
     public void deleteFile(Long userId, String appId, Long fileId) {
+        requireActiveAccount(userId);
         UserFile file = loadOwnedFile(userId, appId, fileId);
         if (file.isDeleted()) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "文件不存在");
         }
         file.softDelete();
         quotaRepo.decrementUsage(userId, appId, file.getSizeBytes(), 1);
+    }
+
+    private void requireActiveAccount(Long userId) {
+        accounts.lockById(userId).filter(com.lianpayhub.domain.user.UserInfo::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SESSION_EXPIRED));
     }
 
     @Transactional(readOnly = true)

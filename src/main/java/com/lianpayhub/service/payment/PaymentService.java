@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -50,10 +51,11 @@ public class PaymentService {
     private final MemberService memberService;
     private final PaymentProperties paymentProperties;
     private final AiPointService aiPointService;
+    private final com.lianpayhub.repository.ProductInfoRepository products;
     private final TransactionTemplate transactions;
     private final TransactionTemplate channelSnapshotRead;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentOrder createManualShopOrder(String appId, Long userId,
             com.lianpayhub.domain.product.ProductPlan plan, boolean points, String key) {
         return createShopOrder(appId, userId, plan, points, PayChannel.OTHER, "manual-shop", key, null);
@@ -68,14 +70,32 @@ public class PaymentService {
         if (plan.getLegacyPackageId() != null) packageInfoRepository.findById(plan.getLegacyPackageId())
                 .filter(item -> appId.equals(item.getAppId()) && item.getStatus() == PackageStatus.ENABLED)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "关联套餐不可用"));
+        com.lianpayhub.domain.product.ProductInfo product = products.findById(plan.getProductId())
+                .filter(item -> appId.equals(item.getAppId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "商品不存在"));
+        if (product.getStatus() != com.lianpayhub.domain.product.ProductStatus.ENABLED
+                || plan.getStatus() != com.lianpayhub.domain.product.ProductPlanStatus.ENABLED)
+            throw new BusinessException(ErrorCode.NOT_FOUND, "商品或方案不可购买");
+        boolean permanent = product.getProductType() == com.lianpayhub.domain.product.ProductType.PERMANENT_ACCESS;
+        String membershipScope = points ? null : memberService.scopeFor(appId);
+        if (permanent) {
+            memberService.lockUser(userId);
+            if (memberService.hasPermanentMembership(membershipScope, userId, product.getMembershipType()))
+                throw new BusinessException(ErrorCode.CONFLICT, "已拥有本商品的永久授权");
+            if (paymentOrderRepository.countOpenShopOrders(
+                    appId, userId, product.getId(), PayStatus.PENDING, LocalDateTime.now()) > 0)
+                throw new BusinessException(ErrorCode.CONFLICT, "已有待支付的永久授权订单");
+        }
         Integer amount = points ? plan.getCreditAmount() : plan.getDurationDays();
-        if ((amount == null || amount <= 0) && (points || plan.getDurationMonths() == null))
+        if (points != (product.getProductType() == com.lianpayhub.domain.product.ProductType.AI_CREDITS)
+                || (!permanent && (amount == null || amount <= 0) && (points || plan.getDurationMonths() == null)))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "套餐权益配置无效");
         PaymentOrder order = paymentOrderRepository.save(PaymentOrder.manual(appId, userId,
                 plan.getLegacyPackageId() == null ? 0L : plan.getLegacyPackageId(),
                 "LFP" + UUID.randomUUID().toString().replace("-", ""), plan.getPriceCents(),
                 points ? amount : null, points ? null : amount, LocalDateTime.now().plusDays(1)));
-        order.snapshotPlan(plan, points);
+        order.snapshotPlan(plan, product, points);
+        order.setPermanentMembership(permanent);
         order.recordShopRequest(key, mode);
         if (channel != PayChannel.OTHER) {
             order.useOnlineShopChannel(channel, provider, LocalDateTime.now().plusMinutes(orderExpireMinutes()));
@@ -84,7 +104,7 @@ public class PaymentService {
             order.setPointValidityDays(app.getPointValidityDays());
             order.setPointWalletId(aiPointService.walletId(appId));
         } else {
-            order.setMembershipScope(memberService.scopeFor(appId));
+            order.setMembershipScope(membershipScope);
         }
         paymentEventLogRepository.save(new PaymentEventLog(appId, order.getId(), PaymentEventType.ORDER_CREATED,
                 channel, order.getPayProvider(), order.getAmountCents(), null, PaymentEventOperatorType.SYSTEM,
@@ -92,7 +112,7 @@ public class PaymentService {
         return order;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShopCheckoutResult createOnlineShopOrder(String appId, Long userId,
             com.lianpayhub.domain.product.ProductPlan plan, boolean points, PayChannel channel, PayMode mode, String key) {
         if (channel != PayChannel.ALIPAY) {
@@ -145,7 +165,8 @@ public class PaymentService {
                           AppService appService,
                           MemberService memberService,
                           PaymentProperties paymentProperties, AiPointService aiPointService,
-                          PlatformTransactionManager transactionManager) {
+                          PlatformTransactionManager transactionManager,
+                          com.lianpayhub.repository.ProductInfoRepository products) {
         this.paymentOrderRepository = paymentOrderRepository;
         this.callbackLogRepository = callbackLogRepository;
         this.paymentEventLogRepository = paymentEventLogRepository;
@@ -157,6 +178,7 @@ public class PaymentService {
         this.memberService = memberService;
         this.paymentProperties = paymentProperties;
         this.aiPointService = aiPointService;
+        this.products = products;
         this.transactions = new TransactionTemplate(transactionManager);
         this.channelSnapshotRead = new TransactionTemplate(transactionManager);
         this.channelSnapshotRead.setReadOnly(true);
@@ -169,6 +191,12 @@ public class PaymentService {
 
     @Transactional
     public CreateOrderResult createOrder(CreateOrderCommand command, Integer aiCreditAmount) {
+        return createOrder(command, aiCreditAmount, null);
+    }
+
+    @Transactional
+    public CreateOrderResult createOrder(CreateOrderCommand command, Integer aiCreditAmount,
+                                         com.lianpayhub.domain.product.ProductPlan plan) {
         AppInfo app = appService.requireEnabledApp(command.appId());
         PackageInfo packageInfo = packageInfoRepository.findById(command.packageId())
                 .filter(item -> item.getAppId().equals(command.appId()))
@@ -206,6 +234,9 @@ public class PaymentService {
                 LocalDateTime.now().plusMinutes(orderExpireMinutes()),
                 aiCreditAmount
         ));
+        if (aiCreditAmount == null && plan != null && plan.getDurationMonths() != null) {
+            order.snapshotMembershipDuration(plan);
+        }
         paymentEventLogRepository.save(new PaymentEventLog(
                 order.getAppId(), order.getId(), PaymentEventType.ORDER_CREATED, provider.payChannel(),
                 payProvider, order.getAmountCents(), null, PaymentEventOperatorType.SYSTEM,
@@ -337,6 +368,19 @@ public class PaymentService {
     }
 
     @Transactional
+    public PaymentOrder reportManualPayment(String appId, Long userId, String orderNo) {
+        PaymentOrder order = paymentOrderRepository.lockByOrderNo(orderNo)
+                .filter(item -> appId.equals(item.getAppId()) && userId.equals(item.getUserId()) && item.isShopOrder())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.getManualPaymentReportedAt() != null) return order;
+        order.reportManualPayment(LocalDateTime.now());
+        paymentEventLogRepository.save(new PaymentEventLog(appId, order.getId(), PaymentEventType.MANUAL_PAYMENT_REPORTED,
+                PayChannel.OTHER, order.getPayProvider(), null, null, PaymentEventOperatorType.USER,
+                userId.toString(), null));
+        return order;
+    }
+
+    @Transactional
     public void markPaidForTest(String orderNo, String tradeNo) {
         PaymentOrder order = paymentOrderRepository.lockByOrderNo(orderNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "订单不存在"));
@@ -375,9 +419,16 @@ public class PaymentService {
                     order.getMembershipScope() == null ? order.getAppId() : order.getMembershipScope(),
                     order.getDeviceId() == null ? MemberSubjectType.USER : MemberSubjectType.DEVICE,
                     order.getUserId(), order.getDeviceId(), order.getPackageId(),
-                    order.getDurationMonths() == null ? membershipDuration(order) : null, order.getId()),
+                    membershipDaysToFulfill(order), order.getId()),
                     order.getMembershipType() == null ? "vip" : order.getMembershipType(),
-                    order.getMembershipLevel() == null ? 1 : order.getMembershipLevel(), order.getDurationMonths());
+                    order.getMembershipLevel() == null ? 1 : order.getMembershipLevel(), order.getDurationMonths(),
+                    order.isPermanentMembership());
+    }
+
+    private Integer membershipDaysToFulfill(PaymentOrder order) {
+        if (order.isPermanentMembership()) return null;
+        if (order.getDurationMonths() != null) return order.getEffectiveMembershipDurationDays();
+        return membershipDuration(order);
     }
 
     @Transactional
@@ -447,7 +498,8 @@ public class PaymentService {
     @Transactional
     public int closeExpiredOrders() {
         List<PaymentOrder> orders = paymentOrderRepository
-                .findTop100ByPayStatusAndExpireAtBeforeOrderByExpireAtAsc(PayStatus.PENDING, LocalDateTime.now());
+                .findTop100ByPayStatusAndExpireAtBeforeAndManualPaymentReportedAtIsNullOrderByExpireAtAsc(
+                        PayStatus.PENDING, LocalDateTime.now());
         for (PaymentOrder order : orders) {
             closePendingOrder(order, "订单超时自动关闭", PaymentEventOperatorType.SYSTEM, null);
         }
@@ -518,9 +570,9 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<PaymentOrder> shopOrders(
-            String appId, Long userId, Boolean pointsOrder, PayStatus status, int page, int size) {
+            String appId, Long userId, Boolean pointsOrder, Boolean permanent, PayStatus status, int page, int size) {
         return paymentOrderRepository.findShopOrders(
-                appId, userId, pointsOrder, status, org.springframework.data.domain.PageRequest.of(
+                appId, userId, pointsOrder, permanent, status, org.springframework.data.domain.PageRequest.of(
                         Math.max(0, page), Math.min(100, Math.max(1, size))));
     }
 

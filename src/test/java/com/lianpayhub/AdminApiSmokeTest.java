@@ -2,6 +2,7 @@ package com.lianpayhub;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lianpayhub.repository.PaymentChannelConfigRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -10,10 +11,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.Collections;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,6 +46,77 @@ public class AdminApiSmokeTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private PaymentChannelConfigRepository paymentConfigs;
+
+    @Test
+    public void alipayConfigurationWithLongCredentialsShouldSaveAndRedactAudit() throws Exception {
+        MvcResult login = mockMvc.perform(post("/admin/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"))
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn();
+        String authorization = "Bearer " + objectMapper.readTree(login.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        String syntheticKey = "synthetic-alipay-private-key-" + String.join("", Collections.nCopies(150, "abcd1234\n"));
+        String credentials = objectMapper.createObjectNode()
+                .put("merchantPrivateKey", syntheticKey)
+                .put("alipayPublicKey", "synthetic-alipay-public-key").toString();
+        String body = objectMapper.createObjectNode()
+                .put("appId", "__PLATFORM__")
+                .put("payChannel", "ALIPAY")
+                .put("providerCode", "alipay")
+                .put("credentialJson", credentials).toString();
+
+        MvcResult created = mockMvc.perform(post("/admin/payment-configs")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.credentialConfigured").value(true))
+                .andExpect(jsonPath("$.data.credentialJson").doesNotExist())
+                .andReturn();
+        long id = objectMapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
+        mockMvc.perform(get("/admin/payment-configs/" + id).header("Authorization", authorization))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.payChannel").value("ALIPAY"));
+
+        MvcResult audit = mockMvc.perform(get("/admin/logs/admin-operations")
+                        .header("Authorization", authorization))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.content[1].requestUri").value("/admin/payment-configs"))
+                .andExpect(jsonPath("$.data.content[1].requestMethod").value("POST"))
+                .andReturn();
+        String auditResponse = audit.getResponse().getContentAsString();
+        assertFalse(auditResponse.contains("synthetic-alipay"));
+        JsonNode loggedBody = objectMapper.readTree(objectMapper.readTree(auditResponse)
+                .path("data").path("content").get(1).path("requestBody").asText());
+        assertEquals("******", loggedBody.path("credentialJson").asText());
+
+        String credentialPatch = objectMapper.createObjectNode()
+                .put("prodAlipayPublicKey", "synthetic-replacement-public-key")
+                .put("merchantPrivateKey", "").toString();
+        String updated = objectMapper.createObjectNode()
+                .put("providerCode", "alipay")
+                .put("merchantId", "updated-merchant")
+                .put("mergeCredentials", true)
+                .put("credentialJson", credentialPatch).toString();
+        mockMvc.perform(put("/admin/payment-configs/" + id)
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updated))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.merchantId").value("updated-merchant"))
+                .andExpect(jsonPath("$.data.credentialJson").doesNotExist());
+        JsonNode savedCredentials = objectMapper.readTree(paymentConfigs.findById(id).get().getCredentialJson());
+        assertEquals(syntheticKey, savedCredentials.path("merchantPrivateKey").asText());
+        assertEquals("synthetic-replacement-public-key", savedCredentials.path("prodAlipayPublicKey").asText());
+    }
 
     @Test
     public void adminPaymentFlowShouldBindAndSerializeJsonBody() throws Exception {

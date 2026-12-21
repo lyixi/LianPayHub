@@ -2,6 +2,8 @@ package com.lianpayhub.repository;
 
 import com.lianpayhub.domain.member.MemberInfo;
 import com.lianpayhub.domain.member.MemberSubjectType;
+import com.lianpayhub.domain.member.MemberStatus;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -9,6 +11,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MemberInfoRepository extends JpaRepository<MemberInfo, Long> {
+    boolean existsByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndStatusAndExpireAt(
+            String appId, MemberSubjectType subjectType, Long userId, String type, MemberStatus status, LocalDateTime expiry);
     Optional<MemberInfo> findFirstByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndMembershipLevelOrderByExpireAtDesc(
             String appId, MemberSubjectType subjectType, Long userId, String type, int level);
 

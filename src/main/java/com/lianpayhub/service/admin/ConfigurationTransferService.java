@@ -25,6 +25,7 @@ import javax.persistence.Column;
 import javax.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import com.lianpayhub.config.DefaultAdminProperties;
+import com.lianpayhub.service.product.ProductAdminService;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -41,6 +42,7 @@ public class ConfigurationTransferService {
             new Section("appAiSettings", AppAiProviderSetting.class, "appId", "providerCode"),
             new Section("packages", PackageInfo.class, "appId", "packageType", "packageName"),
             new Section("products", ProductInfo.class, "appId", "productCode"),
+            new Section("pointBenefitDefaults", PointBenefitDefaults.class),
             new Section("plans", ProductPlan.class, "productId", "planCode"),
             new Section("purchasePages", PurchasePageConfig.class, "pageSlug"),
             new Section("websiteMedia", WebsiteMedia.class, "storageKey"),
@@ -53,13 +55,15 @@ public class ConfigurationTransferService {
     private final ObjectMapper mapper;
     private final DefaultAdminProperties adminProperties;
     private final WebsiteContentRevision websiteRevision;
+    private final ProductAdminService productAdmin;
 
     public ConfigurationTransferService(EntityManager em, ObjectMapper mapper, DefaultAdminProperties adminProperties,
-                                        WebsiteContentRevision websiteRevision) {
+                                        WebsiteContentRevision websiteRevision, ProductAdminService productAdmin) {
         this.em = em;
         this.mapper = mapper;
         this.adminProperties = adminProperties;
         this.websiteRevision = websiteRevision;
+        this.productAdmin = productAdmin;
     }
 
     @Transactional(readOnly = true)
@@ -96,6 +100,8 @@ public class ConfigurationTransferService {
         result.put("strategy", strategy);
         ArrayNode reports = result.putArray("sections");
         Map<String, Map<Long, Long>> ids = new HashMap<>();
+        Map<Long, JsonNode> legacyMembershipPlans = legacyMembershipPlans(data.path("plans"));
+        Set<Long> productsWithPlanChanges = new TreeSet<>();
         Set<String> apps = new HashSet<>();
         Map<String, Map<Long, String>> referenceApps = new HashMap<>();
         for (Object app : entities(SECTIONS.get(0))) apps.add(((AppInfo) app).getAppId());
@@ -138,11 +144,22 @@ public class ConfigurationTransferService {
                 String key = key(section, row);
                 if (!seen.add(key)) fail("Duplicate business key in file: " + section.name + " " + key);
                 ObjectNode existing = local.get(key);
+                if (existing != null) {
+                    for (Field field : section.type.getDeclaredFields()) {
+                        if ((pointBenefitField(section, field) && !row.has(field.getName()))
+                                || (isProductMembershipTerm(section, field) && !row.has(field.getName()))
+                                || (isAutomaticPlanPrice(section, field) && !row.has(field.getName()))
+                                || (isProductSubtype(section, field) && !row.hasNonNull(field.getName())))
+                            row.set(field.getName(), existing.get(field.getName()));
+                    }
+                } else if (section.type == ProductInfo.class) {
+                    applyLegacyMembershipTerms(row, legacyMembershipPlans.get(sourceId));
+                }
                 long targetId;
                 boolean write;
                 if (existing == null) {
                     added++;
-                    targetId = section.name.equals("websiteSettings") ? 1 : temporaryId--;
+                    targetId = section.keys.length == 0 ? 1 : temporaryId--;
                     write = true;
                 } else {
                     targetId = existing.path("id").longValue();
@@ -161,10 +178,17 @@ public class ConfigurationTransferService {
                     }
                 }
                 if (write && !preview) {
+                    if (section.type == ProductPlan.class && productsWithPlanChanges.add(row.path("productId").longValue())) {
+                        productAdmin.lockProductForPlanImport(row.path("productId").longValue());
+                    }
                     Object entity = existing == null ? instantiate(section.type) : em.find(section.type, targetId);
                     fill(section, entity, row);
                     if (existing == null) {
-                        if (section.name.equals("websiteSettings")) setId(section, entity, 1L);
+                        if (entity instanceof ProductInfo && ((ProductInfo) entity).getSubtypeId() == null) {
+                            assignImportedSubtype((ProductInfo) entity);
+                            row.put("subtypeId", ((ProductInfo) entity).getSubtypeId());
+                        }
+                        if (section.keys.length == 0) setId(section, entity, 1L);
                         em.persist(entity);
                     }
                     em.flush();
@@ -181,6 +205,7 @@ public class ConfigurationTransferService {
             report.put("updated", updated);
             report.put("keptLocal", conflicts - updated);
         }
+        productsWithPlanChanges.forEach(productAdmin::refreshImportedPlanPrices);
         return result;
     }
 
@@ -192,7 +217,8 @@ public class ConfigurationTransferService {
         ObjectNode row = mapper.createObjectNode();
         try {
             for (Field field : section.type.getDeclaredFields()) {
-                if (!field.getName().equals("id") && field.getAnnotation(Column.class) == null) continue;
+                if (!field.getName().equals("id") && field.getAnnotation(Column.class) == null
+                        && !pointBenefitField(section, field)) continue;
                 field.setAccessible(true);
                 row.set(field.getName(), mapper.valueToTree(field.get(entity)));
             }
@@ -208,12 +234,25 @@ public class ConfigurationTransferService {
         fields.add("id");
         for (Field field : section.type.getDeclaredFields()) {
             Column column = field.getAnnotation(Column.class);
-            if (column == null) continue;
             String name = field.getName();
+            if (pointBenefitField(section, field)) {
+                fields.add(name);
+                validatePointBenefit(row.get(name), field.getType() == PointBenefits.class);
+                continue;
+            }
+            if (column == null) continue;
             fields.add(name);
             JsonNode value = row.get(name);
+            if ((isProductSubtype(section, field) || isProductMembershipTerm(section, field)
+                    || isAutomaticPlanPrice(section, field)) && value == null) continue;
             if (value == null || (value.isNull() && (!column.nullable() || field.getType().isPrimitive()))) fail("Missing field: " + section.name + "." + name);
             if (value.isNull()) continue;
+            if (isProductMembershipTerm(section, field) && "membershipLevel".equals(name)
+                    && (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1 || value.intValue() > 100))
+                fail("Invalid membershipLevel");
+            if (isProductMembershipTerm(section, field) && "membershipType".equals(name)
+                    && (!value.isTextual() || !value.textValue().matches("[a-zA-Z0-9_-]{1,64}")))
+                fail("Invalid membershipType");
             Class<?> type = field.getType();
             if (type == String.class) {
                 if (!value.isTextual()) fail("Invalid string: " + name);
@@ -227,7 +266,7 @@ public class ConfigurationTransferService {
             } else if (type == Long.class || type == Integer.class) {
                 if (!value.isIntegralNumber() || !value.canConvertToLong()
                         || (type == Integer.class && !value.canConvertToInt())) fail("Invalid number: " + name);
-                if (value.longValue() < 0) fail("Negative number: " + name);
+                if (value.longValue() < 0 && !"sortOrder".equals(name)) fail("Negative number: " + name);
             } else if (type.isEnum() || type == LocalDateTime.class) {
                 if (!value.isTextual()) fail("Invalid value: " + name);
             }
@@ -235,14 +274,15 @@ public class ConfigurationTransferService {
             catch (IllegalArgumentException ex) { fail("Invalid value: " + section.name + "." + name); }
         }
         row.fieldNames().forEachRemaining(name -> { if (!fields.contains(name)) fail("Unknown field: " + section.name + "." + name); });
-        if (section.name.equals("websiteSettings") && row.path("id").longValue() != 1) fail("Invalid website settings ID");
+        if (section.keys.length == 0 && row.path("id").longValue() != 1) fail("Invalid singleton record ID");
         return row;
     }
 
     private void fill(Section section, Object entity, ObjectNode row) {
         try {
             for (Field field : section.type.getDeclaredFields()) {
-                if (field.getAnnotation(Column.class) == null) continue;
+                if (!row.has(field.getName()) || (field.getAnnotation(Column.class) == null
+                        && !pointBenefitField(section, field))) continue;
                 field.setAccessible(true);
                 field.set(entity, mapper.convertValue(row.get(field.getName()), field.getType()));
             }
@@ -253,8 +293,80 @@ public class ConfigurationTransferService {
         try {
             Field field = section.type.getDeclaredField("id");
             field.setAccessible(true);
-            field.set(entity, id);
+            if (field.getType() == Integer.class) field.set(entity, Math.toIntExact(id));
+            else field.set(entity, id);
         } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+    }
+
+    private boolean pointBenefitField(Section section, Field field) {
+        return field.getType() == PointBenefits.class || (section.type == ProductInfo.class
+                && Arrays.asList("pointDaily", "pointWeekly", "pointMonthly").contains(field.getName()));
+    }
+
+    private boolean isProductSubtype(Section section, Field field) {
+        return section.type == ProductInfo.class && "subtypeId".equals(field.getName());
+    }
+
+    private boolean isProductMembershipTerm(Section section, Field field) {
+        return section.type == ProductInfo.class
+                && ("membershipType".equals(field.getName()) || "membershipLevel".equals(field.getName()));
+    }
+
+    private boolean isAutomaticPlanPrice(Section section, Field field) {
+        return section.type == ProductPlan.class
+                && ("autoPrice".equals(field.getName()) || "autoOriginalPrice".equals(field.getName()));
+    }
+
+    private Map<Long, JsonNode> legacyMembershipPlans(JsonNode plans) {
+        Map<Long, JsonNode> selected = new HashMap<>();
+        if (!plans.isArray() || plans.size() > 10000) return selected;
+        Comparator<JsonNode> order = Comparator.comparing((JsonNode plan) -> !"ENABLED".equals(plan.path("status").asText()))
+                .thenComparingLong(plan -> plan.path("id").asLong());
+        for (JsonNode plan : plans) {
+            selected.merge(plan.path("productId").asLong(), plan,
+                    (left, right) -> order.compare(left, right) <= 0 ? left : right);
+        }
+        return selected;
+    }
+
+    private void applyLegacyMembershipTerms(ObjectNode product, JsonNode plan) {
+        if (plan == null) return;
+        String type = product.path("productType").asText();
+        if (!"VIP".equals(type) && !"PERMANENT_ACCESS".equals(type)) return;
+        if (!product.has("membershipType") && "VIP".equals(type)) {
+            String code = plan.path("membershipType").asText("");
+            if (code.matches("[a-zA-Z0-9_-]{1,64}")) product.put("membershipType", code);
+        }
+        if (!product.has("membershipLevel")) {
+            JsonNode level = plan.path("membershipLevel");
+            if (level.isIntegralNumber() && level.canConvertToInt() && level.intValue() >= 1 && level.intValue() <= 100)
+                product.put("membershipLevel", level.intValue());
+        }
+    }
+
+    private void assignImportedSubtype(ProductInfo product) {
+        Integer last = em.createQuery("select max(p.subtypeId) from ProductInfo p where p.appId=:app and p.productType=:type",
+                        Integer.class)
+                .setParameter("app", product.getAppId()).setParameter("type", product.getProductType()).getSingleResult();
+        if (Integer.valueOf(Integer.MAX_VALUE).equals(last)) fail("No available product subtype ID");
+        product.setSubtypeId(last == null ? 0 : last + 1);
+    }
+
+    private void validatePointBenefit(JsonNode value, boolean group) {
+        if (value == null || value.isNull()) return;
+        if (group) {
+            if (!value.isObject()) fail("Invalid point benefits");
+            value.fields().forEachRemaining(field -> {
+                if (!Arrays.asList("welcome", "daily", "weekly", "monthly").contains(field.getKey()))
+                    fail("Unknown point benefit: " + field.getKey());
+                validatePointBenefit(field.getValue(), false);
+            });
+        } else {
+            if (!value.isNumber()) fail("Invalid point amount");
+            java.math.BigDecimal amount = value.decimalValue().stripTrailingZeros();
+            if (amount.signum() < 0 || amount.scale() > 6 || (long) amount.precision() - amount.scale() > 12)
+                fail("Invalid point amount");
+        }
     }
 
     private Object instantiate(Class<?> type) {

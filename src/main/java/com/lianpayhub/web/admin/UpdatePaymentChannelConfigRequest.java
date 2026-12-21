@@ -10,6 +10,7 @@ public class UpdatePaymentChannelConfigRequest {
     private String notifyUrl;
     private String configJson;
     private String credentialJson;
+    private boolean mergeCredentials;
 
     public String providerCode() { return providerCode; }
     public String merchantId() { return merchantId; }
@@ -17,4 +18,5 @@ public class UpdatePaymentChannelConfigRequest {
     public String notifyUrl() { return notifyUrl; }
     public String configJson() { return configJson; }
     public String credentialJson() { return credentialJson; }
+    public boolean mergeCredentials() { return mergeCredentials; }
 }

@@ -33,6 +33,12 @@ public class AdminUser extends BaseEntity {
     @Column(name = "password_version", nullable = false)
     private Integer passwordVersion = 1;
 
+    @Column(name = "failed_password_attempts", nullable = false)
+    private int failedPasswordAttempts;
+
+    @Column(name = "locked_until")
+    private LocalDateTime lockedUntil;
+
     protected AdminUser() {
     }
 
@@ -68,6 +74,7 @@ public class AdminUser extends BaseEntity {
 
     public void markLogin() {
         this.lastLoginAt = LocalDateTime.now();
+        clearPasswordLock();
     }
 
     public LocalDateTime getLastLoginAt() {
@@ -83,11 +90,26 @@ public class AdminUser extends BaseEntity {
     }
 
     public void changeStatus(AdminUserStatus status) {
+        if (this.status != status) passwordVersion++;
         this.status = status;
+    }
+
+    public int getFailedPasswordAttempts() { return failedPasswordAttempts; }
+    public LocalDateTime getLockedUntil() { return lockedUntil; }
+
+    public void recordPasswordFailure(LocalDateTime lockUntil) {
+        failedPasswordAttempts++;
+        lockedUntil = lockUntil;
+    }
+
+    public void clearPasswordLock() {
+        failedPasswordAttempts = 0;
+        lockedUntil = null;
     }
 
     public void resetPassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.passwordVersion = this.passwordVersion == null ? 1 : this.passwordVersion + 1;
+        clearPasswordLock();
     }
 }

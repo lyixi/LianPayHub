@@ -1,8 +1,17 @@
 package com.lianpayhub.security;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.lianpayhub.domain.log.AdminOperationLog;
 import com.lianpayhub.domain.log.LogResultStatus;
 import com.lianpayhub.repository.AdminOperationLogRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -13,27 +22,36 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 @Component
 public class AdminOperationLogFilter extends OncePerRequestFilter {
 
-    private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
-            "(\"(?:password|oldPassword|newPassword|appSecret|token|credentialJson|privateKey|apiKey|merchantKey|certPassword|secretId|secretKey|accessKeyId|accessKeySecret|smtpPassword|authorizationCode)\"\\s*:\\s*\")((?:\\\\.|[^\"\\\\])*)(\")",
-            Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern CONFIRM_REASON_FIELD = Pattern.compile(
-            "\"(?:confirmReason|reason)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"",
-            Pattern.CASE_INSENSITIVE
-    );
+    private static final Logger logger = LoggerFactory.getLogger(AdminOperationLogFilter.class);
+    private static final Set<String> SENSITIVE_FIELDS = new HashSet<>(Arrays.asList(
+            "password", "oldpassword", "newpassword", "appsecret", "token", "credentialjson",
+            "privatekey", "appprivatekey", "merchantprivatekey", "alipaypublickey",
+            "sandboxmerchantprivatekey", "prodmerchantprivatekey", "sandboxalipaypublickey", "prodalipaypublickey", "apikey",
+            "merchantkey", "certpassword", "secretid", "secretkey", "accesskeyid", "accesskeysecret",
+            "smtppassword", "authorizationcode"));
+    private static final String BODY_OMITTED = "[request body omitted]";
+    private static final int MAX_BODY_LENGTH = 65536;
+    private static final int MAX_JSON_DEPTH = 64;
 
     private final AdminOperationLogRepository logRepository;
     private final ClientIpResolver clientIpResolver;
+    private final ObjectReader bodyReader;
 
-    public AdminOperationLogFilter(AdminOperationLogRepository logRepository, ClientIpResolver clientIpResolver) {
+    public AdminOperationLogFilter(AdminOperationLogRepository logRepository, ClientIpResolver clientIpResolver,
+                                   ObjectMapper objectMapper) {
         this.logRepository = logRepository;
         this.clientIpResolver = clientIpResolver;
+        this.bodyReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
     @Override
@@ -71,11 +89,22 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
     }
 
     private void saveLog(HttpServletRequest request, HttpServletResponse response, Throwable failure, String body) {
+        try {
+            persistLog(request, response, failure, body);
+        } catch (RuntimeException | StackOverflowError ex) {
+            logger.warn("Admin operation audit failed for {} ({}): {}",
+                    request.getMethod(), guessTargetType(request.getRequestURI()), ex.getClass().getSimpleName());
+        }
+    }
+
+    private void persistLog(HttpServletRequest request, HttpServletResponse response, Throwable failure, String body) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         AdminPrincipal principal = authentication == null ? null : asAdminPrincipal(authentication.getPrincipal());
         int status = response.getStatus();
         LogResultStatus resultStatus = failure == null && status < 400 ? LogResultStatus.SUCCESS : LogResultStatus.FAILED;
-        String errorMessage = failure == null ? null : failure.getMessage();
+        String errorMessage = failure == null ? null : failure.getClass().getSimpleName();
+        JsonNode safeBody = readSafeBody(body);
+        String loggedBody = safeBody == null ? omittedBody(body) : truncate(safeBody.toString(), 2000);
         logRepository.save(new AdminOperationLog(
                 principal == null ? null : principal.getAdminId(),
                 principal == null ? null : principal.getUsername(),
@@ -86,8 +115,8 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
                 request.getRequestURI(),
                 clientIpResolver.resolve(request),
                 request.getHeader("User-Agent"),
-                trimBody(maskSensitiveBody(body)),
-                trimBody(extractConfirmReason(body)),
+                loggedBody,
+                truncate(extractConfirmReason(safeBody), 512),
                 resultStatus,
                 errorMessage
         ));
@@ -97,26 +126,66 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
         return principal instanceof AdminPrincipal ? (AdminPrincipal) principal : null;
     }
 
-    private String trimBody(String body) {
-        if (body == null || body.length() <= 2000) {
-            return body;
-        }
-        return body.substring(0, 2000);
+    private String truncate(String text, int limit) {
+        return text == null || text.length() <= limit ? text : text.substring(0, limit);
     }
 
-    private String maskSensitiveBody(String body) {
-        if (body == null || body.isEmpty()) {
+    private String omittedBody(String body) {
+        if (body == null || body.isEmpty() || "[multipart upload]".equals(body)
+                || "[configuration transfer]".equals(body)) {
             return body;
         }
-        return SENSITIVE_JSON_FIELD.matcher(body).replaceAll("$1******$3");
+        return BODY_OMITTED;
     }
 
-    private String extractConfirmReason(String body) {
-        if (body == null || body.isEmpty()) {
+    private JsonNode readSafeBody(String body) {
+        if (body == null || body.isEmpty() || body.length() > MAX_BODY_LENGTH) {
             return null;
         }
-        Matcher matcher = CONFIRM_REASON_FIELD.matcher(body);
-        return matcher.find() ? matcher.group(1) : null;
+        try {
+            JsonNode json = bodyReader.readTree(body);
+            return json != null && json.isContainerNode() && maskSensitiveFields(json, 0) ? json : null;
+        } catch (JsonProcessingException | StackOverflowError ex) {
+            return null;
+        }
+    }
+
+    private boolean maskSensitiveFields(JsonNode node, int depth) {
+        if (depth > MAX_JSON_DEPTH) {
+            return false;
+        }
+        if (node.isObject()) {
+            Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                if (SENSITIVE_FIELDS.contains(field.getKey().toLowerCase(Locale.ROOT))) {
+                    ((ObjectNode) node).set(field.getKey(), TextNode.valueOf("******"));
+                } else if (!maskSensitiveFields(field.getValue(), depth + 1)) {
+                    return false;
+                }
+            }
+        } else if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (!maskSensitiveFields(item, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private String extractConfirmReason(JsonNode body) {
+        if (body != null) {
+            Iterator<Map.Entry<String, JsonNode>> fields = body.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                if (("confirmReason".equalsIgnoreCase(field.getKey()) || "reason".equalsIgnoreCase(field.getKey()))
+                        && field.getValue().isTextual()) {
+                    return field.getValue().asText();
+                }
+            }
+        }
+        return null;
     }
 
     private String guessOperationType(String method, String uri) {

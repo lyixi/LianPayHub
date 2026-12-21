@@ -19,6 +19,8 @@ public class PublicPaymentOrderResult {
     private final Long planId;
     private final LocalDateTime createdAt;
     private final LocalDateTime paidAt;
+    private final LocalDateTime manualPaymentReportedAt;
+    private final boolean manualShopOrder;
     private final LocalDateTime expireAt;
     private final PayMode payMode;
     private final boolean expired;
@@ -26,6 +28,7 @@ public class PublicPaymentOrderResult {
     private final Integer refundedAmountCents;
     private final String membershipType;
     private final Integer membershipLevel;
+    private final boolean permanentMembership;
     private final PurchasePointBatchResult pointBatch;
 
     public PublicPaymentOrderResult(PaymentOrder order) {
@@ -40,15 +43,18 @@ public class PublicPaymentOrderResult {
         this.payStatus = order.getPayStatus();
         this.tradeNo = order.getTradeNo();
         this.points = order.getAiCreditAmount();
-        this.membershipDurationDays = order.getMembershipDurationDays();
+        this.membershipDurationDays = order.getEffectiveMembershipDurationDays();
         this.durationMonths = order.getDurationMonths();
         this.shopPlanName = order.getShopPlanName();
         this.planId = order.getShopPlanId();
         this.refundedAmountCents = order.getRefundedAmountCents();
         this.membershipType = order.getMembershipType();
         this.membershipLevel = order.getMembershipLevel();
+        this.permanentMembership = order.isPermanentMembership();
         this.createdAt = order.getCreatedAt();
         this.paidAt = order.getPaidAt();
+        this.manualPaymentReportedAt = order.getManualPaymentReportedAt();
+        this.manualShopOrder = order.isManualShopOrder();
         this.expireAt = order.getExpireAt();
         this.payMode = order.getShopPayMode();
         this.expired = order.isExpired(LocalDateTime.now());
@@ -64,6 +70,8 @@ public class PublicPaymentOrderResult {
     public Integer getMembershipDurationDays() { return membershipDurationDays; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getPaidAt() { return paidAt; }
+    public LocalDateTime getManualPaymentReportedAt() { return manualPaymentReportedAt; }
+    public boolean isManualShopOrder() { return manualShopOrder; }
     public LocalDateTime getExpireAt() { return expireAt; }
     public Integer getDurationMonths() { return durationMonths; }
     public Long getPlanId() { return planId; }
@@ -74,6 +82,7 @@ public class PublicPaymentOrderResult {
     public Integer getRefundedAmountCents() { return refundedAmountCents; }
     public String getMembershipType() { return membershipType; }
     public Integer getMembershipLevel() { return membershipLevel; }
+    public boolean isPermanentMembership() { return permanentMembership; }
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public PurchasePointBatchResult getPointBatch() { return pointBatch; }
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0e1116">
+  <meta name="theme-color" content="#f7f8f5">
   <title>懒一夕官网 · 业务控制台</title>
   <link rel="icon" href="/brand/favicon.png" type="image/png">
   <link rel="stylesheet" href="./styles.css">
@@ -15,13 +15,13 @@
   <div id="consoleStartup" class="console-startup" role="status">正在加载控制台…</div>
   <div id="loginView" class="login-shell hidden">
     <section class="login-context">
-      <a class="login-brand" href="/"><span class="console-mark"><i></i><i></i><i></i></span><span><b>懒一夕</b><small>LYIXI INTELLIGENCE</small></span></a>
-      <div class="login-statement"><h1>业务控制台</h1></div>
+      <a class="login-brand" href="/"><span class="console-mark"><img src="/brand/brand-cat.svg" alt="" width="36" height="36"></span><span><b>懒一夕</b></span></a>
+      <div class="login-statement"><h1>业务控制台<span aria-hidden="true">.</span></h1></div>
     </section>
     <form id="loginForm" class="login-panel">
       <h2>管理员登录</h2>
-      <label>管理员账号<input id="username" autocomplete="username" value="admin"></label>
-      <label>登录密码<input id="password" type="password" autocomplete="current-password" value="admin123456"></label>
+      <label>管理员账号<input id="username" autocomplete="username"></label>
+      <label>登录密码<input id="password" type="password" autocomplete="current-password"></label>
       <button class="login-submit" type="submit">登录 <span>→</span></button>
       <p id="loginError" class="error" aria-live="polite"></p>
     </form>
@@ -29,57 +29,65 @@
 
   <div id="appView" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
-      <a class="sidebar-title" href="/"><span class="console-mark"><i></i><i></i><i></i></span><span><b>懒一夕官网</b><small>业务控制台</small></span></a>
+      <a class="sidebar-title" href="/"><span class="console-mark"><img src="/brand/brand-cat.svg" alt="" width="36" height="36"></span><span><b>懒一夕官网</b><small>业务控制台</small></span></a>
       <div class="environment"><span><i></i>运行环境</span><b>LOCAL / ACTIVE</b></div>
       <div class="nav-group">工作台</div>
-      <button type="button" data-view="dashboard" class="nav active"><i>01</i><span>运行总览</span></button>
+      <button type="button" data-view="dashboard" class="nav active"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h7V3H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z"/></svg><span>运行总览</span></button>
       <div class="nav-group">业务资源</div>
-      <button type="button" data-view="apps" class="nav"><i>02</i><span>应用管理</span></button>
-      <button type="button" data-view="commerce" class="nav"><i>03</i><span>交易中心</span></button>
-      <button type="button" data-view="users" class="nav"><i>04</i><span>用户账户</span></button>
-      <button type="button" data-view="members" class="nav"><i>05</i><span>会员权益</span></button>
-      <button type="button" data-view="bindings" class="nav"><i>06</i><span>账号绑定</span></button>
-      <button type="button" data-view="devices" class="nav"><i>07</i><span>设备资产</span></button>
+      <button type="button" data-view="apps" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4z M4 10h16 M8 3v6m8-6v6"/></svg><span>应用管理</span></button>
+      <button type="button" data-view="commerce" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z M3 10h18 M7 14h4"/></svg><span>交易中心</span></button>
+      <button type="button" data-view="users" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>用户账户</span></button>
+      <button type="button" data-view="members" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span>会员权益</span></button>
+      <button type="button" data-view="bindings" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13l4-4 M9 15l-1 1a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0 M15 9l1-1a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0"/></svg><span>账号绑定</span></button>
+      <button type="button" data-view="devices" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z M10 17h4"/></svg><span>设备资产</span></button>
       <div class="nav-group">能力与审计</div>
-      <button type="button" data-view="channels" class="nav"><i>08</i><span>平台能力</span></button>
-      <button type="button" data-view="callbacks" class="nav"><i>09</i><span>回调记录</span></button>
-      <button type="button" data-view="launches" class="nav"><i>10</i><span>启动记录</span></button>
-      <button type="button" data-view="adapter" class="nav"><i>11</i><span>适配报告</span></button>
-      <button type="button" data-view="logs" class="nav"><i>12</i><span>审计日志</span></button>
+      <button type="button" data-view="channels" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l-8 11h7l-1 9 10-12h-7z"/></svg><span>平台能力</span></button>
+      <button type="button" data-view="callbacks" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l-4 4 4 4 M4 14h13a3 3 0 0 0 3-3V6"/></svg><span>回调记录</span></button>
+      <button type="button" data-view="launches" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>启动记录</span></button>
+      <button type="button" data-view="adapter" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 15l3-3 2 2 3-4"/></svg><span>适配报告</span></button>
+      <button type="button" data-view="logs" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z M9 8h6m-6 4h6m-6 4h4"/></svg><span>审计日志</span></button>
       <div class="nav-group">系统设置</div>
-      <button type="button" data-view="admins" class="nav"><i>13</i><span>管理员</span></button>
-      <button type="button" data-view="tools" class="nav"><i>14</i><span>诊断工具</span></button>
+      <button type="button" data-view="admins" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4-3 7-7 10-4-3-7-6-7-10V6z M9 12l2 2 4-4"/></svg><span>管理员</span></button>
+      <button type="button" data-view="tools" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z M7 10l3 2-3 2m6 0h4"/></svg><span>诊断工具</span></button>
       <div class="sidebar-footer"><a href="/admin/"><span>官网运营中心</span><b>↗</b></a><div><span class="live-dot"></span>服务在线</div></div>
     </aside>
     <button class="sidebar-scrim" id="sidebarScrim" type="button" aria-label="关闭导航"></button>
 
     <main class="main">
       <header class="topbar">
-        <button class="menu-trigger" id="menuTrigger" type="button" aria-label="打开导航"><i></i><i></i><i></i></button>
+        <button class="menu-trigger" id="menuTrigger" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><i></i><i></i><i></i></button>
         <div class="topbar-copy">
           <h1 id="pageTitle">总览</h1>
         </div>
         <div class="top-actions">
+          <details class="topbar-tools" id="topbarTools" open>
+            <summary aria-label="控制台操作">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+            </summary>
+            <div class="topbar-tool-actions">
+              <select id="accentSelect" class="theme-select" aria-label="主题色">
+                <option value="atelier">官网配色</option>
+                <option value="teal">青绿</option>
+                <option value="blue">钴蓝</option>
+                <option value="gold">琥珀</option>
+                <option value="rose">玫红</option>
+                <option value="violet">紫晶</option>
+              </select>
+              <button id="themeToggleBtn" class="secondary icon-action" type="button" title="切换深浅色" aria-label="切换深浅色">
+                <svg class="theme-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <g class="icon-sun">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+                  </g>
+                  <path class="icon-moon" d="M20.2 14.4A8.2 8.2 0 0 1 9.6 3.8a8.7 8.7 0 1 0 10.6 10.6Z"></path>
+                </svg>
+              </button>
+              <a class="site-link" href="/" target="_blank" rel="noopener">公司官网 ↗</a>
+              <button id="refreshBtn" class="secondary" type="button">刷新</button>
+              <button id="logoutBtn" class="secondary" type="button">退出</button>
+            </div>
+          </details>
           <select id="appScopeSelect" aria-label="APP 作用域" title="APP 作用域"><option value="">全部 APP</option></select>
-          <select id="accentSelect" class="theme-select" aria-label="主题色">
-            <option value="teal">青绿</option>
-            <option value="blue">钴蓝</option>
-            <option value="gold">琥珀</option>
-            <option value="rose">玫红</option>
-            <option value="violet">紫晶</option>
-          </select>
-          <button id="themeToggleBtn" class="secondary icon-action" type="button" title="切换深浅色" aria-label="切换深浅色">
-            <svg class="theme-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <g class="icon-sun">
-                <circle cx="12" cy="12" r="4"></circle>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-              </g>
-              <path class="icon-moon" d="M20.2 14.4A8.2 8.2 0 0 1 9.6 3.8a8.7 8.7 0 1 0 10.6 10.6Z"></path>
-            </svg>
-          </button>
-          <a class="site-link" href="/" target="_blank">公司官网 ↗</a>
-          <button id="refreshBtn" class="secondary" type="button">刷新</button>
-          <button id="logoutBtn" class="secondary" type="button">退出</button>
         </div>
       </header>
 

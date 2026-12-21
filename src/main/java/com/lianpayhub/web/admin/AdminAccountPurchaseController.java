@@ -37,15 +37,21 @@ public class AdminAccountPurchaseController {
         @Min(1) @Max(3650) public Integer pointValidityDays;
         public Boolean independentPointWallet;
         public Boolean sharedMembership;
+        @Valid public com.lianpayhub.domain.ai.PointBenefits pointBenefits;
         @Size(max = 1000) public String manualPaymentInstructions;
         @Size(max = 512) @Pattern(regexp = "^(?:https://[^\\s]+)?$", message = "商城客服链接必须使用 HTTPS")
         public String supportUrl;
         public Options() {}
+        public Integer getPointValidityDays() { return pointValidityDays; }
+        public com.lianpayhub.domain.ai.PointBenefits getPointBenefits() { return pointBenefits; }
+        public String getManualPaymentInstructions() { return manualPaymentInstructions; }
+        public String getSupportUrl() { return supportUrl; }
         void applyTo(AppInfo app) {
             app.setPurchaseOptions(vip, points);
             if (pointValidityDays != null) app.setPointValidityDays(pointValidityDays);
             if (independentPointWallet != null) app.setIndependentPointWallet(independentPointWallet);
             if (sharedMembership != null) app.setSharedMembership(sharedMembership);
+            if (pointBenefits != null) app.setPointBenefits(pointBenefits);
             if (manualPaymentInstructions != null) app.setManualPaymentInstructions(manualPaymentInstructions);
             if (supportUrl != null) app.setPurchaseSupportUrl(supportUrl);
         }
@@ -55,6 +61,7 @@ public class AdminAccountPurchaseController {
             pointValidityDays = app.getPointValidityDays();
             independentPointWallet = app.isIndependentPointWallet();
             sharedMembership = app.isSharedMembership();
+            pointBenefits = app.getPointBenefits();
             manualPaymentInstructions = app.getManualPaymentInstructions();
             supportUrl = app.getPurchaseSupportUrl();
         }

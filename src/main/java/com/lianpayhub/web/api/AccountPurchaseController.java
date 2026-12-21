@@ -40,6 +40,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.data.domain.Page;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
@@ -146,9 +147,10 @@ public class AccountPurchaseController {
         result.supportUrl = app.getPurchaseSupportUrl();
         result.independentPointWallet = app.isIndependentPointWallet() || app.isSingleAppAccount();
         result.sharedMembership = app.isSharedMembership();
+        result.singleAppAccount = app.isSingleAppAccount();
         result.onlinePaymentChannels = payments.shopChannels(appId);
         result.browserPaymentModes = payments.shopBrowserModes(appId);
-        result.plans = plans.findByAppIdOrderBySortOrderAscIdAsc(appId).stream()
+        result.plans = plans.findByAppIdOrderBySortOrderAscCreatedAtAscIdAsc(appId).stream()
                 .filter(plan -> preview || (plan.getStatus() == ProductPlanStatus.ENABLED && plan.getPriceCents() > 0))
                 .filter(plan -> offered.containsKey(plan.getProductId())).map(plan -> {
                     ProductInfo product = offered.get(plan.getProductId());
@@ -159,7 +161,7 @@ public class AccountPurchaseController {
     }
 
     @PostMapping("/public/account-purchase/orders")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<PublicPaymentOrderResult> order(@RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody OrderRequest request, HttpServletResponse response) {
@@ -168,7 +170,7 @@ public class AccountPurchaseController {
     }
 
     @PostMapping("/api/purchase/orders")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<PublicPaymentOrderResult> createAppOrder(
             @AuthenticationPrincipal AppUserPrincipal principal, @RequestParam String appId,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
@@ -188,7 +190,7 @@ public class AccountPurchaseController {
     }
 
     @PostMapping("/api/purchase/checkout")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<ShopCheckoutResult> checkout(@AuthenticationPrincipal AppUserPrincipal principal,
             @RequestParam String appId, @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody CheckoutRequest request, HttpServletResponse response) {
@@ -197,7 +199,7 @@ public class AccountPurchaseController {
     }
 
     @PostMapping("/public/account-purchase/checkout")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<ShopCheckoutResult> browserCheckout(@RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody CheckoutRequest request, HttpServletResponse response) {
@@ -268,6 +270,24 @@ public class AccountPurchaseController {
         return ApiResponse.ok(new PublicPaymentOrderResult(order, batch));
     }
 
+    @PostMapping("/public/account-purchase/orders/{orderNo}/report-payment")
+    public ApiResponse<PublicPaymentOrderResult> reportBrowserPayment(
+            @RequestHeader(value = "X-Purchase-Session", required = false) String token,
+            @PathVariable String orderNo, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        Session session = session(token);
+        return ApiResponse.ok(new PublicPaymentOrderResult(payments.reportManualPayment(session.appId, session.userId, orderNo)));
+    }
+
+    @PostMapping("/api/purchase/orders/{orderNo}/report-payment")
+    public ApiResponse<PublicPaymentOrderResult> reportAppPayment(
+            @AuthenticationPrincipal AppUserPrincipal principal, @RequestParam String appId,
+            @PathVariable String orderNo, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        Session session = appSession(principal, appId);
+        return ApiResponse.ok(new PublicPaymentOrderResult(payments.reportManualPayment(session.appId, session.userId, orderNo)));
+    }
+
     @GetMapping("/api/purchase/orders/{orderNo}/payment")
     public ApiResponse<ShopCheckoutResult> appPayment(@AuthenticationPrincipal AppUserPrincipal principal,
             @RequestParam String appId, @PathVariable String orderNo, HttpServletResponse response) {
@@ -296,7 +316,7 @@ public class AccountPurchaseController {
     @GetMapping("/public/account-purchase/orders")
     public ApiResponse<Page<PublicPaymentOrderResult>> browserOrders(
             @RequestHeader(value = "X-Purchase-Session", required = false) String token,
-            @Parameter(schema = @Schema(allowableValues = {"VIP", "AI_CREDITS"}))
+            @Parameter(schema = @Schema(allowableValues = {"VIP", "PERMANENT_ACCESS", "AI_CREDITS"}))
             @RequestParam(required = false) ProductType type,
             @RequestParam(required = false) PayStatus status,
             @RequestParam(defaultValue = "0") int page,
@@ -308,7 +328,7 @@ public class AccountPurchaseController {
     @GetMapping("/api/purchase/orders")
     public ApiResponse<Page<PublicPaymentOrderResult>> appOrders(
             @AuthenticationPrincipal AppUserPrincipal principal, @RequestParam String appId,
-            @Parameter(schema = @Schema(allowableValues = {"VIP", "AI_CREDITS"}))
+            @Parameter(schema = @Schema(allowableValues = {"VIP", "PERMANENT_ACCESS", "AI_CREDITS"}))
             @RequestParam(required = false) ProductType type,
             @RequestParam(required = false) PayStatus status,
             @RequestParam(defaultValue = "0") int page,
@@ -319,10 +339,11 @@ public class AccountPurchaseController {
 
     private ApiResponse<Page<PublicPaymentOrderResult>> purchaseHistory(Session session, ProductType type,
             PayStatus status, int page, int size) {
-        if (type != null && type != ProductType.VIP && type != ProductType.AI_CREDITS)
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "商城订单类型仅支持 VIP 和 AI_CREDITS");
+        if (type != null && !type.isMembership() && type != ProductType.AI_CREDITS)
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "商城订单类型无效");
         Boolean pointsOrder = type == null ? null : Boolean.valueOf(type == ProductType.AI_CREDITS);
-        return ApiResponse.ok(payments.shopOrders(session.appId, session.userId, pointsOrder, status, page, size)
+        Boolean permanent = type == null ? null : Boolean.valueOf(type == ProductType.PERMANENT_ACCESS);
+        return ApiResponse.ok(payments.shopOrders(session.appId, session.userId, pointsOrder, permanent, status, page, size)
                 .map(PublicPaymentOrderResult::new));
     }
 
@@ -378,6 +399,7 @@ public class AccountPurchaseController {
         return product.getStatus() == ProductStatus.ENABLED
                 && ((app.isVipPurchaseEnabled() && product.getProductType() == ProductType.VIP
                     && product.getFulfillmentType() == FulfillmentType.MEMBERSHIP_DURATION)
+                || (app.isVipPurchaseEnabled() && product.getProductType() == ProductType.PERMANENT_ACCESS)
                 || (app.isPointsPurchaseEnabled() && product.getProductType() == ProductType.AI_CREDITS
                     && product.getFulfillmentType() == FulfillmentType.CREDIT_GRANT));
     }
@@ -441,6 +463,7 @@ public class AccountPurchaseController {
         public List<CatalogPlan> plans;
         public boolean independentPointWallet;
         public boolean sharedMembership;
+        public boolean singleAppAccount;
         @JsonInclude(JsonInclude.Include.NON_NULL) public String manualPaymentInstructions;
         @JsonInclude(JsonInclude.Include.NON_NULL) public String supportUrl;
         @JsonInclude(JsonInclude.Include.NON_NULL) public List<PublicPaymentOrderResult> pendingBrowserOrders;
@@ -453,6 +476,7 @@ public class AccountPurchaseController {
         public final String name;
         public final ProductType type;
         public final Long productId;
+        public final Integer subtypeId;
         public final String productName;
         public final String productDescription;
         public final String productBenefits;
@@ -464,6 +488,7 @@ public class AccountPurchaseController {
         public final String membershipType;
         public final Integer membershipLevel;
         public final Integer points;
+        public final String badgeText;
         public final String benefits;
 
         public CatalogPlan(ProductPlan plan, ProductInfo product, boolean available) {
@@ -471,6 +496,7 @@ public class AccountPurchaseController {
             this.name = plan.getPlanName();
             this.type = product.getProductType();
             this.productId = product.getId();
+            this.subtypeId = product.getSubtypeId();
             this.productName = product.getProductName();
             this.productDescription = product.getDescription();
             this.productBenefits = product.getBenefitsText();
@@ -479,9 +505,10 @@ public class AccountPurchaseController {
             this.originalPriceCents = plan.getOriginalPriceCents();
             this.durationDays = plan.getDurationDays();
             this.durationMonths = plan.getDurationMonths();
-            this.membershipType = plan.getMembershipType();
-            this.membershipLevel = plan.getMembershipLevel();
+            this.membershipType = product.getMembershipType();
+            this.membershipLevel = product.getMembershipLevel();
             this.points = plan.getCreditAmount();
+            this.badgeText = plan.getBadgeText();
             this.benefits = plan.getBenefitsText();
         }
     }

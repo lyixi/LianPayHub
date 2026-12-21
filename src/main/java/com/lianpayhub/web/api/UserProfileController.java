@@ -87,4 +87,11 @@ public class UserProfileController {
                 PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"))
         ));
     }
+
+    @PostMapping("/close-account")
+    public ApiResponse<Void> closeAccount(@AuthenticationPrincipal AppUserPrincipal principal,
+                                          @Valid @RequestBody CloseAccountRequest request) {
+        userProfileService.closeAccount(principal.getUserId(), principal.getAppId(), principal.getMobile(), request.code);
+        return ApiResponse.ok();
+    }
 }

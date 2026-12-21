@@ -7,19 +7,13 @@ import com.lianpayhub.domain.admin.AdminUser;
 import com.lianpayhub.repository.AdminUserRepository;
 import com.lianpayhub.service.security.JwtService;
 import java.time.LocalDateTime;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import com.lianpayhub.service.auth.PasswordLockPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminAuthService {
-
-    private static final int MAX_FAILED_ATTEMPTS = 5;
-    private static final int LOCK_MINUTES = 10;
-
-    private final Map<String, LoginFailure> loginFailures = new ConcurrentHashMap<>();
 
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
@@ -34,20 +28,20 @@ public class AdminAuthService {
         this.defaultAdminProperties = defaultAdminProperties;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public AdminLoginResult login(String username, String password) {
         String normalizedUsername = username == null ? "" : username.trim();
-        checkLoginLock(normalizedUsername);
-        AdminUser adminUser = adminUserRepository.findByUsername(normalizedUsername)
-                .orElseThrow(() -> {
-                    recordLoginFailure(normalizedUsername);
-                    return new BusinessException(ErrorCode.BAD_REQUEST, "用户名或密码错误");
-                });
-        if (!adminUser.isEnabled() || !passwordEncoder.matches(password, adminUser.getPasswordHash())) {
-            recordLoginFailure(normalizedUsername);
+        AdminUser adminUser = adminUserRepository.lockByUsername(normalizedUsername)
+                .filter(AdminUser::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "用户名或密码错误"));
+        LocalDateTime now = LocalDateTime.now();
+        if (adminUser.getLockedUntil() != null && adminUser.getLockedUntil().isAfter(now)) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED, "登录暂时冻结，请在 " + adminUser.getLockedUntil() + " 后重试");
+        }
+        if (!passwordEncoder.matches(password, adminUser.getPasswordHash())) {
+            adminUser.recordPasswordFailure(PasswordLockPolicy.lockUntil(adminUser.getFailedPasswordAttempts() + 1, now));
             throw new BusinessException(ErrorCode.BAD_REQUEST, "用户名或密码错误");
         }
-        loginFailures.remove(normalizedUsername);
         adminUser.markLogin();
         String token = jwtService.generateAdminToken(adminUser.getId(), adminUser.getUsername(), adminUser.getPasswordVersion());
         boolean mustChangePassword = defaultAdminProperties.isForceDefaultPasswordChange()
@@ -56,30 +50,4 @@ public class AdminAuthService {
         return new AdminLoginResult(token, adminUser.getId(), adminUser.getUsername(), adminUser.getDisplayName(), mustChangePassword);
     }
 
-    private void checkLoginLock(String username) {
-        LoginFailure failure = loginFailures.get(username);
-        if (failure == null || failure.lockedUntil == null) {
-            return;
-        }
-        if (failure.lockedUntil.isAfter(LocalDateTime.now())) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED, "登录失败次数过多，请稍后再试");
-        }
-        loginFailures.remove(username);
-    }
-
-    private void recordLoginFailure(String username) {
-        loginFailures.compute(username, (key, old) -> {
-            LoginFailure failure = old == null ? new LoginFailure() : old;
-            failure.count++;
-            if (failure.count >= MAX_FAILED_ATTEMPTS) {
-                failure.lockedUntil = LocalDateTime.now().plusMinutes(LOCK_MINUTES);
-            }
-            return failure;
-        });
-    }
-
-    private static class LoginFailure {
-        private int count;
-        private LocalDateTime lockedUntil;
-    }
 }

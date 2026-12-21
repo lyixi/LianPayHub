@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
         @Index(name = "idx_member_info_device", columnList = "app_id,device_id")
 })
 public class MemberInfo extends BaseEntity {
+    public static final LocalDateTime PERMANENT_EXPIRY = LocalDateTime.of(9999, 12, 31, 23, 59, 59);
+
+    public boolean isPermanent() { return PERMANENT_EXPIRY.equals(expireAt); }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

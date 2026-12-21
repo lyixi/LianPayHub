@@ -51,14 +51,20 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
     Optional<PaymentOrder> lockShopRequest(String appId, Long userId, String key);
     Page<PaymentOrder> findByAppId(String appId, Pageable pageable);
     Page<PaymentOrder> findByUserId(Long userId, Pageable pageable);
+    @Query("select count(o) from PaymentOrder o where o.appId=?1 and o.userId=?2 and o.shopProductId=?3 "
+            + "and o.payStatus=?4 and (o.expireAt>?5 or o.manualPaymentReportedAt is not null)")
+    long countOpenShopOrders(String appId, Long userId, Long shopProductId, PayStatus payStatus, LocalDateTime now);
+    boolean existsByShopProductId(Long shopProductId);
     @Query("select o from PaymentOrder o where o.appId = :appId and o.userId = :userId "
             + "and (o.shopPlanId is not null or o.payProvider = 'manual-shop') "
             + "and (:status is null or o.payStatus = :status) "
+            + "and (:permanent is null or o.permanentMembership = :permanent) "
             + "and (:pointsOrder is null or (:pointsOrder = true and o.aiCreditAmount > 0) "
             + "or (:pointsOrder = false and (o.aiCreditAmount is null or o.aiCreditAmount <= 0))) "
             + "order by o.id desc")
     Page<PaymentOrder> findShopOrders(@Param("appId") String appId, @Param("userId") Long userId,
-            @Param("pointsOrder") Boolean pointsOrder, @Param("status") PayStatus status, Pageable pageable);
+            @Param("pointsOrder") Boolean pointsOrder, @Param("permanent") Boolean permanent,
+            @Param("status") PayStatus status, Pageable pageable);
     @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 "
             + "and o.shopPlanId is not null and o.payStatus = ?3 and o.shopPayMode in (?4) "
             + "and o.expireAt > ?5 and o.shopPaymentParams is not null order by o.id desc")
@@ -83,7 +89,8 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
     List<PaymentOrder> findTop10ByAppIdOrderByIdDesc(String appId);
     List<PaymentOrder> findTop10ByDeviceIdOrderByIdDesc(Long deviceId);
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
-    List<PaymentOrder> findTop100ByPayStatusAndExpireAtBeforeOrderByExpireAtAsc(PayStatus payStatus, LocalDateTime expireAt);
+    List<PaymentOrder> findTop100ByPayStatusAndExpireAtBeforeAndManualPaymentReportedAtIsNullOrderByExpireAtAsc(
+            PayStatus payStatus, LocalDateTime expireAt);
     long countByAppId(String appId);
     long countByUserId(Long userId);
     void deleteByAppId(String appId);

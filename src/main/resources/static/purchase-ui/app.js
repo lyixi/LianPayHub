@@ -95,14 +95,15 @@ function renderProducts(products, plans) {
       (product.benefitsText ? '<div class="meta">' + escapeHtml(product.benefitsText).replace(/\n/g, '<br>') + '</div>' : '') +
       '<div class="plans">' + rows.map(function (plan) {
         var planBenefits = plan.benefitsText || product.benefitsText || '';
+        var duration = membershipPlanDuration(plan);
         return '<article class="plan" data-plan-id="' + plan.id + '" onclick="selectPlan(\'' + encodeURIComponent(JSON.stringify(product)).replace(/'/g, '%27') + '\',\'' + encodeURIComponent(JSON.stringify(plan)).replace(/'/g, '%27') + '\')">' +
           (plan.badgeText ? '<span class="badge">' + escapeHtml(plan.badgeText) + '</span>' : '') +
           '<div class="price">¥' + (Number(plan.priceCents || 0) / 100).toFixed(2) + '</div>' +
           (plan.originalPriceCents ? '<div class="origin-price">¥' + (Number(plan.originalPriceCents) / 100).toFixed(2) + '</div>' : '') +
           '<div><strong>' + escapeHtml(plan.planName || '') + '</strong></div>' +
           '<div class="meta">' +
-            (plan.durationDays ? ('时长 ' + plan.durationDays + ' 天<br>') : '') +
-            (plan.creditAmount ? ('算力 ' + plan.creditAmount + '<br>') : '') +
+            (duration ? '时长 ' + escapeHtml(duration) + '<br>' : '') +
+            (plan.creditAmount ? ('AI 点数 ' + plan.creditAmount + '<br>') : '') +
             (planBenefits ? escapeHtml(planBenefits).replace(/\n/g, '<br>') : '') +
           '</div>' +
         '</article>';
@@ -117,6 +118,11 @@ function renderProducts(products, plans) {
       selectPlan(encodeURIComponent(JSON.stringify(firstProduct)).replace(/'/g, '%27'), encodeURIComponent(JSON.stringify(firstPlan)).replace(/'/g, '%27'));
     }
   }
+}
+
+function membershipPlanDuration(plan) {
+  return [plan.durationMonths > 0 ? plan.durationMonths + ' 个月' : '',
+    plan.durationDays > 0 ? plan.durationDays + ' 天' : ''].filter(Boolean).join(' ');
 }
 
 function renderChannels(channels) {
@@ -161,13 +167,14 @@ function renderSelection() {
     return;
   }
   box.className = 'selection-box';
+  var duration = membershipPlanDuration(selectedPlan);
   box.innerHTML = '<div class="hint">当前已选</div>' +
     '<div class="price">¥' + (Number(selectedPlan.priceCents || 0) / 100).toFixed(2) + '</div>' +
     (selectedPlan.originalPriceCents ? '<div class="origin-price">¥' + (Number(selectedPlan.originalPriceCents) / 100).toFixed(2) + '</div>' : '') +
     '<div><strong>' + escapeHtml(selectedProduct.productName || '') + ' / ' + escapeHtml(selectedPlan.planName || '') + '</strong></div>' +
     '<div class="meta">' +
-      (selectedPlan.durationDays ? ('时长 ' + selectedPlan.durationDays + ' 天<br>') : '') +
-      (selectedPlan.creditAmount ? ('算力 ' + selectedPlan.creditAmount + '<br>') : '') +
+      (duration ? '时长 ' + escapeHtml(duration) + '<br>' : '') +
+      (selectedPlan.creditAmount ? ('AI 点数 ' + selectedPlan.creditAmount + '<br>') : '') +
       ((selectedPlan.benefitsText || selectedProduct.benefitsText) ? escapeHtml(selectedPlan.benefitsText || selectedProduct.benefitsText).replace(/\n/g, '<br>') : '') +
     '</div>';
   document.getElementById('payBtn').disabled = false;

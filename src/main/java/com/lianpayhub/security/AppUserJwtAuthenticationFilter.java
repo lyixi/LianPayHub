@@ -99,7 +99,9 @@ public class AppUserJwtAuthenticationFilter extends OncePerRequestFilter {
 
     private boolean isTokenVersionValid(Long userId, Long tokenVersion) {
         return userInfoRepository.findById(userId)
-                .map(user -> tokenVersion == null || tokenVersion.equals(user.getTokenVersion()))
+                .map(user -> user.isEnabled() && !user.isTemporarilyLocked()
+                        && (tokenVersion == null ? Long.valueOf(1).equals(user.getTokenVersion())
+                                : tokenVersion.equals(user.getTokenVersion())))
                 .orElse(false);
     }
 

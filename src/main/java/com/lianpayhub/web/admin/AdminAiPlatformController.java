@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/admin/ai-platforms")
 public class AdminAiPlatformController {
+    private static final String MASK = "********";
+    private static final int MIN_LENGTH_FOR_PREVIEW = 24;
     private final AiProviderAdminService service;
     private final ObjectMapper objectMapper;
     private final com.lianpayhub.service.ai.AiModelCatalogService models;
@@ -58,7 +60,8 @@ public class AdminAiPlatformController {
 
     @PutMapping("/{id}")
     public ApiResponse<ObjectNode> update(@PathVariable Long id, @Valid @RequestBody UpsertAiPlatformRequest request) {
-        return ApiResponse.ok(platformView(service.update(id, request.displayName, request.baseUrl, request.consoleBaseUrl, request.configJson, request.credentialJson)));
+        return ApiResponse.ok(platformView(service.update(id, request.displayName, request.baseUrl,
+                request.consoleBaseUrl, request.configJson, request.credentialJson, request.mergeCredentials)));
     }
 
     @PatchMapping("/{id}/status")
@@ -99,19 +102,40 @@ public class AdminAiPlatformController {
 
     private ObjectNode platformView(AiProviderConfig config) {
         ObjectNode result = objectMapper.valueToTree(config);
-        if ("acedata".equals(config.getProviderCode())) {
-            boolean configured = false;
-            result.remove("credentialJson");
-            try {
-                String json = config.getCredentialJson();
-                JsonNode credential = objectMapper.readTree(json == null ? "{}" : json);
-                configured = credential != null && !credential.path(AceDataBalanceService.PLATFORM_TOKEN).asText("").trim().isEmpty();
-            } catch (java.io.IOException ignored) {
-                // A malformed credential can be replaced in the configuration form.
+        JsonNode credential = objectMapper.missingNode();
+        try {
+            if (config.getCredentialJson() != null) {
+                JsonNode stored = objectMapper.readTree(config.getCredentialJson());
+                if (stored != null && stored.isObject()) credential = stored;
             }
-            result.put("balanceTokenConfigured", configured);
+        } catch (java.io.IOException ignored) {
+            // Keep the form available so an administrator can replace an invalid credential.
+        }
+        String key = firstCredential(credential, "modelApiKey", "apiKey", "adminApiKey");
+        result.put("apiKeyPreview", key == null ? null : apiKeyPreview(key));
+        if ("acedata".equals(config.getProviderCode())) {
+            result.put("balanceTokenConfigured", firstCredential(credential, AceDataBalanceService.PLATFORM_TOKEN) != null);
+        }
+        if ("moacode".equals(config.getProviderCode())) {
+            result.put("usageCookieConfigured", firstCredential(credential, "usageCookie", "forwardKey", "cookie") != null);
         }
         return result;
+    }
+
+    private String firstCredential(JsonNode credential, String... names) {
+        for (String name : names) {
+            JsonNode field = credential.path(name);
+            if (field.isTextual() && !field.asText().trim().isEmpty()) return field.asText().trim();
+        }
+        return null;
+    }
+
+    private String apiKeyPreview(String key) {
+        if (key.length() < MIN_LENGTH_FOR_PREVIEW || key.startsWith("-----")
+                || !key.chars().allMatch(character -> character >= 33 && character <= 126)) {
+            return MASK;
+        }
+        return key.substring(0, 4) + MASK + key.substring(key.length() - 4);
     }
 
     public static class UpsertAiPlatformRequest {
@@ -121,6 +145,7 @@ public class AdminAiPlatformController {
         public String consoleBaseUrl;
         public String configJson;
         public String credentialJson;
+        public boolean mergeCredentials;
     }
     public static class StatusRequest { public boolean enabled; }
 }

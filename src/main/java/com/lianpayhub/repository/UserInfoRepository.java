@@ -10,6 +10,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface UserInfoRepository extends JpaRepository<UserInfo, Long> {
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from UserInfo u where u.id = :id")
+    Optional<UserInfo> lockById(@Param("id") Long id);
     Optional<UserInfo> findByMobile(String mobile);
     Optional<UserInfo> findByUsername(String username);
     Optional<UserInfo> findByAccountScopeAndMobile(String accountScope, String mobile);

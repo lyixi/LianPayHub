@@ -1,5 +1,6 @@
 package com.lianpayhub.service.notification;
 
+import com.lianpayhub.common.config.CredentialJson;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.notification.NotificationChannelConfig;
@@ -16,9 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationChannelConfigService {
 
     private final NotificationChannelConfigRepository configRepository;
+    private final CredentialJson credentials;
 
-    public NotificationChannelConfigService(NotificationChannelConfigRepository configRepository) {
+    public NotificationChannelConfigService(NotificationChannelConfigRepository configRepository,
+                                            CredentialJson credentials) {
         this.configRepository = configRepository;
+        this.credentials = credentials;
     }
 
     public Page<NotificationChannelConfig> search(NotificationChannelType channelType, String providerCode,
@@ -68,7 +72,7 @@ public class NotificationChannelConfigService {
                                             String senderName, String senderAddress, String endpoint,
                                             String templateCode, String accessKeyId, String accessKeySecret,
                                             String secretId, String secretKey, String sdkAppId, String region,
-                                            String configJson, String credentialJson) {
+                                            String configJson, String credentialJson, boolean mergeCredentials) {
         NotificationChannelConfig config = detail(id);
         String safeProvider = requireText(normalizeProvider(providerCode), "providerCode 不能为空");
         String safeDisplayName = requireText(displayName, "displayName 不能为空");
@@ -91,7 +95,8 @@ public class NotificationChannelConfigService {
                 normalize(sdkAppId),
                 normalize(region),
                 normalize(configJson),
-                normalize(credentialJson)
+                mergeCredentials && safeProvider.equals(config.getProviderCode())
+                        ? credentials.merge(config.getCredentialJson(), credentialJson) : normalize(credentialJson)
         );
         return configRepository.save(config);
     }

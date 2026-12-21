@@ -32,6 +32,7 @@ public class MemberStatusResult {
     public boolean isActive() { return active; }
     public MemberStatus getStatus() { return status; }
     public LocalDateTime getExpireAt() { return expireAt; }
+    public boolean isPermanent() { return com.lianpayhub.domain.member.MemberInfo.PERMANENT_EXPIRY.equals(expireAt); }
     public String getMembershipType() { return membershipType; }
     public Integer getMembershipLevel() { return membershipLevel; }
     public String getScope() { return scope; }

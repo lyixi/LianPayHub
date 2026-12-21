@@ -1,5 +1,6 @@
 package com.lianpayhub.service.ai;
 
+import com.lianpayhub.common.config.CredentialJson;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.ai.AiProviderConfig;
@@ -27,14 +28,17 @@ public class AiProviderAdminService {
     private final AiProviderRegistry registry;
     private final ObjectMapper objectMapper;
     private final AceDataBalanceService aceDataBalance;
+    private final CredentialJson credentials;
     private final RestTemplate restTemplate = new RestTemplate();
 
     public AiProviderAdminService(AiProviderConfigRepository repository, AiProviderRegistry registry,
-                                  ObjectMapper objectMapper, AceDataBalanceService aceDataBalance) {
+                                  ObjectMapper objectMapper, AceDataBalanceService aceDataBalance,
+                                  CredentialJson credentials) {
         this.repository = repository;
         this.registry = registry;
         this.objectMapper = objectMapper;
         this.aceDataBalance = aceDataBalance;
+        this.credentials = credentials;
     }
 
     @Transactional(readOnly = true)
@@ -67,7 +71,8 @@ public class AiProviderAdminService {
     }
 
     @Transactional
-    public AiProviderConfig update(Long id, String displayName, String baseUrl, String consoleBaseUrl, String configJson, String credentialJson) {
+    public AiProviderConfig update(Long id, String displayName, String baseUrl, String consoleBaseUrl,
+                                   String configJson, String credentialJson, boolean mergeCredentials) {
         AiProviderConfig config = detail(id);
         if ("acedata".equals(config.getProviderCode())) {
             baseUrl = AceDataService.BASE_URL;
@@ -75,6 +80,8 @@ public class AiProviderAdminService {
             if (configJson == null) configJson = config.getConfigJson();
             credentialJson = aceCredentials(config.getCredentialJson(), credentialJson);
             validateAceBalanceSettings(configJson, credentialJson);
+        } else if (mergeCredentials && credentialJson != null && !credentialJson.trim().isEmpty()) {
+            credentialJson = credentials.merge(config.getCredentialJson(), credentialJson);
         }
         if ("api2d".equalsIgnoreCase(config.getProviderCode()) && credentialJson != null && !credentialJson.trim().isEmpty())
             validateApi2dKey(credentialJson);

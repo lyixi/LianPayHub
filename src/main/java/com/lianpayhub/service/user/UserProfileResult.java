@@ -22,6 +22,7 @@ public class UserProfileResult {
     private final UserType userType;
     private final LocalDateTime createdAt;
     private final String appId;
+    private final String accountScope;
     private final MemberStatusResult membership;
     private final Object aiPoints;
 
@@ -45,6 +46,7 @@ public class UserProfileResult {
         this.userType = userInfo.getUserType();
         this.createdAt = userInfo.getCreatedAt();
         this.appId = appId;
+        this.accountScope = userInfo.getAccountScope().startsWith("app:") ? "APP" : "GLOBAL";
         this.membership = membership;
         this.aiPoints = aiPoints;
     }
@@ -64,6 +66,7 @@ public class UserProfileResult {
     public UserType getUserType() { return userType; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public String getAppId() { return appId; }
+    public String getAccountScope() { return accountScope; }
     public MemberStatusResult getMembership() { return membership; }
     public Object getAiPoints() { return aiPoints; }
 }

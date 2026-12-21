@@ -2355,3 +2355,24 @@ td,
     width: auto;
   }
 }
+
+.point-benefit-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-block: 12px;
+}
+
+.point-benefit-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.point-benefit-details summary .muted {
+  margin-inline-start: 8px;
+  font-weight: normal;
+}
+
+.point-benefit-details h3 {
+  margin: 0 0 8px;
+  font-size: 1em;
+}

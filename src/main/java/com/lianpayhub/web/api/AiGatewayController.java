@@ -12,6 +12,7 @@ import com.lianpayhub.service.ai.AiEmbeddingRequestStatus;
 import com.lianpayhub.service.ai.AiModelSelection;
 import com.lianpayhub.service.ai.AiModelSelectionService;
 import com.lianpayhub.service.ai.AiPointService;
+import com.lianpayhub.service.ai.PointBenefitService;
 import com.lianpayhub.service.security.AppUserAccessService;
 import com.lianpayhub.service.app.AppService;
 import javax.validation.Valid;
@@ -28,13 +29,14 @@ public class AiGatewayController {
     private final AiEmbeddingIdempotencyService embeddingService;
     private final AppService appService;
     private final AiInvokeRequests invokeRequests;
+    private final PointBenefitService pointBenefits;
 
     public AiGatewayController(AppUserAccessService appUserAccessService,
                                AiPointService aiPointService,
                                AiChatIdempotencyService chatIdempotencyService,
                                AiModelSelectionService modelSelectionService,
                                AiEmbeddingIdempotencyService embeddingService, AppService appService,
-                               AiInvokeRequests invokeRequests) {
+                               AiInvokeRequests invokeRequests, PointBenefitService pointBenefits) {
         this.appUserAccessService = appUserAccessService;
         this.aiPointService = aiPointService;
         this.chatIdempotencyService = chatIdempotencyService;
@@ -42,6 +44,7 @@ public class AiGatewayController {
         this.embeddingService = embeddingService;
         this.appService = appService;
         this.invokeRequests = invokeRequests;
+        this.pointBenefits = pointBenefits;
     }
 
     @io.swagger.v3.oas.annotations.Operation(summary = "获取 APP 默认 AI 平台的模型与价格；可显式指定 platformId 或 providerCode 切换平台")
@@ -124,6 +127,20 @@ public class AiGatewayController {
                 com.lianpayhub.common.error.ErrorCode.FORBIDDEN, "请先登录");
         appUserAccessService.requireUserAccessWhenNeeded(appId, principal.getUserId(), principal);
         return ApiResponse.ok(aiPointService.summary(principal.getUserId(), appId));
+    }
+
+    @GetMapping("/points/benefits")
+    public ApiResponse<java.util.List<PointBenefitService.PeriodStatus>> pointBenefits(@RequestParam String appId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        requireAiAccess(appId, principal);
+        return ApiResponse.ok(pointBenefits.status(principal.getUserId(), appId));
+    }
+
+    @PostMapping("/points/benefits/{period}/claim")
+    public ApiResponse<PointBenefitService.PeriodStatus> claimPointBenefit(@RequestParam String appId,
+            @PathVariable String period, @AuthenticationPrincipal AppUserPrincipal principal) {
+        requireAiAccess(appId, principal);
+        return ApiResponse.ok(pointBenefits.claim(principal.getUserId(), appId, PointBenefitService.Period.parse(period)));
     }
 
     @GetMapping("/model-preference")

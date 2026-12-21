@@ -44,11 +44,13 @@ public class UserProfileService {
     private final SmsCodeService smsCodeService;
     private final MemberService memberService;
     private final AiPointService aiPointService;
+    private final com.lianpayhub.service.auth.UserRefreshTokenService refreshTokens;
 
     public UserProfileService(UserInfoRepository userInfoRepository, PasswordEncoder passwordEncoder,
                               StorageService storageService, FileValidator fileValidator,
                               AppService appService, SmsCodeService smsCodeService,
-                              MemberService memberService, AiPointService aiPointService) {
+                              MemberService memberService, AiPointService aiPointService,
+                              com.lianpayhub.service.auth.UserRefreshTokenService refreshTokens) {
         this.userInfoRepository = userInfoRepository;
         this.passwordEncoder = passwordEncoder;
         this.storageService = storageService;
@@ -57,6 +59,7 @@ public class UserProfileService {
         this.smsCodeService = smsCodeService;
         this.memberService = memberService;
         this.aiPointService = aiPointService;
+        this.refreshTokens = refreshTokens;
     }
 
     @Transactional(readOnly = true)
@@ -72,7 +75,7 @@ public class UserProfileService {
 
     @Transactional
     public UserProfileResult updateProfile(Long userId, String username, String nickname) {
-        UserInfo userInfo = requireUser(userId);
+        UserInfo userInfo = requireActiveUserForUpdate(userId);
         String normalizedUsername = username == null ? userInfo.getUsername() : normalizeUsername(username);
         String normalizedNickname = nickname == null ? userInfo.getNickname() : trimToNull(nickname);
         if (normalizedNickname != null && normalizedNickname.length() > 128) {
@@ -96,21 +99,23 @@ public class UserProfileService {
 
     @Transactional
     public void setPassword(Long userId, String password) {
-        UserInfo userInfo = requireUser(userId);
+        UserInfo userInfo = requireActiveUserForUpdate(userId);
         if (StringUtils.hasText(userInfo.getPasswordHash()) && !userInfo.isMustChangePassword()) {
             throw new BusinessException(ErrorCode.CONFLICT, "密码已设置，请使用修改密码接口");
         }
         userInfo.setPasswordHash(passwordEncoder.encode(validatePassword(password)));
+        refreshTokens.revokeByUser(userId, "password_set");
     }
 
     @Transactional
     public void changePassword(Long userId, String oldPassword, String newPassword) {
-        UserInfo userInfo = requireUser(userId);
+        UserInfo userInfo = requireActiveUserForUpdate(userId);
         if (!StringUtils.hasText(userInfo.getPasswordHash())
                 || !passwordEncoder.matches(oldPassword, userInfo.getPasswordHash())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "原密码错误");
         }
         userInfo.setPasswordHash(passwordEncoder.encode(validatePassword(newPassword)));
+        refreshTokens.revokeByUser(userId, "password_change");
     }
 
     @Transactional
@@ -125,7 +130,7 @@ public class UserProfileService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "头像必须是图片文件");
         }
 
-        UserInfo userInfo = requireUser(userId);
+        UserInfo userInfo = requireActiveUserForUpdate(userId);
         byte[] jpegBytes = compressAvatar(file);
         String oldKey = userInfo.getAvatarStorageKey();
         String key = "avatars/" + appId + "/" + userId + "/" + UUID.randomUUID() + ".jpg";
@@ -141,7 +146,7 @@ public class UserProfileService {
     @Transactional
     public UserProfileResult changeMobile(Long userId, String appId, String oldMobile, String newMobile,
                                           String oldCode, String newCode) {
-        UserInfo userInfo = requireUser(userId);
+        UserInfo userInfo = requireActiveUserForUpdate(userId);
         AppInfo appInfo = appService.requireEnabledApp(appId);
         if (appInfo.getAppType() == com.lianpayhub.domain.app.AppType.DEVICE_ONLY || !appInfo.isNeedMobileLogin()) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前 APP 不支持手机号登录");
@@ -167,7 +172,24 @@ public class UserProfileService {
         } catch (DataIntegrityViolationException ex) {
             throw new BusinessException(ErrorCode.CONFLICT, "手机号已存在");
         }
+        refreshTokens.revokeByUser(userId, "mobile_change");
         return new UserProfileResult(userInfo);
+    }
+
+    @Transactional
+    public void closeAccount(Long userId, String appId, String sessionMobile, String code) {
+        UserInfo user = requireActiveUserForUpdate(userId);
+        appService.requireEnabledApp(appId);
+        if (!user.getMobile().equals(sessionMobile))
+            throw new BusinessException(ErrorCode.SESSION_EXPIRED);
+        smsCodeService.verifyAndConsume(appId, user.getMobile(), code);
+        user.closeAccount();
+        refreshTokens.revokeByUser(userId, "account_closed");
+    }
+
+    private UserInfo requireActiveUserForUpdate(Long userId) {
+        return userInfoRepository.lockById(userId).filter(UserInfo::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SESSION_EXPIRED));
     }
 
     private UserInfo requireUser(Long userId) {

@@ -56,6 +56,15 @@ public class PaymentOrder extends BaseEntity {
 
     @Column(name = "shop_plan_id")
     private Long shopPlanId;
+
+    @Column(name = "shop_product_id")
+    private Long shopProductId;
+
+    @Column(name = "permanent_membership", nullable = false, columnDefinition = "bit(1) default 0")
+    private boolean permanentMembership;
+
+    public boolean isPermanentMembership() { return permanentMembership; }
+    public void setPermanentMembership(boolean value) { permanentMembership = value; }
     @Column(name = "shop_request_key", length = 64)
     private String shopRequestKey;
     @Enumerated(EnumType.STRING)
@@ -86,16 +95,27 @@ public class PaymentOrder extends BaseEntity {
     private Integer membershipLevel;
     @Column(name = "duration_months")
     private Integer durationMonths;
+    @Column(name = "combined_membership_duration", nullable = false)
+    private boolean combinedMembershipDuration;
 
-    public void snapshotPlan(com.lianpayhub.domain.product.ProductPlan plan, boolean points) {
+    public void snapshotPlan(com.lianpayhub.domain.product.ProductPlan plan,
+                             com.lianpayhub.domain.product.ProductInfo product, boolean points) {
         shopPlanId = plan.getId();
+        shopProductId = plan.getProductId();
         shopPlanName = plan.getPlanName();
         originalPriceCents = plan.getOriginalPriceCents();
         if (!points) {
-            membershipType = plan.getMembershipType();
-            membershipLevel = plan.getMembershipLevel();
-            durationMonths = plan.getDurationMonths();
+            membershipType = product.getMembershipType();
+            membershipLevel = product.getMembershipLevel();
+            snapshotMembershipDuration(plan);
         }
+    }
+
+    public void snapshotMembershipDuration(com.lianpayhub.domain.product.ProductPlan plan) {
+        durationMonths = plan.getDurationMonths();
+        Integer days = plan.getDurationDays();
+        membershipDurationDays = days != null && days > 0 ? days : null;
+        combinedMembershipDuration = true;
     }
     public Long getShopPlanId() { return shopPlanId; }
     public String getShopPlanName() { return shopPlanName; }
@@ -103,6 +123,11 @@ public class PaymentOrder extends BaseEntity {
     public String getMembershipType() { return membershipType; }
     public Integer getMembershipLevel() { return membershipLevel; }
     public Integer getDurationMonths() { return durationMonths; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Integer getEffectiveMembershipDurationDays() {
+        return durationMonths == null || combinedMembershipDuration ? membershipDurationDays : null;
+    }
 
     public String getMembershipScope() { return membershipScope; }
 
@@ -166,6 +191,19 @@ public class PaymentOrder extends BaseEntity {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    @Column(name = "manual_payment_reported_at")
+    private LocalDateTime manualPaymentReportedAt;
+
+    public LocalDateTime getManualPaymentReportedAt() { return manualPaymentReportedAt; }
+
+    public void reportManualPayment(LocalDateTime now) {
+        if (!isManualShopOrder() || payChannel != PayChannel.OTHER)
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "此订单不支持提交人工付款");
+        if (!isPending() || isExpired(now))
+            throw new BusinessException(ErrorCode.CONFLICT, "订单状态已变化或已过期，请刷新订单");
+        this.manualPaymentReportedAt = now.withNano(0);
+    }
 
     @Column(name = "expire_at")
     private LocalDateTime expireAt;
@@ -283,7 +321,7 @@ public class PaymentOrder extends BaseEntity {
     }
 
     public boolean isExpired(LocalDateTime now) {
-        return expireAt != null && expireAt.isBefore(now);
+        return manualPaymentReportedAt == null && expireAt != null && expireAt.isBefore(now);
     }
 
     public boolean canRefund(Integer amountCents) {

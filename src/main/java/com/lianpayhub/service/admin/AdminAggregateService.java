@@ -176,6 +176,7 @@ public class AdminAggregateService {
         if (eventType == null) return "支付事件";
         switch (eventType) {
             case "ORDER_CREATED": return "订单创建事件";
+            case "MANUAL_PAYMENT_REPORTED": return "用户提交付款确认";
             case "PAYMENT_SUCCESS": return "支付成功事件";
             case "ORDER_CLOSED": return "订单关闭事件";
             case "REFUND_CREATED": return "退款创建事件";

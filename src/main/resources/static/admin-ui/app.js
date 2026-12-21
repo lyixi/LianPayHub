@@ -1,5 +1,5 @@
 var themeOptions = ["dark", "light"];
-var accentOptions = ["teal", "blue", "gold", "rose", "violet"];
+var accentOptions = ["atelier", "teal", "blue", "gold", "rose", "violet"];
 
 var state = {
   token: localStorage.getItem("lph_token") || "",
@@ -11,7 +11,7 @@ var state = {
   commerceTab: localStorage.getItem("lph_commerce_tab") || "products",
   logTab: "admin-operations",
   theme: localStorage.getItem("lph_theme") || "light",
-  accent: localStorage.getItem("lph_accent") || "blue"
+  accent: localStorage.getItem("lph_accent") || "atelier"
 };
 
 var titles = {
@@ -41,10 +41,16 @@ var displayLabels = {
   ADAPTER: "适配上报 APP",
   MEMBERSHIP: "会员套餐",
   FEATURE: "功能套餐",
-  VIP: "会员",
-  AI_CREDITS: "AI 算力",
+  VIP: "订阅会员",
+  PERMANENT_ACCESS: "永久授权",
+  AI_CREDITS: "AI 点数",
   MEMBERSHIP_DURATION: "会员时长",
-  CREDIT_GRANT: "算力发放",
+  CREDIT_GRANT: "点数发放",
+  POINT_BENEFIT_WELCOME: "新用户赠点",
+  POINT_BENEFIT_DAILY: "每日领取",
+  POINT_BENEFIT_WEEKLY: "每周领取",
+  POINT_BENEFIT_MONTHLY: "每月领取",
+  MANUAL_PAYMENT_REPORTED: "已提交付款",
   MANUAL: "人工处理",
   USER: "用户",
   DEVICE: "设备",
@@ -338,14 +344,26 @@ function init() {
   if (["payment", "sms", "email", "ai", "search", "storage"].indexOf(state.channelsTab) < 0) state.channelsTab = "payment";
   if (["products", "purchasePages", "orders", "refunds", "packages"].indexOf(state.commerceTab) < 0) state.commerceTab = "products";
   if (themeOptions.indexOf(state.theme) < 0) state.theme = "dark";
-  if (accentOptions.indexOf(state.accent) < 0) state.accent = "teal";
+  if (accentOptions.indexOf(state.accent) < 0) state.accent = "atelier";
   applyTheme();
   $("loginForm").addEventListener("submit", login);
   $("logoutBtn").addEventListener("click", logout);
   $("refreshBtn").addEventListener("click", renderCurrent);
   $("themeToggleBtn").addEventListener("click", toggleTheme);
-  $("menuTrigger").addEventListener("click", function () { document.body.classList.toggle("nav-open"); });
-  $("sidebarScrim").addEventListener("click", closeMobileNav);
+  $("menuTrigger").addEventListener("click", function () { setMobileNav(!document.body.classList.contains("nav-open")); });
+  $("sidebarScrim").addEventListener("click", function () {
+    closeMobileNav();
+    $("menuTrigger").focus();
+  });
+  window.matchMedia("(min-width: 1025px)").addEventListener("change", closeMobileNav);
+  var topbarTools = $("topbarTools");
+  var compactTopbar = window.matchMedia("(max-width: 760px)");
+  function syncTopbarTools() { topbarTools.open = !compactTopbar.matches; }
+  syncTopbarTools();
+  compactTopbar.addEventListener("change", syncTopbarTools);
+  document.addEventListener("click", function (event) {
+    if (compactTopbar.matches && !topbarTools.contains(event.target)) topbarTools.open = false;
+  });
   $("accentSelect").addEventListener("change", function () { setAccent($("accentSelect").value); });
   $("accentSelect").value = state.accent;
   $("modalCloseBtn").addEventListener("click", closeModal);
@@ -358,6 +376,16 @@ function init() {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr[data-row-actions]") && !e.repeat) {
       e.preventDefault();
       e.target.click();
+    }
+    if (e.key === "Escape" && document.body.classList.contains("nav-open")) {
+      closeMobileNav();
+      $("menuTrigger").focus();
+      return;
+    }
+    if (e.key === "Escape" && compactTopbar.matches && topbarTools.open) {
+      topbarTools.open = false;
+      topbarTools.querySelector("summary").focus();
+      return;
     }
     if (e.key === "Escape") closeRowMenu();
     if (e.key === "Escape") closeModal();
@@ -463,7 +491,7 @@ function applyTheme() {
   localStorage.setItem("lph_theme", state.theme);
   localStorage.setItem("lph_accent", state.accent);
   var metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#0e1116" : "#f5f7fb");
+  if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#18211e" : "#f7f8f5");
   var btn = $("themeToggleBtn");
   if (btn) {
     btn.title = state.theme === "dark" ? "切换浅色" : "切换深色";
@@ -477,7 +505,7 @@ function toggleTheme() {
 }
 
 function setAccent(accent) {
-  state.accent = accentOptions.indexOf(accent) >= 0 ? accent : "teal";
+  state.accent = accentOptions.indexOf(accent) >= 0 ? accent : "atelier";
   applyTheme();
 }
 
@@ -488,6 +516,10 @@ function api(path, options) {
   for (key in options.headers || {}) headers[key] = options.headers[key];
   if (options.body !== undefined && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   if (state.token) headers["Authorization"] = "Bearer " + state.token;
+
+  function missingSaveResponse(detail) {
+    return new Error(detail + "，保存结果待确认。请先刷新支付配置列表核对，再决定是否重试。");
+  }
 
   return fetch(path, {
     method: options.method || "GET",
@@ -509,15 +541,32 @@ function api(path, options) {
         throw new Error(authMessage);
       }
       if (!res.ok) {
+        if (options.requirePaymentSaveResponse && !(data && data.message)) {
+          throw missingSaveResponse("服务器返回 HTTP " + res.status);
+        }
         var message = (data && data.message) || text || ("HTTP " + res.status);
         throw new Error(message);
       }
       if (data && typeof data.code !== "undefined") {
         if (data.code !== 0) throw new Error(data.message || "请求失败");
+        if (options.requirePaymentSaveResponse && !(data.data && data.data.id != null)) {
+          throw missingSaveResponse("服务器返回的保存结果缺少配置 ID");
+        }
         return data.data;
       }
+      if (options.requirePaymentSaveResponse) {
+        throw missingSaveResponse("服务器返回的保存结果格式异常（HTTP " + res.status + "）");
+      }
       return data;
+    }, function (err) {
+      if (options.requirePaymentSaveResponse) {
+        throw missingSaveResponse("未能读取完整的服务器响应（HTTP " + res.status + "）");
+      }
+      throw err;
     });
+  }, function (err) {
+    if (options.requirePaymentSaveResponse) throw missingSaveResponse("未收到服务器响应");
+    throw err;
   });
 }
 
@@ -691,15 +740,16 @@ function mergeJsonText(baseText, patch) {
   return JSON.stringify(obj);
 }
 
-function paymentConfigBody(prefix, includeCredential) {
-  var channel = $(prefix + "Channel") ? $(prefix + "Channel").value : "ALIPAY";
-  var configPatch = { defaultPayMode: $(prefix + "DefaultPayMode").value };
-  var credentialPatch = {};
+function paymentConfigBody(prefix, includeCredential, editedSandbox) {
+  var channelField = $(prefix + "Channel");
+  var channel = channelField.value;
+  var draft = channelField.paymentConfigDraft;
+  var configPatch = parseJsonObject(draft.configJson);
+  var credentialPatch = parseJsonObject(draft.credentialJson);
   if (channel === "ALIPAY") {
     configPatch.sandbox = $(prefix + "Sandbox").checked;
     configPatch.shopMobileWebEnabled = $(prefix + "ShopMobileWeb").checked;
-    applyEnvPatch(configPatch, credentialPatch, prefix);
-    legacyAlipayFallbackFields(configPatch, credentialPatch, prefix);
+    applyEnvPatch(configPatch, credentialPatch, prefix, editedSandbox === undefined ? configPatch.sandbox : editedSandbox);
   } else if (channel === "WECHAT") {
     configPatch.merchantSerialNo = $(prefix + "SerialNo").value;
     credentialPatch.apiV3Key = $(prefix + "ApiV3Key").value.trim();
@@ -709,15 +759,18 @@ function paymentConfigBody(prefix, includeCredential) {
     credentialPatch.apiKey = $(prefix + "ApiKey").value.trim();
     credentialPatch.signSecret = $(prefix + "SignSecret").value.trim();
   }
+  if (channel !== "ALIPAY") configPatch.defaultPayMode = $(prefix + "DefaultPayMode").value;
   var body = {
     providerCode: $(prefix + "Provider").value,
     merchantId: $(prefix + "Merchant").value,
-    channelAppId: channel === "ALIPAY" ? "" : $(prefix + "ChannelApp").value,
-    notifyUrl: channel === "ALIPAY" ? "" : $(prefix + "Notify").value,
+    channelAppId: channel === "ALIPAY" ? draft.channelAppId : $(prefix + "ChannelApp").value,
+    notifyUrl: channel === "ALIPAY" ? draft.notifyUrl : $(prefix + "Notify").value,
     configJson: JSON.stringify(configPatch)
   };
-  var hasCredentialInput = Object.keys(credentialPatch).some(function (key) { return !!credentialPatch[key]; });
-  if (includeCredential || hasCredentialInput) {
+  Object.keys(credentialPatch).forEach(function (key) {
+    if (!credentialPatch[key]) delete credentialPatch[key];
+  });
+  if (includeCredential || Object.keys(credentialPatch).length) {
     body.credentialJson = JSON.stringify(credentialPatch);
   } else {
     body.credentialJson = "";
@@ -809,6 +862,7 @@ function normalizeFieldMeta(metaOrType) {
     required: metaOrType.required !== false,
     conditional: !!metaOrType.conditional,
     hint: metaOrType.hint || "",
+    tooltip: metaOrType.tooltip || "",
     type: metaOrType.type || "text",
     step: metaOrType.step || "",
     showBadge: metaOrType.showBadge !== false,
@@ -817,7 +871,8 @@ function normalizeFieldMeta(metaOrType) {
 }
 
 function fieldLabel(label, meta) {
-  var html = '<span class="field-label"><span class="field-label-text">' + label;
+  var tooltip = meta.tooltip ? ' title="' + escapeAttr(meta.tooltip) + '"' : '';
+  var html = '<span class="field-label"><span class="field-label-text"' + tooltip + '>' + label;
   if (meta.showBadge && (meta.required || meta.conditional)) {
     html += '<span class="field-required-mark" aria-hidden="true">*</span>';
   }
@@ -982,9 +1037,9 @@ function readEnvPair(prefix, name) {
   };
 }
 
-function applyEnvPatch(configPatch, credentialPatch, prefix) {
-  var sandbox = $(prefix + 'Sandbox').checked;
+function applyEnvPatch(configPatch, credentialPatch, prefix, sandbox) {
   var tag = sandbox ? 'sandbox' : 'prod';
+  configPatch[tag + 'DefaultPayMode'] = $(prefix + 'DefaultPayMode').value;
   configPatch[tag + 'AppId'] = $(prefix + 'EnvAppId').value;
   configPatch[tag + 'GatewayUrl'] = $(prefix + 'EnvGatewayUrl').value;
   configPatch[tag + 'NotifyUrl'] = $(prefix + 'EnvNotifyUrl').value;
@@ -992,11 +1047,6 @@ function applyEnvPatch(configPatch, credentialPatch, prefix) {
   configPatch[tag + 'SignType'] = $(prefix + 'EnvSignType').value;
   credentialPatch[tag + 'MerchantPrivateKey'] = $(prefix + 'EnvPrivateKey').value.trim();
   credentialPatch[tag + 'AlipayPublicKey'] = $(prefix + 'EnvAlipayPublicKey').value.trim();
-}
-
-function legacyAlipayFallbackFields(configPatch, credentialPatch, prefix) {
-  if (!configPatch.sandboxAppId && $(prefix + 'ChannelApp')) configPatch.sandboxAppId = $(prefix + 'ChannelApp').value;
-  if (!configPatch.prodAppId && $(prefix + 'ChannelApp')) configPatch.prodAppId = $(prefix + 'ChannelApp').value;
 }
 
 function alipayConfigHint() {
@@ -1376,8 +1426,9 @@ function select(id, label, values, value, meta) {
   return html;
 }
 
-function checkbox(id, label, checked) {
-  return '<label class="inline-check"><input id="' + id + '" type="checkbox"' + (checked ? " checked" : "") + '> ' + label + '</label>';
+function checkbox(id, label, checked, tooltip) {
+  var text = tooltip ? '<span title="' + escapeAttr(tooltip) + '">' + label + '</span>' : label;
+  return '<label class="inline-check"><input id="' + id + '" type="checkbox"' + (checked ? " checked" : "") + '> ' + text + '</label>';
 }
 
 function scopedCheckbox(id, label, checked, visible) {
@@ -1461,8 +1512,15 @@ function switchView(view) {
   renderCurrent();
 }
 
+function setMobileNav(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("menuTrigger").setAttribute("aria-expanded", String(open));
+  $("menuTrigger").setAttribute("aria-label", open ? "关闭导航" : "打开导航");
+  if (open) $("sidebar").querySelector(".nav.active")?.focus();
+}
+
 function closeMobileNav() {
-  document.body.classList.remove("nav-open");
+  setMobileNav(false);
 }
 
 function renderCurrent() {
@@ -1616,14 +1674,39 @@ function closeSubModalToProduct(productId) {
   openProductDetail(productId);
 }
 
-function openPlanEdit(planId, encoded, productId) {
-  var plan = JSON.parse(decodeURIComponent(String(encoded || "{}")));
-  openSubModal("编辑方案", editPlanBody(plan), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + productId + ',' + planId + ')">删除方案</button><button class="secondary" type="button" onclick="openPlanCopy(' + productId + ',' + planId + ')">复制方案</button><button class="secondary" type="button" onclick="closeSubModal()">取消</button><button type="button" onclick="savePlanEdit(' + planId + ',' + productId + ')">保存</button>');
+function openPlanEdit(productId, planId) {
+  api("/admin/products/" + productId).then(function (detail) {
+    var plan = findById(detail.plans, planId);
+    if (!plan) throw new Error("方案不存在");
+    var type = detail.product.productType;
+    openSubModal("编辑方案", planForm(plan, type), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + productId + ',' + planId + ')">删除方案</button><button class="secondary" type="button" onclick="openPlanCopy(' + productId + ',' + planId + ')">复制方案</button>' +
+      catalogStatusButton(productId, planId, plan.status) +
+      '<button class="secondary" type="button" onclick="closeSubModal()">取消</button>' + planSaveButton());
+    bindPlanForm(type, productId, "/admin/products/plans/" + planId, "PUT", planPriceBase(detail.plans, planId));
+  }).catch(function (err) { toast(err.message); });
+}
+
+function catalogStatusButton(productId, planId, currentStatus) {
+  var enabled = currentStatus === "ENABLED";
+  return '<button class="secondary" type="button" onclick="toggleCatalogStatus(this,' + productId + ',' + planId +
+    ',\'' + (enabled ? "DISABLED" : "ENABLED") + '\')">' + (enabled ? "禁用" : "启用") + '</button>';
+}
+
+function toggleCatalogStatus(button, productId, planId, status) {
+  var path = planId == null ? "/admin/products/" + productId : "/admin/products/plans/" + planId;
+  button.disabled = true;
+  api(path + "/status?status=" + status, { method: "PATCH" }).then(function () {
+    var editorOpen = button.isConnected;
+    toast(status === "ENABLED" ? "已启用" : "已禁用");
+    if (editorOpen && planId != null) closeSubModal();
+    if (state.view === "commerce" && state.commerceTab === "products") renderProducts().catch(function (err) { toast(err.message); });
+    if (editorOpen) return openProductDetail(productId);
+  }).catch(function (err) { toast(err.message); }).finally(function () { button.disabled = false; });
 }
 
 function confirmCatalogDelete(productId, planId) {
   var label = planId == null ? "商品" : "方案";
-  var message = planId == null ? "删除商品前需先删除该商品的所有方案。" : "删除后，此方案将从商城移除，历史订单仍可查询。";
+  var message = planId == null ? "无方案且无订单的商品可删除。已有订单的商品可禁用。" : "删除后，此方案将从商城移除，历史订单仍可查询。";
   openSubModal("删除" + label, '<div class="risk-box">' + message + '</div>',
     '<button class="secondary" type="button" onclick="closeSubModal()">取消</button>' +
     '<button class="danger" type="button" onclick="deleteCatalogItem(' + productId + ',' + planId + ',this)">确认删除</button>');
@@ -1645,22 +1728,6 @@ function deleteCatalogItem(productId, planId, button) {
     if (button.isConnected) button.disabled = false;
     toast(err.message);
   });
-}
-
-function editPlanBody(plan) {
-  return '<div class="form-grid commerce-edit-form">' +
-    input("editPlanName", "方案名", plan.planName || "") +
-    input("editPlanPrice", "价格(元)", yuanInputFromCents(plan.priceCents || 0), { required: true, type: "number", hint: "单位：元" }) +
-    input("editPlanOriginPrice", "原价(元)", yuanInputFromCents(plan.originalPriceCents || ""), { required: false, type: "number", hint: "单位：元" }) +
-    input("editPlanDays", "时长(天)", plan.durationDays || "", { required: false, type: "number" }) +
-    input("editPlanMonths", "时长（月，优先）", plan.durationMonths || "", { required: false, type: "number" }) +
-    input("editPlanMemberType", "会员类型", plan.membershipType || "vip", { required: false }) +
-    input("editPlanMemberLevel", "会员等级", plan.membershipLevel || 1, "number") +
-    input("editPlanCredits", "算力量", plan.creditAmount || "", { required: false, type: "number" }) +
-    input("editPlanBadge", "标签", plan.badgeText || "", { required: false }) +
-    textarea("editPlanBenefits", "方案权益", plan.benefitsText || "", { required: false }) +
-    input("editPlanSort", "排序", plan.sortOrder || 0, "number") +
-    '</div>';
 }
 
 function openRiskConfirm(title, message, actionLabel, onConfirm, options) {
@@ -1712,7 +1779,7 @@ function renderDashboard() {
       '<button id="analyticsGenerateBtn" class="secondary" type="button" onclick="applyAnalyticsFilter(this)">生成统计</button>' +
       "</div>";
     $("dashboard").innerHTML =
-      '<section class="operations-banner"><div><span class="operations-label"><i></i> SYSTEM OPERATIONAL</span>' +
+      '<section class="operations-banner"><div><span class="operations-label"><i></i> 服务状态</span>' +
       '<h2>业务运行稳定，关键链路可用</h2><p>身份、交易与平台服务正在本地节点协同运行。</p></div>' +
       '<div class="operations-meta"><div><span>服务入口</span><b>/api</b></div><div><span>运行节点</span><b>0.0.0.0:8888</b></div><div><span>数据源</span><b>MYSQL / ACTIVE</b></div></div></section>' +
       '<div class="grid metrics">' +
@@ -1752,7 +1819,9 @@ function renderDashboard() {
 }
 
 function metric(label, value) {
-  return '<div class="metric"><div class="label">' + label + '</div><div class="value">' + formatValue(value) + '</div><div class="metric-halo" aria-hidden="true"></div></div>';
+  var formatted = formatValue(value);
+  return '<div class="metric"><div class="label">' + label + '</div><div class="value" title="' +
+    formatted + '">' + formatted + '</div></div>';
 }
 
 function applyAnalyticsFilter(button) {
@@ -1854,8 +1923,10 @@ function loadApps() {
     picker.replaceChildren(new Option("全部 APP", ""));
     (rows || []).forEach(function (app) { picker.add(new Option(app.appName, app.appId)); });
     picker.value = state.appScope;
+    picker.title = picker.selectedOptions[0]?.text || "全部 APP";
     picker.onchange = function () {
       state.appScope = picker.value;
+      picker.title = picker.selectedOptions[0]?.text || "全部 APP";
       state.pageByView = {};
       closeAllModals();
       renderCurrent();
@@ -1903,47 +1974,66 @@ function downloadIntegrationPackage(id) {
   exportCsv("/admin/apps/" + id + "/integration-package", "lianpayhub-integration-" + id + ".md");
 }
 
-function openAppCreate() {
-  openModal("新建 APP", '<div class="form-grid">' +
-    input("appId", "APP ID") +
-    input("appName", "APP 名称") +
-    select("appType", "类型", [
-      optionOf("STANDARD"),
-      optionOf("DEVICE_ONLY"),
-      optionOf("ADAPTER")
-    ], "STANDARD") +
-    checkbox("needMobileLogin", "手机号登录", true) +
-    checkbox("allowPasswordLogin", "密码登录", false) +
-    checkbox("singleAppAccount", "APP 单独账号", false) +
-    checkbox("allowAvatarUpload", "头像上传", true) +
-    input("accessTokenMinutes", "Access Token 时长(分钟)", "30", { required: false, type: "number" }) +
-    input("refreshTokenMinutes", "Refresh Token 时长(分钟)", "43200", { required: false, type: "number" }) +
-    checkbox("needDeviceVip", "设备会员", false) +
-    "</div>",
-    '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-    '<button type="button" onclick="createApp()">创建</button>');
+function formSection(title, fields, gridClass = "") {
+  return '<fieldset class="form-section"><legend>' + escapeHtml(title) + '</legend><div class="form-grid ' + gridClass + '">' +
+    fields + '</div></fieldset>';
 }
 
-function createApp() {
-  api("/admin/apps", {
-    method: "POST",
-    body: {
-      appId: $("appId").value,
-      appName: $("appName").value,
-      appType: $("appType").value,
-      needMobileLogin: $("needMobileLogin").checked,
-      allowPasswordLogin: $("allowPasswordLogin").checked,
-      singleAppAccount: $("singleAppAccount").checked,
-      allowAvatarUpload: $("allowAvatarUpload").checked,
-      accessTokenMinutes: $("accessTokenMinutes").value ? Number($("accessTokenMinutes").value) : 30,
-      refreshTokenMinutes: $("refreshTokenMinutes").value ? Number($("refreshTokenMinutes").value) : 43200,
-      needDeviceVip: $("needDeviceVip").checked,
-    }
-  }).then(function (data) {
+function openAppCreate() {
+  var basic = formSection("基本信息",
+    input("appName", "APP 名称") +
+    input("appId", "APP ID") +
+    select("appType", "类型", [optionOf("STANDARD"), optionOf("DEVICE_ONLY"), optionOf("ADAPTER")], "STANDARD"));
+  var account = formSection("账号与登录",
+    checkbox("needMobileLogin", "手机号登录", true) +
+    checkbox("allowPasswordLogin", "密码登录", false) +
+    checkbox("singleAppAccount", "APP 单独账号", false, "使用 APP 单独账号时，会员和点数仅在本 APP 使用。") +
+    checkbox("allowAvatarUpload", "头像上传", true), "form-options");
+  var session = formSection("会话有效期",
+    input("accessTokenMinutes", "Access Token 时长（分钟）", "30", { required: false, type: "number" }) +
+    input("refreshTokenMinutes", "Refresh Token 时长（分钟）", "43200", { required: false, type: "number" }));
+  var device = formSection("设备权益", checkbox("needDeviceVip", "设备会员", false));
+  openModal("新建 APP", '<form id="appCreateForm" class="form-stack">' +
+    basic + account + appPurchaseFields({}) + session + device + '</form>',
+    '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
+    '<button id="saveAppCreate" type="submit" form="appCreateForm">创建</button>');
+  $("appName").required = true;
+  $("appId").required = true;
+  bindAppPurchase($("singleAppAccount"), $("appType"));
+  $("appCreateForm").onsubmit = function (event) {
+    event.preventDefault();
+    createApp();
+  };
+}
+
+async function createApp() {
+  var button = $("saveAppCreate");
+  if (button.disabled) return;
+  var body = {
+    appId: $("appId").value,
+    appName: $("appName").value,
+    appType: $("appType").value,
+    needMobileLogin: $("needMobileLogin").checked,
+    allowPasswordLogin: $("allowPasswordLogin").checked,
+    singleAppAccount: $("singleAppAccount").checked,
+    allowAvatarUpload: $("allowAvatarUpload").checked,
+    accessTokenMinutes: $("accessTokenMinutes").value ? Number($("accessTokenMinutes").value) : 30,
+    refreshTokenMinutes: $("refreshTokenMinutes").value ? Number($("refreshTokenMinutes").value) : 43200,
+    needDeviceVip: $("needDeviceVip").checked
+  };
+  button.disabled = true;
+  try {
+    var purchase = readAppPurchase({}, body.singleAppAccount);
+    if (purchase) body.purchase = purchase;
+    var data = await api("/admin/apps", { method: "POST", body: body });
     closeModal();
     openSecretModal("APP 已创建", data.appId, data.appSecret, data.id);
     renderApps();
-  }).catch(function (err) { toast(err.message); });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function openAppDetail(id) {
@@ -1983,49 +2073,134 @@ function openAppDetail(id) {
   }).catch(function (err) { toast(err.message); });
 }
 
+function pointBenefitFields(prefix, benefits, includeWelcome) {
+  benefits = benefits || {};
+  var fields = [["daily", "每日领取"], ["weekly", "每周领取"], ["monthly", "每月领取"]];
+  if (includeWelcome) fields.unshift(["welcome", "新用户赠点"]);
+  return fields.map(function (field) {
+    var value = benefits[field[0]];
+    return input(prefix + field[0], field[1], value == null ? "" : String(value),
+      { type: "number", step: "0.000001", required: false });
+  }).join("");
+}
+
+function readPointBenefits(prefix, includeWelcome) {
+  var benefits = {};
+  var fields = includeWelcome ? ["welcome", "daily", "weekly", "monthly"] : ["daily", "weekly", "monthly"];
+  fields.forEach(function (field) {
+    var control = $(prefix + field);
+    if (control.validity.badInput || (control.value &&
+        !/^(?:\d{1,12}(?:\.\d{1,6})?|\.\d{1,6})$/.test(control.value))) {
+      throw new Error("点数必须为非负数，整数最多 12 位，小数最多 6 位");
+    }
+    benefits[field] = control.value || null;
+  });
+  return benefits;
+}
+
+function productPointBenefits(benefits) {
+  var custom = benefits && [benefits.daily, benefits.weekly, benefits.monthly].some(function (amount) { return amount != null; });
+  return '<details id="productPointBenefits" class="point-benefit-details"><summary>点数权益 <span class="muted">' +
+    (custom ? "已自定义" : "继承默认") + '</span></summary>' +
+    '<p class="field-hint">留空继承默认点数额度，填 0 关闭该周期领取。</p>' +
+    '<div class="form-grid">' + pointBenefitFields("productBenefit", benefits, false) + '</div></details>';
+}
+
+function appPurchaseFields(item) {
+  return '<div id="appPurchaseSettings" class="form-stack">' +
+    formSection("会员",
+      checkbox("purchaseVip", "开放会员购买", item.vipPurchaseEnabled, "控制商城是否出售会员和永久授权。") +
+      select("purchaseMembershipScope", "会员使用范围", [
+        { value: "shared", label: "账号共享会员" }, { value: "app", label: "APP 专属会员" }
+      ], item.sharedMembership ? "shared" : "app", {
+        required: false, tooltip: "决定本 APP 是否认可账号共享会员。关闭商城购买后仍可设置。"
+      })) +
+    formSection("AI 点数", checkbox("purchasePoints", "开放点数购买", item.pointsPurchaseEnabled, "控制商城是否出售 AI 点数。") +
+      select("purchasePointScope", "点数使用范围", [
+        { value: "shared", label: "账号共享点数" }, { value: "app", label: "APP 专属点数" }
+      ], item.independentPointWallet ? "app" : "shared", {
+        required: false, tooltip: "决定使用账号共享钱包或本 APP 专属钱包。"
+      }) +
+      input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number") +
+      '<div id="appPointBenefitSettings" class="point-benefit-details"><h3>默认点数权益</h3><div class="form-grid">' +
+      pointBenefitFields("appBenefit", item.pointBenefits, true) + '</div></div>' +
+      '<div id="appSharedPointBenefitLink" class="point-benefit-details"><button class="secondary" type="button" ' +
+      'onclick="openPointBenefitDefaults(true)">配置账号共享点数权益</button></div>') +
+    formSection("人工付款", textarea("purchaseManualInstructions", "付款指引", item.manualPaymentInstructions || "", {
+      required: false, hint: "填写收款方式、联系入口和确认时效。留空关闭人工下单。"
+      }) + input("purchaseSupportUrl", "商城客服链接", item.purchaseSupportUrl || "", {
+      required: false, type: "url", hint: "用于处理付款和到账问题，填写 HTTPS 链接"
+      })) + '</div>';
+}
+
+function bindAppPurchase(singleAccount, appType) {
+  var settings = $("appPurchaseSettings");
+  var membershipScope = $("purchaseMembershipScope");
+  var pointScope = $("purchasePointScope");
+  var pointBenefits = $("appPointBenefitSettings");
+  var controls = settings.querySelectorAll("input, select, textarea");
+  Object.assign($("purchaseValidityDays"), { min: "1", max: "3650", required: true });
+  $("purchaseManualInstructions").maxLength = 1000;
+  $("purchaseSupportUrl").maxLength = 512;
+
+  function update() {
+    var deviceOnly = appType?.value === "DEVICE_ONLY";
+    var single = singleAccount.checked;
+    var local = single || pointScope.value === "app";
+    settings.classList.toggle("hidden", deviceOnly);
+    controls.forEach(function (control) { control.disabled = deviceOnly; });
+    membershipScope.closest("label").classList.toggle("hidden", single);
+    pointScope.closest("label").classList.toggle("hidden", single);
+    pointBenefits.classList.toggle("hidden", !local);
+    $("appSharedPointBenefitLink").classList.toggle("hidden", local);
+    pointBenefits.querySelectorAll("input").forEach(function (control) { control.disabled = deviceOnly || !local; });
+  }
+
+  singleAccount.onchange = update;
+  pointScope.onchange = update;
+  if (appType) appType.onchange = update;
+  update();
+}
+
+function readAppPurchase(current, singleAccount) {
+  var settings = $("appPurchaseSettings");
+  if (!settings || settings.classList.contains("hidden")) return null;
+  var purchase = {
+    vip: $("purchaseVip").checked,
+    points: $("purchasePoints").checked,
+    sharedMembership: singleAccount ? !!current.sharedMembership : $("purchaseMembershipScope").value === "shared",
+    independentPointWallet: singleAccount ? !!current.independentPointWallet : $("purchasePointScope").value === "app",
+    pointValidityDays: $("purchaseValidityDays").valueAsNumber,
+    manualPaymentInstructions: $("purchaseManualInstructions").value,
+    supportUrl: $("purchaseSupportUrl").value.trim()
+  };
+  if (!$("appPointBenefitSettings").classList.contains("hidden")) {
+    purchase.pointBenefits = readPointBenefits("appBenefit", true);
+  }
+  return purchase;
+}
+
 function openAppEdit(id) {
   api("/admin/apps").then(function (rows) {
     var item = findById(rows, id);
     if (!item) throw new Error("APP 不存在");
-    var section = function (name, fields) {
-      return '<fieldset><legend>' + name + '</legend><div class="form-grid">' + fields + '</div></fieldset>';
-    };
-    var basic = section("基本信息", input("editAppName", "APP 名称", item.appName));
-    var account = section("账号与登录",
+    var basic = formSection("基本信息", input("editAppName", "APP 名称", item.appName));
+    var account = formSection("账号与登录",
       checkbox("editNeedMobileLogin", "手机号登录", !!item.needMobileLogin) +
       checkbox("editAllowPasswordLogin", "密码登录", !!item.allowPasswordLogin) +
-      checkbox("editSingleAppAccount", "APP 单独账号", !!item.singleAppAccount) +
-      checkbox("editAllowAvatarUpload", "头像上传", item.allowAvatarUpload !== false));
-    var session = section("会话有效期",
+      checkbox("editSingleAppAccount", "APP 单独账号", !!item.singleAppAccount, "使用 APP 单独账号时，会员和点数仅在本 APP 使用。") +
+      checkbox("editAllowAvatarUpload", "头像上传", item.allowAvatarUpload !== false), "form-options");
+    var session = formSection("会话有效期",
       input("editAccessTokenMinutes", "Access Token 时长(分钟)", item.accessTokenMinutes || 30, { required: false, type: "number" }) +
       input("editRefreshTokenMinutes", "Refresh Token 时长(分钟)", item.refreshTokenMinutes || 43200, { required: false, type: "number" }));
-    var device = section("设备权益", checkbox("editNeedDeviceVip", "设备会员", !!item.needDeviceVip));
-    var purchase = item.appType === "DEVICE_ONLY" ? "" :
-      section("会员购买",
-        checkbox("purchaseVip", "开放会员购买", item.vipPurchaseEnabled) +
-        select("purchaseMembershipScope", "会员范围", [
-          { value: "app", label: "APP 专属会员" }, { value: "shared", label: "通用会员" }
-        ], item.sharedMembership ? "shared" : "app")) +
-      section("AI 点数", checkbox("purchasePoints", "开放点数购买", item.pointsPurchaseEnabled) +
-        select("purchaseWalletScope", "点数钱包", [
-          { value: "shared", label: "账号共享钱包" }, { value: "app", label: "APP 独立钱包" }
-        ], item.independentPointWallet ? "app" : "shared") +
-        input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number")) +
-      section("人工付款", textarea("purchaseManualInstructions", "付款指引", item.manualPaymentInstructions || "", {
-        required: false, hint: "填写收款方式、联系入口和确认时效。留空关闭人工下单。"
-      }) + input("purchaseSupportUrl", "商城客服链接", item.purchaseSupportUrl || "", {
-        required: false, type: "url", hint: "用于处理付款和到账问题，填写 HTTPS 链接"
-      }));
-    openModal("编辑 APP", '<form id="appEditForm" class="app-edit-form">' +
+    var device = formSection("设备权益", checkbox("editNeedDeviceVip", "设备会员", !!item.needDeviceVip));
+    var purchase = item.appType === "DEVICE_ONLY" ? "" : appPurchaseFields(item);
+    openModal("编辑 APP", '<form id="appEditForm" class="form-stack">' +
       basic + account + purchase + device + session + '</form>',
       '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
       '<button id="saveAppEdit" type="submit" form="appEditForm">保存</button>');
     $("editAppName").required = true;
-    if ($("purchaseValidityDays")) {
-      Object.assign($("purchaseValidityDays"), { min: "1", max: "3650", required: true });
-      $("purchaseManualInstructions").maxLength = 1000;
-      $("purchaseSupportUrl").maxLength = 512;
-    }
+    if (purchase) bindAppPurchase($("editSingleAppAccount"));
     $("appEditForm").onsubmit = function (event) {
       event.preventDefault();
       saveAppEdit(item);
@@ -2050,16 +2225,12 @@ async function saveAppEdit(current) {
       defaultAiQuotaUnits: current ? current.defaultAiQuotaUnits : 0,
       defaultAiProviderCode: current ? current.defaultAiProviderCode : null
   };
-  if ($("purchaseVip")) {
-    body.purchase = {
-      vip: $("purchaseVip").checked,
-      points: $("purchasePoints").checked,
-      sharedMembership: $("purchaseMembershipScope").value === "shared",
-      independentPointWallet: $("purchaseWalletScope").value === "app",
-      pointValidityDays: $("purchaseValidityDays").valueAsNumber,
-      manualPaymentInstructions: $("purchaseManualInstructions").value,
-      supportUrl: $("purchaseSupportUrl").value.trim()
-    };
+  try {
+    var purchase = readAppPurchase(current, body.singleAppAccount);
+    if (purchase) body.purchase = purchase;
+  } catch (err) {
+    toast(err.message);
+    return;
   }
   var save = async function () {
     button.disabled = true;
@@ -2097,7 +2268,7 @@ function showAccountScopeMergeDialog(preview, onConfirm) {
   var conflicts = preview.conflicts || [];
   var usernameConflicts = preview.usernameConflicts || [];
   if (!conflicts.length && !usernameConflicts.length) {
-    if (window.confirm("没有手机号冲突。独立账号将转为全局账号，继续？")) onConfirm([]);
+    if (window.confirm("没有手机号冲突。APP 单独账号将转为全局账号，继续？")) onConfirm([]);
     return;
   }
   var rows = conflicts.map(function (item, index) {
@@ -2112,7 +2283,7 @@ function showAccountScopeMergeDialog(preview, onConfirm) {
       ' / ' + escapeHtml(item.globalUsername) + '</td><td><input id="accountReplacementUsername' + index +
       '" value="' + escapeHtml(item.sourceUsername + "_app") + '" placeholder="输入新的全局用户名" /></td></tr>';
   }).join("");
-  openSubModal("合并 APP 独立账号", '<p>同手机号账号将合并到全局账号；用户名冲突账号不会合并身份，请为 APP 账号指定新的全局用户名。</p>' +
+  openSubModal("合并 APP 单独账号", '<p>同手机号账号将合并到全局账号。用户名冲突的 APP 账号需要指定新的全局用户名。</p>' +
     '<p>账号密码以全局账号为准；数据优先级用于配置和文件冲突。</p>' +
     '<div class="table-wrap"><table><thead><tr><th>手机号</th><th>APP 账号</th><th>全局账号</th><th>数据优先级</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>',
@@ -2315,9 +2486,9 @@ function renderPaymentConfigs(page) {
           title: "操作",
           render: function (r) {
             return '<div class="actions">' +
+              '<button class="small" onclick="openPaymentConfigEdit(' + r.id + ')">编辑</button>' +
               '<button class="small" onclick="openPaymentConfigDetail(' + r.id + ')">详情</button>' +
               '<button class="small" onclick="checkPaymentConfig(' + r.id + ')">检查</button>' +
-              '<button class="small" onclick="openPaymentConfigEdit(' + r.id + ')">编辑</button>' +
               '<button class="small" onclick="togglePaymentConfig(' + r.id + ', \'' + r.status + '\')">启停</button>' +
               '<button class="small danger" onclick="deletePaymentConfig(' + r.id + ')">删除</button>' +
               '</div>';
@@ -2334,20 +2505,22 @@ function applyPaymentConfigFilter() {
 }
 
 function renderPaymentConfigForm(prefix, item, mode) {
-  var normal = parseJsonObject(item.configJson || "{}");
-  var credential = parseJsonObject(mode === "edit" ? "{}" : (item.credentialJson || "{}"));
+  var normal = Object.assign({ channelAppId: item.channelAppId, notifyUrl: item.notifyUrl }, parseJsonObject(item.configJson));
+  var credential = parseJsonObject(item.credentialJson);
   var channel = item.payChannel || "ALIPAY";
+  var channels = paymentChannelOptions(false);
+  if (!channels.some(function (option) { return option.value === channel; })) channels.push(optionOf(channel));
   return '<div class="form-grid payment-config-form">' +
-    select(prefix + "Channel", "支付渠道", paymentChannelOptions(false), channel) +
+    select(prefix + "Channel", "支付渠道", channels, channel) +
     input(prefix + "Provider", "提供方编码", item.providerCode || providerDefaultFor(channel)) +
     paymentChannelFields(prefix, channel, item, normal, credential, mode) +
     '</div>';
 }
 
 function paymentChannelFields(prefix, channel, item, normal, credential, mode) {
+  if (channel === "ALIPAY") return alipayPaymentFields(prefix, item, normal, credential, mode);
   if (channel === "WECHAT") return wechatPaymentFields(prefix, item, normal, credential, mode);
-  if (channel === "AGGREGATE") return aggregatePaymentFields(prefix, item, normal, credential, mode);
-  return alipayPaymentFields(prefix, item, normal, credential, mode);
+  return aggregatePaymentFields(prefix, item, normal, credential, mode);
 }
 
 function alipayPaymentFields(prefix, item, normal, credential, mode) {
@@ -2361,7 +2534,7 @@ function alipayPaymentFields(prefix, item, normal, credential, mode) {
       { value: "QR", label: "扫码支付/二维码" },
       { value: "PAGE", label: "浏览器网页支付" },
       { value: "APP", label: "App SDK 支付" }
-    ], normal.defaultPayMode || "PAGE") +
+    ], envValue(normal, "sandboxDefaultPayMode", "prodDefaultPayMode", "defaultPayMode", sandbox) || "PAGE") +
     sectionTitle(envTitle(sandbox)) +
     inputWithLink(prefix + "EnvAppId", sandbox ? "沙箱 AppId" : "正式 AppId", envValue(normal, "sandboxAppId", "prodAppId", "channelAppId", sandbox), currentAlipayLink(links, sandbox, 'app'), "", { hint: sandbox ? "沙箱应用 AppId" : "正式环境应用 AppId" }) +
     input(prefix + "EnvGatewayUrl", sandbox ? "沙箱网关" : "正式网关", envValue(normal, "sandboxGatewayUrl", "prodGatewayUrl", "gatewayUrl", sandbox) || alipayGatewayDefault(sandbox), { required: false }) +
@@ -2373,7 +2546,8 @@ function alipayPaymentFields(prefix, item, normal, credential, mode) {
 }
 
 function wechatPaymentFields(prefix, item, normal, credential, mode) {
-  return input(prefix + "Merchant", "微信商户号 mchId", item.merchantId || "") +
+  return sectionTitle("商户与支付方式") +
+    input(prefix + "Merchant", "微信商户号 mchId", item.merchantId || "") +
     input(prefix + "ChannelApp", "微信 AppId", item.channelAppId || "") +
     input(prefix + "Notify", "支付通知地址", item.notifyUrl || paymentNotifyTemplate("WECHAT"), { required: false }) +
     select(prefix + "DefaultPayMode", "默认拉起方式", [
@@ -2381,13 +2555,15 @@ function wechatPaymentFields(prefix, item, normal, credential, mode) {
       { value: "PAGE", label: "H5/浏览器支付" },
       { value: "APP", label: "App 支付" }
     ], normal.defaultPayMode || "QR") +
+    sectionTitle("签名凭据") +
+    input(prefix + "SerialNo", "商户证书序列号", normal.merchantSerialNo || "", { required: false }) +
     input(prefix + "ApiV3Key", mode === "edit" ? "APIv3 密钥（留空不修改）" : "APIv3 密钥", credential.apiV3Key || "", { type: "password", required: mode !== "edit" }) +
-    textarea(prefix + "PrivateKey", mode === "edit" ? "商户私钥（留空不修改）" : "商户私钥", credential.merchantPrivateKey || "", { required: mode !== "edit" }) +
-    input(prefix + "SerialNo", "商户证书序列号", normal.merchantSerialNo || "", { required: false });
+    textarea(prefix + "PrivateKey", mode === "edit" ? "商户私钥（留空不修改）" : "商户私钥", credential.merchantPrivateKey || "", { required: mode !== "edit" });
 }
 
 function aggregatePaymentFields(prefix, item, normal, credential, mode) {
-  return input(prefix + "Merchant", "聚合商户号", item.merchantId || "") +
+  return sectionTitle("商户与支付方式") +
+    input(prefix + "Merchant", "聚合商户号", item.merchantId || "") +
     input(prefix + "ChannelApp", "渠道应用 ID", item.channelAppId || "", { required: false }) +
     input(prefix + "Notify", "回调地址", item.notifyUrl || paymentNotifyTemplate("AGGREGATE"), { required: false }) +
     input(prefix + "GatewayUrl", "聚合支付网关", normal.gatewayUrl || "") +
@@ -2396,77 +2572,47 @@ function aggregatePaymentFields(prefix, item, normal, credential, mode) {
       { value: "PAGE", label: "浏览器收银台" },
       { value: "APP", label: "客户端参数" }
     ], normal.defaultPayMode || "PAGE") +
+    sectionTitle("签名凭据") +
     input(prefix + "ApiKey", mode === "edit" ? "API Key（留空不修改）" : "API Key", credential.apiKey || "", { type: "password", required: mode !== "edit" }) +
     input(prefix + "SignSecret", mode === "edit" ? "签名密钥（留空不修改）" : "签名密钥", credential.signSecret || "", { type: "password", required: mode !== "edit" });
 }
 
 function bindPaymentChannelForm(prefix, item, mode) {
   var channel = $(prefix + "Channel");
-  var provider = $(prefix + "Provider");
-  if (!channel) return;
-  function snapshotCurrentAlipayEnv() {
-    var sandbox = $(prefix + 'Sandbox');
-    if (!sandbox || channel.value !== 'ALIPAY') return;
-    var normal = parseJsonObject(item.configJson || '{}');
-    var credential = parseJsonObject(item.credentialJson || '{}');
-    if (sandbox.checked) {
-      normal.sandboxAppId = ($(prefix + 'EnvAppId') || {}).value || normal.sandboxAppId;
-      normal.sandboxGatewayUrl = ($(prefix + 'EnvGatewayUrl') || {}).value || '';
-      normal.sandboxNotifyUrl = ($(prefix + 'EnvNotifyUrl') || {}).value || '';
-      normal.sandboxReturnUrl = ($(prefix + 'EnvReturnUrl') || {}).value || '';
-      normal.sandboxSignType = ($(prefix + 'EnvSignType') || {}).value || 'RSA2';
-      credential.sandboxMerchantPrivateKey = ($(prefix + 'EnvPrivateKey') || {}).value || '';
-      credential.sandboxAlipayPublicKey = ($(prefix + 'EnvAlipayPublicKey') || {}).value || '';
-    } else {
-      normal.prodAppId = ($(prefix + 'EnvAppId') || {}).value || normal.prodAppId;
-      normal.prodGatewayUrl = ($(prefix + 'EnvGatewayUrl') || {}).value || '';
-      normal.prodNotifyUrl = ($(prefix + 'EnvNotifyUrl') || {}).value || '';
-      normal.prodReturnUrl = ($(prefix + 'EnvReturnUrl') || {}).value || '';
-      normal.prodSignType = ($(prefix + 'EnvSignType') || {}).value || 'RSA2';
-      credential.prodMerchantPrivateKey = ($(prefix + 'EnvPrivateKey') || {}).value || '';
-      credential.prodAlipayPublicKey = ($(prefix + 'EnvAlipayPublicKey') || {}).value || '';
-    }
-    normal.sandbox = sandbox.checked;
-    normal.shopMobileWebEnabled = $(prefix + "ShopMobileWeb").checked;
-    item.configJson = JSON.stringify(normal);
-    item.credentialJson = JSON.stringify(credential);
+  channel.paymentConfigDraft = item;
+  channel.disabled = mode === "edit";
+  if (mode === "create") {
+    channel.addEventListener("change", function () {
+      openPaymentConfigForm({ payChannel: channel.value, providerCode: providerDefaultFor(channel.value) }, mode);
+    });
   }
-  function rerender() {
-    snapshotCurrentAlipayEnv();
-    item.payChannel = channel.value;
-    item.providerCode = providerDefaultFor(channel.value);
-    openModal(mode === "create" ? "新建支付配置" : "编辑支付配置", renderPaymentConfigForm(prefix, item, mode),
-      '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-      (mode === "create" ? '<button type="button" onclick="createPaymentConfig()">创建</button>' : '<button type="button" onclick="savePaymentConfigEdit(' + item.id + ')">保存</button>'));
-    bindPaymentChannelForm(prefix, item, mode);
-    var ch = $(prefix + 'Channel'); if (mode === 'edit' && ch) ch.disabled = true;
-  }
-  if (mode === "create") channel.addEventListener("change", rerender);
-  var sandbox = $(prefix + 'Sandbox');
-  if (sandbox && channel.value === 'ALIPAY') sandbox.addEventListener('change', rerender);
-  if (provider) provider.value = item.providerCode || providerDefaultFor(channel.value);
+  var sandbox = $(prefix + "Sandbox");
+  if (!sandbox) return;
+  var editedSandbox = sandbox.checked;
+  sandbox.addEventListener("change", function () {
+    openPaymentConfigForm(Object.assign({}, item, paymentConfigBody(prefix, false, editedSandbox)), mode);
+  });
+}
+
+function openPaymentConfigForm(item, mode) {
+  var editing = mode === "edit";
+  var prefix = editing ? "payCfgEdit" : "payCfgCreate";
+  var footer = editing ? '<button class="danger" type="button" onclick="deletePaymentConfig(' + item.id + ')">删除</button>' : '';
+  footer += '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
+    (editing ? '<button type="button" onclick="savePaymentConfigEdit(' + item.id + ')">保存</button>' :
+      '<button type="button" onclick="createPaymentConfig()">创建</button>');
+  openModal(editing ? "编辑支付配置" : "新建支付配置", renderPaymentConfigForm(prefix, item, mode), footer);
+  bindPaymentChannelForm(prefix, item, mode);
 }
 
 function openPaymentConfigCreate() {
-  var item = {
-    appId: "__PLATFORM__",
-    payChannel: "ALIPAY",
-    providerCode: providerDefaultFor("ALIPAY"),
-    merchantId: "",
-    channelAppId: "",
-    notifyUrl: "",
-    configJson: "{}",
-    credentialJson: ""
-  };
-  openModal("新建支付配置", renderPaymentConfigForm("payCfgCreate", item, "create"),
-    '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-    '<button type="button" onclick="createPaymentConfig()">创建</button>');
-  bindPaymentChannelForm("payCfgCreate", item, "create");
+  openPaymentConfigForm({ payChannel: "ALIPAY", providerCode: providerDefaultFor("ALIPAY") }, "create");
 }
 
 function createPaymentConfig() {
   api("/admin/payment-configs", {
     method: "POST",
+    requirePaymentSaveResponse: true,
     body: Object.assign({
       appId: "__PLATFORM__",
       payChannel: $("payCfgCreateChannel").value
@@ -2492,7 +2638,8 @@ function openPaymentConfigDetail(id) {
       "状态": item.status,
       "创建时间": item.createdAt,
       "更新时间": item.updatedAt
-    }), '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(paymentNotifyTemplate(item.payChannel)) + '\')">复制回调路径</button>' +
+    }), '<button type="button" onclick="openPaymentConfigEdit(' + id + ')">编辑</button>' +
+      '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(paymentNotifyTemplate(item.payChannel)) + '\')">复制回调路径</button>' +
       '<button class="danger" type="button" onclick="deletePaymentConfig(' + id + ')">删除</button>' +
       '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
   }).catch(function (err) { toast(err.message); });
@@ -2512,20 +2659,15 @@ function checkPaymentConfig(id) {
 
 function openPaymentConfigEdit(id) {
   api("/admin/payment-configs/" + id).then(function (item) {
-    openModal("编辑支付配置", renderPaymentConfigForm("payCfgEdit", item, "edit"),
-      '<button class="danger" type="button" onclick="deletePaymentConfig(' + id + ')">删除</button>' +
-      '<button class="secondary" type="button" onclick="closeModal()">取消</button>' +
-      '<button type="button" onclick="savePaymentConfigEdit(' + id + ')">保存</button>');
-    bindPaymentChannelForm("payCfgEdit", item, "edit");
-    var channel = $("payCfgEditChannel");
-    if (channel) channel.disabled = true;
+    openPaymentConfigForm(Object.assign({}, item, { credentialJson: "" }), "edit");
   }).catch(function (err) { toast(err.message); });
 }
 
 function savePaymentConfigEdit(id) {
   api("/admin/payment-configs/" + id, {
     method: "PUT",
-    body: paymentConfigBody("payCfgEdit", false)
+    requirePaymentSaveResponse: true,
+    body: Object.assign({ mergeCredentials: true }, paymentConfigBody("payCfgEdit", false))
   }).then(function () {
     toast("支付配置已更新");
     closeModal();
@@ -2586,8 +2728,8 @@ function renderNotificationConfigs(type, page) {
               title: "操作",
               render: function (r) {
                 return '<div class="actions">' +
-                  '<button class="small" onclick="openNotificationConfigDetail(' + r.id + ')">详情</button>' +
                   '<button class="small" onclick="openNotificationConfigEdit(' + r.id + ')">编辑</button>' +
+                  '<button class="small" onclick="openNotificationConfigDetail(' + r.id + ')">详情</button>' +
                   '<button class="small" onclick="toggleNotificationConfig(' + r.id + ', \'' + r.status + '\')">启停</button>' +
                   '<button class="small danger" onclick="deleteNotificationConfig(' + r.id + ', \'' + type + '\')">删除</button>' +
                   '</div>';
@@ -2628,8 +2770,8 @@ function renderNotificationConfigs(type, page) {
           title: "操作",
           render: function (r) {
             return '<div class="actions">' +
-              '<button class="small" onclick="openNotificationConfigDetail(' + r.id + ')">详情</button>' +
               '<button class="small" onclick="openNotificationConfigEdit(' + r.id + ')">编辑</button>' +
+              '<button class="small" onclick="openNotificationConfigDetail(' + r.id + ')">详情</button>' +
               '<button class="small" onclick="toggleNotificationConfig(' + r.id + ', \'' + r.status + '\')">启停</button>' +
               '<button class="small danger" onclick="deleteNotificationConfig(' + r.id + ', \'' + type + '\')">删除</button>' +
               '</div>';
@@ -2748,6 +2890,7 @@ function applyNotificationConfigFilter(type) {
 function openNotificationConfigDetail(id) {
   api("/admin/notification-configs/" + id).then(function (item) {
     openModal("通知配置详情", detailList(notificationDetailFields(item)),
+      '<button type="button" onclick="openNotificationConfigEdit(' + id + ')">编辑</button>' +
       '<button class="danger" type="button" onclick="deleteNotificationConfig(' + id + ', \'' + item.channelType + '\')">删除</button>' +
       '<button class="secondary" type="button" onclick="closeModal()">关闭</button>');
   }).catch(function (err) { toast(err.message); });
@@ -2770,7 +2913,7 @@ function openNotificationConfigEdit(id) {
 function saveNotificationConfigEdit(id, type) {
   api("/admin/notification-configs/" + id, {
     method: "PUT",
-    body: notificationBody(type, "notifyEdit")
+    body: Object.assign({ mergeCredentials: true }, notificationBody(type, "notifyEdit"))
   }).then(function () {
     toast("通知配置已更新");
     closeModal();
@@ -2831,14 +2974,17 @@ function renderProducts() {
       '<button type="button" onclick="openProductCreate()">新建商品</button>') +
       table([
         { title: "APP", key: "appId" },
-        { title: "商品编码", key: "productCode" },
-        { title: "商品名", key: "productName" },
-        { title: "类型", key: "productType" },
-        { title: "履约", key: "fulfillmentType" },
+        { title: "商品名称", key: "productName" },
+        { title: "类型", render: function (r) { return labelOf(r.productType); } },
+        { title: "子类型 ID", key: "subtypeId" },
         { title: "状态", render: function (r) { return badge(r.status); } },
-        { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openProductDetail(' + r.id + ')">详情</button><button class="small" onclick="openPlanCreate(' + r.id + ')">加方案</button></div>'; } }
+        { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openProductDetail(' + r.id + ')">编辑</button><button class="small" onclick="openPlanCreate(' + r.id + ')">新增方案</button></div>'; } }
       ], rows || []) + '</div>';
   });
+}
+
+function isMemberProduct(type) {
+  return type === "VIP" || type === "PERMANENT_ACCESS";
 }
 
 function nextCopyCode(code, existingCodes) {
@@ -2861,18 +3007,43 @@ function openProductCreate(source) {
   var appId = source ? source.appId : queryFilters("products").appId;
   return Promise.all([loadApps(), source ? api("/admin/products?appId=" + encodeURIComponent(appId)) : []]).then(function (results) {
     var apps = results[0];
-    var product = source || { productName: "会员", productType: "VIP", fulfillmentType: "MEMBERSHIP_DURATION" };
-    var code = source ? nextCopyCode(source.productCode, results[1].map(function (row) { return row.productCode; })) : "vip";
-    openModal(source ? "复制商品" : "新建商品", '<div class="form-grid commerce-edit-form">' +
+    var product = source || { productName: "会员", productType: "VIP" };
+    var code = source ? nextCopyCode(source.productCode, results[1].map(function (row) { return row.productCode; })) : "";
+    var basic = formSection("商品信息",
+      input("productName", "商品名称", product.productName) +
       select("productAppId", "APP", apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; }), appId || (apps[0] && apps[0].appId) || "") +
-      input("productCode", "商品编码", code) +
-      input("productName", "商品名", product.productName) +
-      select("productType", "商品类型", [optionOf("VIP"), optionOf("AI_CREDITS"), optionOf("FEATURE"), optionOf("OTHER")], product.productType) +
-      select("fulfillmentType", "履约类型", [optionOf("MEMBERSHIP_DURATION"), optionOf("CREDIT_GRANT"), optionOf("MANUAL")], product.fulfillmentType) +
-      input("productSort", "排序", String(product.sortOrder || 0), "number") +
+      select("productType", "商品类型", [optionOf("VIP"), optionOf("PERMANENT_ACCESS"), optionOf("AI_CREDITS"), optionOf("FEATURE"), optionOf("OTHER")], product.productType) +
+      input("productCode", "商品编码", code, { required: false, hint: "留空自动生成，供后台和旧版接口识别。" }) +
+      input("productSubtypeId", "子类型 ID", "", { required: false, type: "number", hint: "用于区分同类商品。留空自动分配。" }) +
+      input("productMembershipLevel", "会员等级", product.membershipLevel || 1, "number") +
+      input("productSort", "排序", String(product.sortOrder || 0), "number"));
+    var description = formSection("对外展示",
       textarea("productDesc", "描述", product.description, { required: false }) +
-      textarea("productBenefits", "权益说明", product.benefitsText, { required: false }) +
-    '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button id="saveProductCreateButton" type="button" onclick="saveProductCreate()">保存</button>');
+      textarea("productBenefits", "权益说明", product.benefitsText, { required: false }));
+    openModal(source ? "复制商品" : "新建商品", '<div class="form-stack">' +
+      basic + description + productPointBenefits(product.pointBenefits) + '</div>',
+    '<button class="secondary" type="button" onclick="closeModal()">取消</button><button id="saveProductCreateButton" type="button" onclick="saveProductCreate()">保存</button>');
+    var updatePointBenefits = function () {
+      var appControl = $("productAppId");
+      var typeControl = $("productType");
+      var subtype = $("productSubtypeId");
+      var appId = appControl.value;
+      var type = typeControl.value;
+      $("productPointBenefits").classList.toggle("hidden", !isMemberProduct(type));
+      $("productMembershipLevel").closest("label").classList.toggle("hidden", !isMemberProduct(type));
+      subtype.placeholder = "";
+      if (!appId) return;
+      api("/admin/products?appId=" + encodeURIComponent(appId)).then(function (rows) {
+        if (!subtype.isConnected || appControl.value !== appId || typeControl.value !== type) return;
+        var last = rows.reduce(function (max, row) {
+          return row.productType === type && row.subtypeId != null ? Math.max(max, row.subtypeId) : max;
+        }, -1);
+        subtype.placeholder = String(last + 1);
+      }).catch(function (err) { toast(err.message); });
+    };
+    $("productType").onchange = updatePointBenefits;
+    $("productAppId").onchange = updatePointBenefits;
+    updatePointBenefits();
     if (source) $("productAppId").disabled = true;
   }).catch(function (err) { toast(err.message); });
 }
@@ -2880,16 +3051,28 @@ function openProductCreate(source) {
 function saveProductCreate() {
   var button = $("saveProductCreateButton");
   var appId = $("productAppId").value;
+  var productType = $("productType").value;
+  var benefits;
+  var membershipLevel;
+  try {
+    if (isMemberProduct(productType)) {
+      benefits = readPointBenefits("productBenefit", false);
+      membershipLevel = readProductMembershipLevel("productMembershipLevel");
+    }
+    var subtype = readProductSubtype("productSubtypeId");
+  } catch (err) { toast(err.message); return; }
   button.disabled = true;
   api("/admin/products", { method: "POST", body: {
     appId: appId,
     productCode: $("productCode").value,
     productName: $("productName").value,
-    productType: $("productType").value,
-    fulfillmentType: $("fulfillmentType").value,
+    productType: productType,
+    subtypeId: subtype,
+    membershipLevel: membershipLevel,
     description: $("productDesc").value,
     benefitsText: $("productBenefits").value,
-    sortOrder: Number($("productSort").value || 0)
+    sortOrder: Number($("productSort").value || 0),
+    pointBenefits: benefits
   }}).then(function () {
     if (button.isConnected) closeModal();
     toast("商品已保存");
@@ -2900,6 +3083,25 @@ function saveProductCreate() {
     .finally(function () { button.disabled = false; });
 }
 
+function readProductSubtype(id) {
+  var control = $(id);
+  if (control.disabled || (!control.value && !control.validity.badInput)) return null;
+  var value = control.valueAsNumber;
+  if (!Number.isInteger(value) || value < 0 || value > 2147483647) throw new Error("子类型 ID 必须为 0 至 2147483647 的整数");
+  return value;
+}
+
+function readProductMembershipLevel(id) {
+  var field = $(id);
+  if (!field) return undefined;
+  var level = field.valueAsNumber;
+  if (!Number.isInteger(level) || level < 1 || level > 100) {
+    field.focus();
+    throw new Error("会员等级须为 1 至 100 的整数");
+  }
+  return level;
+}
+
 function accountPurchasePreviewUrl(appId, key, id) {
   return "/account-purchase/index.html?preview=1&appId=" + encodeURIComponent(appId).replace(/'/g, "%27") +
     "&" + key + "=" + encodeURIComponent(id);
@@ -2908,36 +3110,77 @@ function accountPurchasePreviewUrl(appId, key, id) {
 function openProductDetail(id) {
   return api("/admin/products/" + id).then(function (data) {
     var product = data.product || {};
-    openModal("编辑商品", '<div class="form-grid commerce-edit-form">' +
-      input("editProductCode", "商品编码", product.productCode || "", { required: false, hint: "编码当前只读展示" }) +
-      input("editProductName", "商品名", product.productName || "") +
+    var basic = formSection("商品信息",
+      input("editProductName", "商品名称", product.productName || "") +
       input("editProductType", "商品类型", labelOf(product.productType), { required: false }) +
-      input("editFulfillmentType", "履约类型", labelOf(product.fulfillmentType), { required: false }) +
+      input("editProductCode", "商品编码", product.productCode || "", { required: false }) +
+      input("editProductSubtypeId", "子类型 ID", product.subtypeId == null ? "" : String(product.subtypeId), { required: false, type: "number" }) +
+      (isMemberProduct(product.productType) ? input("editProductMembershipLevel", "会员等级", product.membershipLevel || 1, "number") : "") +
+      input("editProductSort", "排序", product.sortOrder || 0, "number"));
+    var description = formSection("对外展示",
       textarea("editProductDesc", "描述", product.description || "", { required: false }) +
-      textarea("editProductBenefits", "权益", product.benefitsText || "", { required: false }) +
-      input("editProductSort", "排序", product.sortOrder || 0, "number") +
-      '</div>' + sectionBlock("方案", table([
-        { title: "方案编码", key: "planCode" },
-        { title: "名称", key: "planName" },
-        { title: "价格(元)", render: function (r) { return formatMoney(r.priceCents); } },
-        { title: "时长", key: "durationDays" },
-        { title: "算力", key: "creditAmount" },
-        { title: "状态", render: function (r) { return badge(r.status); } },
-        { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openPlanEdit(' + r.id + ',\'' + encodeURIComponent(JSON.stringify(r)).replace(/'/g, "%27") + '\',' + product.id + ')">编辑</button></div>'; } }
-      ], data.plans || [])), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + product.id + ',null)">删除商品</button><button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(product.appId, "productId", product.id) + '\', \'_blank\', \'noopener\')">预览</button><button class="secondary" type="button" onclick="openProductCopy(' + product.id + ')">复制商品</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button type="button" onclick="saveProductEdit(' + product.id + ')">保存商品</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+      textarea("editProductBenefits", "权益说明", product.benefitsText || "", { required: false }));
+    openModal("编辑商品", '<form id="editProductForm" class="form-stack">' +
+      basic + description + (isMemberProduct(product.productType) ? productPointBenefits(product.pointBenefits) : "") + '</form>' +
+      sectionBlock("方案", productPlansTable(product, data.plans || [])), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + product.id + ',null)">删除商品</button>' +
+      catalogStatusButton(product.id, null, product.status) +
+      '<button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(product.appId, "productId", product.id) + '\', \'_blank\', \'noopener\')">预览</button><button class="secondary" type="button" onclick="openProductCopy(' + product.id + ')">复制商品</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button class="secondary" type="button" onclick="closeModal()">关闭</button><button id="saveProductEditButton" type="submit" form="editProductForm">保存商品</button>');
     var code = $("editProductCode"); if (code) code.disabled = true;
     var type = $("editProductType"); if (type) type.disabled = true;
-    var fulfill = $("editFulfillmentType"); if (fulfill) fulfill.disabled = true;
+    $("editProductSubtypeId").disabled = data.subtypeLocked === true;
+    if (data.subtypeLocked) $("editProductSubtypeId").closest("label").title = "已有方案或订单，子类型 ID 已锁定";
+    $("editProductName").required = true;
+    $("editProductName").maxLength = 128;
+    $("editProductForm").onsubmit = function (event) { event.preventDefault(); saveProductEdit(product.id); };
   }).catch(function (err) { toast(err.message); });
 }
 
+function productPlansTable(product, plans) {
+  var columns = [
+    { title: "方案名称", key: "planName" },
+    { title: "售价（元）", render: function (r) { return formatMoney(r.priceCents); } },
+    { title: "原价（元）", render: function (r) { return formatMoney(r.originalPriceCents); } }
+  ];
+  if (isMemberProduct(product.productType)) {
+    columns.push({ title: "有效期", render: function (r) {
+      if (product.productType === "PERMANENT_ACCESS") return "永久";
+      return [r.durationMonths > 0 ? r.durationMonths + " 个月" : "",
+        r.durationDays > 0 ? r.durationDays + " 天" : ""].filter(Boolean).join(" ") || "—";
+    } });
+  }
+  if (product.productType === "AI_CREDITS") columns.push({ title: "AI 点数", key: "creditAmount" });
+  columns.push({ title: "排序", key: "sortOrder" },
+    { title: "状态", render: function (r) { return badge(r.status); } },
+    { title: "操作", render: function (r) {
+      return '<button class="small" onclick="openPlanEdit(' + product.id + ',' + r.id + ')">编辑</button>';
+    } });
+  return table(columns, plans);
+}
+
 function saveProductEdit(productId) {
+  var button = $("saveProductEditButton");
+  if (button.disabled) return;
+  var benefits;
+  var membershipLevel;
+  try {
+    if ($("productPointBenefits")) benefits = readPointBenefits("productBenefit", false);
+    var subtype = readProductSubtype("editProductSubtypeId");
+    membershipLevel = readProductMembershipLevel("editProductMembershipLevel");
+  } catch (err) { toast(err.message); return; }
+  button.disabled = true;
   api("/admin/products/" + productId, { method: "PUT", body: {
     productName: $("editProductName").value,
     description: $("editProductDesc").value,
     benefitsText: $("editProductBenefits").value,
-    sortOrder: Number($("editProductSort").value || 0)
-  }}).then(function () { toast("商品已更新"); openProductDetail(productId); }).catch(function (err) { toast(err.message); });
+    sortOrder: Number($("editProductSort").value || 0),
+    subtypeId: subtype,
+    membershipLevel: membershipLevel,
+    pointBenefits: benefits
+  }}).then(function () {
+    toast("商品已更新");
+    if (state.view === "commerce" && state.commerceTab === "products") renderProducts().catch(function (err) { toast(err.message); });
+    if (button.isConnected) return openProductDetail(productId);
+  }).catch(function (err) { toast(err.message); }).finally(function () { button.disabled = false; });
 }
 
 function openPlanCopy(productId, planId) {
@@ -2945,64 +3188,166 @@ function openPlanCopy(productId, planId) {
     var source = findById(detail.plans, planId);
     if (!source) throw new Error("方案不存在");
     var code = nextCopyCode(source.planCode, detail.plans.map(function (plan) { return plan.planCode; }));
-    openPlanCreate(productId, source, code);
+    openPlanCreate(productId, source, code, detail);
   }).catch(function (err) { toast(err.message); });
 }
 
-function openPlanCreate(productId, source, copyCode) {
-  var plan = source || { planName: "月度会员", priceCents: 990, originalPriceCents: 1290, durationMonths: 1, badgeText: "热门" };
-  openSubModal(source ? "复制方案" : "新建方案", '<div class="form-grid commerce-edit-form">' +
-    input("planCode", "方案编码", copyCode || "vip_month") +
-    input("planName", "方案名", plan.planName) +
-    input("planPrice", "售价（元）", yuanInputFromCents(plan.priceCents), { type: "number", step: "0.01" }) +
-    input("planOriginPrice", "原价（元）", yuanInputFromCents(plan.originalPriceCents), { required: false, type: "number", step: "0.01" }) +
-    input("planDays", "时长（天）", plan.durationDays, { required: false, type: "number" }) +
-    input("planMonths", "时长（月，优先）", plan.durationMonths, { required: false, type: "number" }) +
-    input("planMemberType", "会员类型", plan.membershipType || "vip", { required: false }) +
-    input("planMemberLevel", "会员等级", plan.membershipLevel || 1, "number") +
-    input("planCredits", "AI 点数", plan.creditAmount, { required: false, type: "number" }) +
+function openPlanCreate(productId, source, copyCode, detail) {
+  if (!detail) {
+    return api("/admin/products/" + productId).then(function (detail) {
+      openPlanCreate(productId, source, copyCode, detail);
+    }).catch(function (err) { toast(err.message); });
+  }
+  var productType = detail.product.productType;
+  var permanent = productType === "PERMANENT_ACCESS";
+  var plan = source || {
+    planName: permanent ? "永久授权" : productType === "VIP" ? "月度会员" : "",
+    priceCents: 990,
+    durationMonths: 1
+  };
+  var code = copyCode || (permanent ? "permanent" : productType === "VIP" ? "vip_month" : "default");
+  openSubModal(source ? "复制方案" : "新建方案", planForm(plan, productType, code),
+    '<button class="secondary" type="button" onclick="closeSubModal()">取消</button>' + planSaveButton());
+  bindPlanForm(productType, productId, "/admin/products/" + productId + "/plans", "POST", planPriceBase(detail.plans), {
+    legacyPackageId: plan.legacyPackageId
+  });
+}
+
+function planPriceBase(plans, excludedId) {
+  return (plans || []).filter(function (plan) { return plan.durationMonths === 1 && plan.id !== excludedId; })
+    .sort(function (a, b) {
+      return String(a.createdAt || "").localeCompare(String(b.createdAt || "")) || a.id - b.id;
+    })[0];
+}
+
+function planPriceField(id, label, value, required, autoEnabled, autoChecked) {
+  var field = input(id, label, yuanInputFromCents(value), { type: "number", step: "0.01", required: required });
+  if (!autoEnabled) return field;
+  return '<div class="plan-price-field">' + field +
+    '<label class="plan-auto-price"><input id="' + id + 'Auto" type="checkbox" aria-label="' +
+    escapeAttr(label + "自动定价") + '"' + (autoChecked ? ' checked' : '') + '> 自动</label></div>';
+}
+
+function planForm(plan, productType, code) {
+  var monthly = productType === "VIP";
+  var body = formSection("基本信息",
+    input("planName", "方案名称", plan.planName) +
+    (code === undefined ? "" : input("planCode", "方案编码", code))) +
+    formSection("价格（元）",
+      planPriceField("planPrice", "售价", plan.priceCents, true, monthly, plan.autoPrice) +
+      planPriceField("planOriginPrice", "原价", plan.originalPriceCents, false, monthly, plan.autoOriginalPrice),
+      monthly ? "" : "form-options");
+  if (productType === "VIP") {
+    body += formSection("有效期",
+      input("planMonths", "月数", String(plan.durationMonths || 0), { type: "number" }) +
+      input("planDays", "天数", plan.durationDays || "", { required: false, type: "number" }), "form-options");
+  }
+  if (productType === "AI_CREDITS") {
+    body += formSection("点数", input("planCredits", "AI 点数", plan.creditAmount, "number"));
+  }
+  body += formSection("对外展示",
     input("planBadge", "标签", plan.badgeText, { required: false }) +
-    input("planSort", "排序", String(plan.sortOrder || 0), "number") +
-    textarea("planBenefits", "方案权益", plan.benefitsText, { required: false }) +
-    '</div>', '<button class="secondary" type="button" onclick="closeSubModal()">取消</button><button id="savePlanCreateButton" type="button">保存</button>');
-  $("savePlanCreateButton").onclick = function () { savePlanCreate(productId, plan.legacyPackageId); };
+    input("planSort", "排序", String(plan.sortOrder || 0), { type: "number", required: false, tooltip: "数值越小越靠前，相同数值按添加时间先后排列" }) +
+    textarea("planBenefits", "方案权益", plan.benefitsText, { required: false }));
+  return '<form id="productPlanForm" class="form-stack">' + body + '</form>';
 }
 
-function savePlanCreate(productId, legacyPackageId) {
-  var button = $("savePlanCreateButton");
-  button.disabled = true;
-  api("/admin/products/" + productId + "/plans", { method: "POST", body: {
-    legacyPackageId: legacyPackageId,
-    planCode: $("planCode").value,
-    planName: $("planName").value,
-    priceCents: centsFromYuanInput($("planPrice").value) || 0,
-    originalPriceCents: centsFromYuanInput($("planOriginPrice").value),
-    durationDays: $("planDays").value ? Number($("planDays").value) : null,
-    durationMonths: $("planMonths").value ? Number($("planMonths").value) : null,
-    membershipType: $("planMemberType").value.trim() || null,
-    membershipLevel: Number($("planMemberLevel").value || 1),
-    creditAmount: $("planCredits").value ? Number($("planCredits").value) : null,
-    badgeText: $("planBadge").value,
-    benefitsText: $("planBenefits").value,
-    sortOrder: Number($("planSort").value || 0)
-  }}).then(function () { closeSubModalToProduct(productId); }).catch(function (err) { toast(err.message); })
-    .finally(function () { button.disabled = false; });
+function planSaveButton() {
+  return '<button id="saveProductPlanButton" type="submit" form="productPlanForm">保存</button>';
 }
 
-function savePlanEdit(planId, productId) {
-  api("/admin/products/plans/" + planId, { method: "PUT", body: {
-    planName: $("editPlanName").value,
-    priceCents: centsFromYuanInput($("editPlanPrice").value) || 0,
-    originalPriceCents: centsFromYuanInput($("editPlanOriginPrice").value),
-    durationDays: $("editPlanDays").value ? Number($("editPlanDays").value) : null,
-    durationMonths: $("editPlanMonths").value ? Number($("editPlanMonths").value) : null,
-    membershipType: $("editPlanMemberType").value.trim() || null,
-    membershipLevel: Number($("editPlanMemberLevel").value || 1),
-    creditAmount: $("editPlanCredits").value ? Number($("editPlanCredits").value) : null,
-    badgeText: $("editPlanBadge").value,
-    benefitsText: $("editPlanBenefits").value,
-    sortOrder: Number($("editPlanSort").value || 0)
-  }}).then(function () { closeSubModalToProduct(productId); }).catch(function (err) { toast(err.message); });
+function planNumber(id) {
+  var control = $(id);
+  return control && control.value ? control.valueAsNumber : null;
+}
+
+function bindPlanForm(productType, productId, url, method, base, extra) {
+  var form = $("productPlanForm");
+  $("planName").required = true;
+  if ($("planCode")) $("planCode").required = true;
+  $("planPrice").required = true;
+  $("planBadge").maxLength = 64;
+  ["planPrice", "planOriginPrice"].forEach(function (id) {
+    $(id).min = "0";
+    $(id).max = "21474836.47";
+  });
+  if ($("planMonths")) {
+    $("planMonths").required = true;
+    $("planMonths").min = "0";
+    $("planMonths").max = "120";
+    bindAutomaticPlanPrices(base);
+  }
+  ["planDays", "planCredits"].forEach(function (id) {
+    var field = $(id);
+    if (field) {
+      field.min = id === "planDays" ? "0" : "1";
+      field.max = "2147483647";
+    }
+  });
+  if ($("planCredits")) $("planCredits").required = true;
+
+  form.onsubmit = function (event) {
+    event.preventDefault();
+    var button = $("saveProductPlanButton");
+    if (button.disabled) return;
+    var months = planNumber("planMonths");
+    var days = planNumber("planDays");
+    if (productType === "VIP" && months === 0 && !days) {
+      toast("月数为 0 时，天数须大于 0");
+      $("planDays").focus();
+      return;
+    }
+    var body = Object.assign({
+      planName: $("planName").value,
+      priceCents: centsFromYuanInput($("planPrice").value),
+      originalPriceCents: centsFromYuanInput($("planOriginPrice").value),
+      durationDays: days,
+      durationMonths: months,
+      creditAmount: planNumber("planCredits"),
+      badgeText: $("planBadge").value,
+      benefitsText: $("planBenefits").value,
+      sortOrder: planNumber("planSort") || 0
+    }, extra);
+    if (productType === "VIP") {
+      body.autoPrice = !$("planPriceAuto").disabled && $("planPriceAuto").checked;
+      body.autoOriginalPrice = !$("planOriginPriceAuto").disabled && $("planOriginPriceAuto").checked;
+    }
+    if ($("planCode")) body.planCode = $("planCode").value;
+    button.disabled = true;
+    api(url, { method: method, body: body }).then(function () {
+      toast("方案已保存");
+      if (form.isConnected) closeSubModalToProduct(productId);
+    }).catch(function (err) { toast(err.message); })
+      .finally(function () { button.disabled = false; });
+  };
+}
+
+function bindAutomaticPlanPrices(base) {
+  var monthsField = $("planMonths");
+  var controls = [
+    { amount: $("planPrice"), auto: $("planPriceAuto"), cents: base && base.priceCents },
+    { amount: $("planOriginPrice"), auto: $("planOriginPriceAuto"), cents: base && base.originalPriceCents }
+  ];
+  function update() {
+    var months = monthsField.valueAsNumber;
+    var enabled = !!base && Number.isInteger(months) && months > 1 && months <= 120;
+    var exceedsLimit = false;
+    controls.forEach(function (control) {
+      control.auto.disabled = !enabled;
+      control.amount.readOnly = enabled && control.auto.checked;
+      if (!control.amount.readOnly) return;
+      var cents = control.cents == null ? null : control.cents * months;
+      if (cents != null && (cents < 0 || cents > 2147483647)) {
+        exceedsLimit = true;
+        return;
+      }
+      control.amount.value = yuanInputFromCents(cents);
+    });
+    monthsField.setCustomValidity(exceedsLimit ? "自动定价金额超出允许范围" : "");
+  }
+  monthsField.addEventListener("input", update);
+  controls.forEach(function (control) { control.auto.addEventListener("change", update); });
+  update();
 }
 
 function renderPurchasePages() {
@@ -3458,7 +3803,10 @@ function loadUserPointTransactions(userId, page) {
       { title: "时间", key: "createdAt" },
       { title: "来源 APP", key: "appId" },
       { title: "类型", render: function (r) { return r.deltaPoints > 0 ? "增加" : "扣减"; } },
-      { title: "事项", render: function (r) { return formatValue(r.featureName === "ADMIN_ADJUST" ? r.model : (r.model ? r.featureName + " · " + r.model : r.featureName)); } },
+      { title: "事项", render: function (r) {
+        var feature = labelOf(r.featureName);
+        return formatValue(r.featureName === "ADMIN_ADJUST" ? r.model : (r.model ? feature + " · " + r.model : feature));
+      } },
       { title: "变动", render: function (r) { return (r.deltaPoints > 0 ? "+" : "") + formatPointValue(r.deltaPoints); } },
       { title: "变动后", render: function (r) { return formatPointValue(r.balanceAfter); } }
     ];
@@ -3800,16 +4148,16 @@ function renderMembers(page) {
     var rows = pageContent(data);
     var filterBar = '<div class="toolbar">' +
       '<button type="button" onclick="openGrantMember()">赠送会员</button>' +
+      '<button class="secondary" type="button" title="配置账号共享点数权益" onclick="openPointBenefitDefaults(false)">会员配置</button>' +
       '<button class="secondary" type="button" onclick="exportMembers()">导出</button>' +
       "</div>";
-    $("members").innerHTML = panel("筛选与操作", filterBar) + '<div style="height:12px"></div>' +
-      panel("会员列表", table([
+    $("members").innerHTML = panel("会员列表", filterBar + table([
         { title: "ID", key: "id" },
         { title: "APP", key: "appId" },
         { title: "主体", key: "memberSubjectType" },
         { title: "用户", key: "userId" },
         { title: "设备", key: "deviceId" },
-        { title: "到期", key: "expireAt" },
+        { title: "到期", render: function (r) { return r.permanent ? "永久" : formatValue(r.expireAt); } },
         { title: "状态", render: function (r) { return badge(r.status); } },
         {
           title: "操作",
@@ -3823,6 +4171,32 @@ function renderMembers(page) {
       ], rows)) +
       renderPager("members", pageMeta(data), "renderMembers");
   });
+}
+
+function openPointBenefitDefaults(useSubModal) {
+  api("/admin/ai-points/benefit-defaults").then(function (benefits) {
+    var show = useSubModal ? openSubModal : openModal;
+    var close = useSubModal ? closeSubModal : closeModal;
+    show("账号共享点数权益",
+      '<form id="sharedPointBenefitsForm"><div class="form-grid">' +
+      pointBenefitFields("sharedBenefit", benefits, true) + '</div></form>',
+      '<button id="cancelSharedPointBenefits" class="secondary" type="button">取消</button>' +
+      '<button id="saveSharedPointBenefits" type="submit" form="sharedPointBenefitsForm">保存</button>');
+    $("cancelSharedPointBenefits").onclick = function () { close(); };
+    $("sharedPointBenefitsForm").onsubmit = function (event) {
+      event.preventDefault();
+      var body;
+      try { body = readPointBenefits("sharedBenefit", true); }
+      catch (err) { toast(err.message); return; }
+      var save = $("saveSharedPointBenefits");
+      if (save.disabled) return;
+      save.disabled = true;
+      api("/admin/ai-points/benefit-defaults", { method: "PUT", body: body }).then(function () {
+        if (save.isConnected) close();
+        toast("点数权益已保存");
+      }).catch(function (err) { toast(err.message); }).finally(function () { save.disabled = false; });
+    };
+  }).catch(function (err) { toast(err.message); });
 }
 
 function openGrantMember() {
@@ -3874,13 +4248,13 @@ function openMemberDetail(id) {
       "设备": item.deviceId,
       "套餐": item.packageId,
       "开始时间": item.startAt,
-      "到期时间": item.expireAt,
+      "到期时间": item.permanent ? "永久有效" : item.expireAt,
       "状态": item.status,
       "订单 ID": item.orderId
     }) + '<div class="form-grid">' +
       input("memberEditType", "会员类型", item.membershipType) +
       input("memberEditLevel", "会员等级", item.membershipLevel, "number") +
-      input("memberEditExpiry", "到期时间", String(item.expireAt || "").slice(0, 16), "datetime-local") +
+      (item.permanent ? "" : input("memberEditExpiry", "到期时间", String(item.expireAt || "").slice(0, 16), "datetime-local")) +
       '</div>', '<button id="saveMemberDetail" type="button">保存</button>');
     $("saveMemberDetail").onclick = function () {
       var button = this;
@@ -3888,7 +4262,7 @@ function openMemberDetail(id) {
       api("/admin/members/" + id, { method: "PATCH", body: {
         membershipType: $("memberEditType").value.trim(),
         membershipLevel: Number($("memberEditLevel").value),
-        expireAt: $("memberEditExpiry").value
+        expireAt: item.permanent ? item.expireAt : $("memberEditExpiry").value
       }}).then(function () { closeModal(); renderMembers(currentPage("members")); })
         .catch(function (err) { toast(err.message); })
         .finally(function () { button.disabled = false; });
@@ -3932,7 +4306,9 @@ function renderOrders(page) {
         { title: "金额(元)", render: function (r) { return formatMoney(r.amountCents); } },
         { title: "退款(元)", render: function (r) { return formatMoney(r.refundedAmountCents); } },
         { title: "渠道", render: function (r) { return formatValue(r.payChannel); } },
-        { title: "状态", render: function (r) { return badge(r.payStatus); } },
+        { title: "状态", render: function (r) {
+          return r.payStatus === "PENDING" && r.manualPaymentReportedAt ? "已提交付款，待核对" : badge(r.payStatus);
+        } },
         {
           title: "操作",
           render: function (r) {
@@ -3941,7 +4317,7 @@ function renderOrders(page) {
                 (r.payChannel === "ALIPAY" && r.shopPlanId != null &&
                   (r.payStatus === "PENDING" || r.payStatus === "CANCELLED")) + ')">查单</button>';
             if (r.payStatus === "PENDING") {
-              actions += '<button class="small" onclick="markPaid(' + r.id + ')">标记支付</button>' +
+              actions += '<button class="small" onclick="markPaid(' + r.id + ')">确认收款</button>' +
                 '<button class="small danger" onclick="closeOrder(' + r.id + ')">关闭</button>';
             }
             return '<div class="actions">' +
@@ -4064,12 +4440,13 @@ function openOrderDetail(id) {
       "金额(元)": yuanText(item.amountCents),
       "支付渠道": item.payChannel,
       "支付提供方": item.payProvider,
-      "状态": item.payStatus,
+      "状态": item.payStatus === "PENDING" && item.manualPaymentReportedAt ? "已提交付款，待核对" : labelOf(item.payStatus),
       "交易号": item.tradeNo,
       "渠道订单号": item.channelOrderNo,
       "回调次数": item.callbackCount,
       "退款金额(元)": yuanText(item.refundedAmountCents),
       "支付时间": item.paidAt,
+      "用户提交付款时间": item.manualPaymentReportedAt,
       "过期时间": item.expireAt,
       "关闭时间": item.closedAt,
       "关闭原因": item.closeReason,
@@ -4088,12 +4465,12 @@ function openOrderDetail(id) {
 }
 
 function markPaid(id) {
-  openRiskConfirm("确认标记支付", "这会直接把订单改为已支付并触发会员开通/续期，仅用于人工补单。", "确认标记支付", function (reason) {
+  openRiskConfirm("确认收款", "请先核对实际到账金额。确认后会发放订单权益。", "确认收款", function (reason) {
     api("/admin/orders/" + id + "/mark-paid", {
       method: "POST",
       body: { tradeNo: "MANUAL-" + Date.now(), confirmReason: reason }
     }).then(function () {
-      toast("已标记支付");
+      toast("已确认收款");
       closeModal();
       renderOrders(currentPage("orders"));
     }).catch(function (err) { toast(err.message); });
@@ -4101,7 +4478,7 @@ function markPaid(id) {
 }
 
 function closeOrder(id) {
-  openRiskConfirm("确认关闭订单", "关闭后订单不能再支付、标记支付或退款。", "确认关闭", function (reason) {
+  openRiskConfirm("确认关闭订单", "用户已提交付款时，请先核对实际到账情况。关闭后将停止处理本订单。", "确认关闭", function (reason) {
     api("/admin/orders/" + id + "/close", {
       method: "POST",
       body: { reason: reason, confirmReason: reason }
@@ -4924,11 +5301,16 @@ function renderPlatformPolicies() {
 
 function openPlatformPolicyUpsert(category) {
   loadApps().then(function (apps) {
-    var currentApp = queryFilters("platformPolicies").appId || (apps[0] && apps[0].appId) || "";
+    var currentApp = state.appScope;
+    if (!currentApp) { toast("请先选择 APP"); return; }
     return api("/admin/app-platform-policies?appId=" + encodeURIComponent(currentApp)).then(function (rows) {
-      var item = (rows || []).filter(function (r) { return !category || r.category === category; })[0] || {};
-      var safeCategory = category || item.category || "SMS";
-      openModal("配置 APP 覆盖策略", '<div class="form-grid">' +
+      if (state.appScope !== currentApp) return;
+      var safeCategory = category || "SMS";
+      function policyFor(value) {
+        return (rows || []).find(function (row) { return row.category === value; }) || {};
+      }
+      var item = policyFor(safeCategory);
+      openModal(category ? "编辑 APP 覆盖策略" : "配置 APP 覆盖策略", '<div class="form-grid">' +
         select("policyAppId", "APP", apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; }), currentApp) +
         select("policyCategory", "类别", platformPolicyCategories.map(optionOf), safeCategory) +
         checkbox("policyEnabled", "启用", item.enabled !== false) +
@@ -4937,10 +5319,15 @@ function openPlatformPolicyUpsert(category) {
         textarea("policyConfigJson", "普通配置 JSON", item.configJson || "{}", { required: false }) +
         textarea("policyCredentialJson", "敏感配置 JSON（留空不修改）", "", { required: false }) +
         '</div>', '<button class="secondary" type="button" onclick="closeModal()">取消</button><button type="button" onclick="savePlatformPolicy()">保存</button>');
-      $("policyCategory").addEventListener("change", function () {
-        if (!$("policyPolicyJson").value || $("policyPolicyJson").value === "{}") {
-          $("policyPolicyJson").value = policyDefaultJson($("policyCategory").value);
-        }
+      var categoryField = $("policyCategory");
+      categoryField.disabled = !!category;
+      categoryField.addEventListener("change", function () {
+        var selected = policyFor(categoryField.value);
+        $("policyEnabled").checked = selected.enabled !== false;
+        $("policyProvider").value = selected.providerCode || "";
+        $("policyPolicyJson").value = selected.policyJson || policyDefaultJson(categoryField.value);
+        $("policyConfigJson").value = selected.configJson || "{}";
+        $("policyCredentialJson").value = "";
       });
     });
   }).catch(function (err) { toast(err.message); });
@@ -5013,7 +5400,7 @@ function renderSearchPlatforms() {
         { title: "状态", render: function (r) { return badge(r.enabled ? "ENABLED" : "DISABLED"); } },
         { title: "操作", render: function (r) {
           return '<div class="actions">' +
-            '<button class="small" onclick="openSearchPlatformEdit(' + r.id + ')">配置</button>' +
+            '<button class="small" onclick="openSearchPlatformEdit(' + r.id + ')">编辑</button>' +
             '<button class="small" onclick="toggleSearchPlatform(' + r.id + ', ' + (r.enabled ? "true" : "false") + ')">启停</button>' +
             '<button class="small danger" onclick="deleteSearchPlatform(' + r.id + ')">删除</button>' +
             '</div>';
@@ -5087,6 +5474,7 @@ function saveSearchPlatformEdit(id) {
       credentialJson: searchPlatformCredentialJson()
     }
   }).then(function () {
+    toast("搜索平台配置已更新");
     closeModal();
     renderSearchPlatforms();
   }).catch(function (err) { toast(err.message); });
@@ -5155,8 +5543,8 @@ function renderAiPlatforms() {
         { title: '余额', render: function (r) { return '<span id="aiBalance' + r.id + '">-</span>'; } },
         { title: '状态', render: function (r) { return badge(r.enabled ? 'ENABLED' : 'DISABLED'); } },
         { title: '操作', render: function (r) {
-          var buttons = '<button class="small" onclick="openAiPlatformDetail(' + r.id + ')">详情</button>';
-          buttons += '<button class="small" onclick="openAiPlatformEdit(' + r.id + ')">配置</button>';
+          var buttons = '<button class="small" onclick="openAiPlatformEdit(' + r.id + ')">编辑</button>';
+          buttons += '<button class="small" onclick="openAiPlatformDetail(' + r.id + ')">详情</button>';
           buttons += '<button class="small" onclick="toggleAiPlatform(' + r.id + ', ' + (r.enabled ? "true" : "false") + ')">启停</button>';
           if (r.providerCode === 'acedata') {
             buttons += '<button class="small secondary" onclick="openAcePricingCatalog(' + r.id + ')">ACE价格</button>';
@@ -5613,14 +6001,12 @@ function moacodeUpstreamFields(config) {
 function aiPlatformForm(item) {
   item = item || {};
   var config = parseJsonObject(item.configJson || '{}');
-  var credential = parseJsonObject(item.credentialJson || '{}');
   var isCreate = !item.id;
   var defaultCode = item.providerCode || 'acedata';
   var defaults = aiPlatformDefaults[defaultCode] || aiPlatformDefaults.acedata;
   var isMoacode = isMoacodeProviderCode(defaultCode);
   var managedModels = defaultCode === 'moacode' || defaultCode === 'deepseek';
   var modelPoints = config.modelPointPricing || {};
-  var sharedApiKey = credential.adminApiKey || credential.modelApiKey || credential.apiKey || '';
   var pricing = config.tokenPricing || {};
   var acePricing = config.acePointPricing || {};
   var defaultPricing = (pricing.models && pricing.models.default) || {};
@@ -5644,22 +6030,22 @@ function aiPlatformForm(item) {
   }[defaultCode] || 'API Key';
   var apiKeyMeta = {
     required: isCreate, type: 'password',
-    hint: isAce && !isCreate ? '留空保留现有 API Key' : '仅由后台托管调用'
+    hint: item.apiKeyPreview ? item.apiKeyPreview + ' · 留空保留现有 API Key' : (isCreate ? '' : '未配置')
   };
   var keyField = defaults.keyUrl
-    ? inputWithLink('aiSharedApiKey', apiKeyLabel, sharedApiKey, defaults.keyUrl, '打开 API Key 管理页', apiKeyMeta)
-    : input('aiSharedApiKey', apiKeyLabel, sharedApiKey, apiKeyMeta);
+    ? inputWithLink('aiSharedApiKey', apiKeyLabel, '', defaults.keyUrl, '打开 API Key 管理页', apiKeyMeta)
+    : input('aiSharedApiKey', apiKeyLabel, '', apiKeyMeta);
   sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>连接设置</strong></div><div class="ai-config-section-grid">' +
     baseUrlField + keyField +
     (isMoacode ? inputWithLink('aiConsoleBaseUrl', '余额/用量 Base URL', item.consoleBaseUrl || defaults.consoleBaseUrl, defaults.accountUrl, '打开 MoaCode 控制台', { required: false }) +
-      inputWithLink('aiUsageCookie', 'MoaCode Cookie', credential.usageCookie || credential.cookie || '', defaults.accountUrl, '打开 MoaCode 控制台', { required: false, type: 'password' }) +
+      inputWithLink('aiUsageCookie', 'MoaCode Cookie', '', defaults.accountUrl, '打开 MoaCode 控制台', { required: false, type: 'password', hint: item.usageCookieConfigured ? '******** · 留空保留现有 Cookie' : '' }) +
       moacodeUpstreamFields(config) : '') + '</div></section>');
   if (isAce) {
     sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>余额查询</strong>' +
       fieldIconLink('https://platform.acedata.cloud/documents/application-remaining-amount', '打开 ACE 余额查询文档') +
       '</div><div class="ai-config-section-grid">' +
       inputWithLink('aiAceApplicationId', 'ACE Application ID', config.balanceApplicationId || '', defaults.applicationsUrl, '打开 ACE 应用列表', { required: false, hint: '填写要查询额度的 ACE 应用 ID' }) +
-      inputWithLink('aiAcePlatformToken', 'ACE 账户令牌', '', defaults.platformTokensUrl, '打开 ACE 账户令牌管理页', { required: false, type: 'password', hint: item.balanceTokenConfigured ? '已配置，留空保留现有令牌' : '在 ACE 控制台创建账户令牌' }) +
+      inputWithLink('aiAcePlatformToken', 'ACE 账户令牌', '', defaults.platformTokensUrl, '打开 ACE 账户令牌管理页', { required: false, type: 'password', hint: item.balanceTokenConfigured ? '******** · 留空保留现有令牌' : '在 ACE 控制台创建账户令牌' }) +
       '</div></section>');
   }
   if (defaultCode === 'acedata') sections.push('<section class="ai-config-section"><div class="ai-config-section-head"><strong>点数倍率</strong></div><div class="ai-config-section-grid">' + input('aiAceCreditMultiplier', '每 1 P 折算用户点数', acePricing.creditToPoints || '1.5', { required: false, type: 'number', hint: '用户扣点 = ACE 点数 × 倍率' }) + '<div class="ai-config-note">模型价格按 ACE 官方目录同步，聊天、图片、视频、语音等沿用各自的计量单位。</div></div></section>');
@@ -5678,35 +6064,21 @@ function aiPlatformBody() {
   var providerField = $('aiProviderCode');
   if (!providerField) throw new Error("AI 平台类型未选择");
   var provider = providerField.value;
-  var singleKey = aiProviderUsesSingleKey(provider);
-  var sharedKeyField = $('aiSharedApiKey');
-  var adminKeyField = $('aiAdminApiKey');
-  var modelKeyField = $('aiModelApiKey');
-  var usageCookieField = $('aiUsageCookie');
-  var sharedApiKey = sharedKeyField ? sharedKeyField.value.trim() : '';
-  var adminApiKey = adminKeyField ? adminKeyField.value.trim() : '';
-  var modelApiKey = modelKeyField ? modelKeyField.value.trim() : '';
-  var credentials = null;
+  var sharedApiKey = $('aiSharedApiKey').value.trim();
+  var credentials = {};
+  if (sharedApiKey) credentials.apiKey = sharedApiKey;
   if (provider === 'acedata') {
     var aceToken = $('aiAcePlatformToken').value.trim();
     var aceApplicationId = $('aiAceApplicationId').value.trim();
-    credentials = {};
-    if (sharedApiKey) credentials.apiKey = sharedApiKey;
     if (!aceApplicationId) credentials.platformToken = null;
     else if (aceToken) credentials.platformToken = aceToken;
-  } else if (singleKey && sharedApiKey) {
-    credentials = {
-      adminApiKey: sharedApiKey,
-      modelApiKey: sharedApiKey,
-      apiKey: sharedApiKey,
-      usageCookie: usageCookieField ? usageCookieField.value : ''
-    };
-  } else if (!singleKey && (adminApiKey || modelApiKey)) {
-    credentials = {
-      adminApiKey: adminApiKey,
-      modelApiKey: modelApiKey,
-      usageCookie: usageCookieField ? usageCookieField.value : ''
-    };
+  } else {
+    if (sharedApiKey) {
+      credentials.adminApiKey = sharedApiKey;
+      credentials.modelApiKey = sharedApiKey;
+    }
+    var usageCookieField = $('aiUsageCookie');
+    if (usageCookieField && usageCookieField.value.trim()) credentials.usageCookie = usageCookieField.value.trim();
   }
   return {
     providerCode: provider,
@@ -5714,7 +6086,7 @@ function aiPlatformBody() {
     baseUrl: $('aiModelBaseUrl').value,
     consoleBaseUrl: $('aiConsoleBaseUrl') ? $('aiConsoleBaseUrl').value : null,
     configJson: aiPlatformConfigJson(),
-    credentialJson: credentials ? JSON.stringify(credentials) : null
+    credentialJson: Object.keys(credentials).length ? JSON.stringify(credentials) : null
   };
 }
 
@@ -5818,10 +6190,6 @@ function isMoacodeProviderCode(providerCode) {
   return code === "moacode";
 }
 
-function aiProviderUsesSingleKey(providerCode) {
-  return ["api2d", "compatible", "moacode", "deepseek"].indexOf(String(providerCode || "").toLowerCase()) >= 0;
-}
-
 function numberOrFallback(value, fallback) {
   var parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -5856,7 +6224,7 @@ function openAiPlatformDetail(id) {
       '计费模式': config.billingMode,
       '状态': item.enabled ? '启用' : '停用'
     }) + sectionBlock('模型价格', '<div id="aiPlatformPricingBlock">加载中</div>');
-    var footer = '<button class="secondary" type="button" onclick="openAiPlatformEdit(' + id + ')">配置</button>';
+    var footer = '<button class="secondary" type="button" onclick="openAiPlatformEdit(' + id + ')">编辑</button>';
     if (item.providerCode === 'acedata') footer += '<button type="button" onclick="openAceDataWorkbench(' + id + ')">接口工作台</button>';
     if (isMoacodeProviderCode(item.providerCode)) {
       footer += '<button class="secondary" type="button" onclick="openMoacodeUsage(' + id + ')">消耗</button>';
@@ -5933,7 +6301,8 @@ function openAiPlatformEdit(id) {
 }
 
 function saveAiPlatformEdit(id) {
-  api('/admin/ai-platforms/' + id, { method: 'PUT', body: aiPlatformBody() }).then(aiPlatformSaved).catch(function (err) { toast(err.message); });
+  api('/admin/ai-platforms/' + id, { method: 'PUT', body: Object.assign({ mergeCredentials: true }, aiPlatformBody()) })
+    .then(aiPlatformSaved).catch(function (err) { toast(err.message); });
 }
 
 function toggleAiPlatform(id, enabled) {

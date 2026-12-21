@@ -62,6 +62,11 @@ public class AdminUserController {
         return ApiResponse.ok(adminUserService.resetPassword(id, request.newPassword()));
     }
 
+    @PostMapping("/{id}/clear-freeze")
+    public ApiResponse<AdminUserResult> clearFreeze(@PathVariable Long id) {
+        return ApiResponse.ok(adminUserService.clearPasswordLock(id));
+    }
+
     @PostMapping("/me/change-password")
     public ApiResponse<Void> changeOwnPassword(@AuthenticationPrincipal AdminPrincipal principal,
                                                @Valid @RequestBody ChangeOwnPasswordRequest request) {

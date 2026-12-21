@@ -164,11 +164,14 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | 账号 | POST | `/api/user/password/set` | 首次设置密码 |
 | 账号 | POST | `/api/user/password/change` | 修改密码 |
 | 账号 | POST | `/api/user/mobile/change` | 修改手机号 |
+| 账号 | POST | `/api/user/close-account` | 验证手机号后注销当前账号 |
 | 账号 | POST | `/api/user/avatar` | 上传头像 |
 | 账号 | GET | `/api/user/login-logs` | 查询自己的登录记录 |
 | AI | GET | `/api/ai/models?appId=...` | 查询当前 APP 默认平台的模型与点数价格 |
 | AI | GET | `/v1/models?appId=...` | OpenAI 格式模型列表 |
 | AI | GET | `/api/ai/points?appId=...` | 查询 AI 点数余额及累计收支 |
+| AI | GET | `/api/ai/points/benefits?appId=...` | 查询日、周、月领取状态 |
+| AI | POST | `/api/ai/points/benefits/{period}/claim?appId=...` | 领取当前周期的点数 |
 | AI | GET | `/api/ai/points/transactions?appId=...` | 分页查询 AI 点数流水 |
 | AI | GET/PUT/DELETE | `/api/ai/model-preference` | 查询、设置或清除当前账号在当前 APP 的首选模型 |
 | 后台 AI 点数 | GET | `/admin/ai-points/users/{userId}/transactions?page=0&size=20` | 管理员分页查看指定账号的跨 APP 点数流水 |
@@ -416,6 +419,7 @@ Content-Type: application/json
 | POST | `/api/user/password/set` | 首次设置密码 |
 | POST | `/api/user/password/change` | 使用旧密码修改新密码 |
 | POST | `/api/user/mobile/change` | 修改绑定手机号 |
+| POST | `/api/user/close-account` | 验证当前绑定手机号后注销 |
 | POST | `/api/user/avatar` | 上传头像 |
 | GET | `/api/user/login-logs` | 查询自己的登录记录 |
 
@@ -436,6 +440,7 @@ Content-Type: application/json
 | `userType` | string | 用户类型 |
 | `createdAt` | string/null | 账号创建时间 |
 | `appId` | string | 当前登录 APP |
+| `accountScope` | string | `GLOBAL` 表示全局账号，`APP` 表示 APP 独立账号 |
 | `membership` | object | `active`、`status`、`expireAt` |
 | `aiPoints` | object | `balancePoints`、`totalGrantedPoints`、`totalSpentPoints` |
 
@@ -451,13 +456,51 @@ Content-Type: application/json
 - `GET /api/user/profile` 使用 JWT 中的 APP，不接收客户端传来的 userId 或 appId；会员权益按当前 APP 返回，AI 点数余额按账号汇总并跨 APP 共用
 - 修改或设置密码会推进令牌版本，旧 access token 随即失效；客户端随后应重新登录
 
+#### 自助注销
+
+先通过 `POST /api/auth/send-code` 向当前绑定手机号发送验证码，再携带当前用户 JWT 请求 `POST /api/user/close-account`。请求体为 `{"code":"123456"}`。验证码属于当前登录的 APP。成功时返回 `code=0`，客户端应清除会话并回到登录页。
+
+注销覆盖该登录账号的全部会话。全局账号覆盖使用该账号的 APP，独立账号覆盖当前 APP。服务会释放绑定手机号和用户名，后台任务清理头像、云端同步文件和个人配置，交易、点数流水及审计记录按原用户 ID 保留。该手机号重新注册时会创建新账号。
+
+#### 登录冻结和后台管理
+
+APP 账号和后台管理员账号每累计 5 次错误密码，依次冻结 15、30、60、120、240 分钟，之后以 240 分钟为上限。冻结期间的登录请求不推进冻结时间。成功登录、密码重置或手动解除会清除计数。后台可以分别封禁账号和清除临时冻结。
+
+用户和管理员的查询接口返回 `lockedUntil`、`failedPasswordAttempts` 和 `temporarilyLocked`。解除冻结分别使用 `POST /admin/users/{id}/clear-freeze` 和 `POST /admin/admin-users/{id}/clear-freeze`。封禁与解除封禁分别对对应的 `status` 接口提交 `DISABLED` 或 `ENABLED`。
+
 ### 5.4.1 AI 模型与点数
 
 客户端使用同一个 `appId` 调用 `GET /api/ai/models?appId=...`，读取 `data.data[]`；`GET /v1/models?appId=...` 直接返回 `{"object":"list","data":[...]}`，适合要求 OpenAI 列表格式的客户端。两个接口均支持可选 `type` 参数，取值为 `chat`（文字，也接受 `text`）、`embedding`、`image`、`video`、`audio`、`search` 或 `3d`，例如 `GET /api/ai/models?appId=1003&type=chat`；不传则返回全部类型，未知类型返回参数错误。`audio` 当前同时包含音乐与语音。未传 `providerCode` 和 `platformId` 时只返回 APP 默认 AI 平台的模型；可显式指定 `platformId` 切换具体平台，或指定 `providerCode` 使用该供应商下优先设为默认的已启用平台。类型筛选在平台选择后生效，所选平台没有该类型时返回空列表，不自动合并其他平台；模型厂家由返回项的 `owned_by` 表示。两个模型列表接口均可在登录前匿名调用，只需提供已启用的 `appId`，不需要用户 JWT 或 APP Secret/签名。聊天、向量调用及点数接口继续使用各自的鉴权要求。
 
 模型项含 `id`、`name`、`type`、`provider`、`platformId` 与 `pricing`。同名模型可能由多个平台提供，客户端应保存所选的 `platformId` 并在调用时传回。ACE 的 `pricing` 按平台倍率展示：聊天模型同时显示 `inputPointsPerMillion` 和 `outputPointsPerMillion`，单位是每百万 token；向量模型只有输入 token 单价；其他模型显示 `minPoints`、`maxPoints` 和原始 `unit`（如 `per second`、`per generation`、`per image`、`per 1M characters`），表示**每单位**点数区间，不是整次请求总价。例如视频按秒计费时还需乘时长。`priceType` 为 `token_usage`、`fixed`、`range`、`estimated` 或 `unavailable`；`estimated` 与 `usageMetered` 保留 ACE 原始报价性质。`available` 表示目录有报价，`billable` 表示当前服务能够可靠计算并扣点。ACE 目录没有提供视频尺寸/清晰度对应的具体档位，`variantPricesAvailable=false`；不能把价格区间当作某个尺寸的确定价格。仅有区间、估算价或无法核验实际用量的模型目前 `billable=false`，调用前返回模型不可用，避免按区间上限误扣。最终聊天/向量点数仍按实际 token 用量计算。
 
-`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为十进制点数，最多 6 位小数；客户端应按十进制数处理，避免二进制浮点累加。点数余额绑定用户账号并跨 APP 共用，`appId` 仅用于验证当前用户对 APP 的访问。`data.modelSelection` 则按当前 APP 返回模型选择：`defaultModels` 按类型返回 APP 默认，每项包含 `model` 和 `platformId`；`preferredModel`、`preferredPlatformId` 是账号在此 APP 保存的首选；`selectedModel`、`platformId`、`providerCode` 是当前生效值。未配置可用模型时相应字段为 `null`。`GET /api/user/profile` 中的 `aiPoints` 也包含同样的 `modelSelection`。当前账户没有周期额度、重置或到期字段。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回该账号跨 APP 的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。`deltaPoints` 与 `balanceAfter` 同样最多 6 位小数；正数入账、负数扣减。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
+`GET /api/ai/points?appId=...` 返回明确 Schema：`data.unit` 固定为 `AI_POINT`，`balancePoints`、`totalGrantedPoints`、`totalSpentPoints` 均为十进制点数，最多 6 位小数；客户端应按十进制数处理，避免二进制浮点累加。点数余额按登录账号及 APP 的点数使用范围查询。账号共享点数可跨 APP 使用，APP 专属点数仅供当前 APP 使用。APP 单独账号使用独立的登录身份。`data.modelSelection` 则按当前 APP 返回模型选择：`defaultModels` 按类型返回 APP 默认，每项包含 `model` 和 `platformId`；`preferredModel`、`preferredPlatformId` 是账号在此 APP 保存的首选；`selectedModel`、`platformId`、`providerCode` 是当前生效值。未配置可用模型时相应字段为 `null`。`GET /api/user/profile` 中的 `aiPoints` 也包含同样的 `modelSelection`。余额和累计收支不随领取周期重置。`GET /api/ai/points/transactions?appId=...&page=0&size=20` 返回当前点数使用范围内的流水；每条记录的 `appId` 表示消费来源，账号级管理调整的来源为 `ADMIN`。`data.content[]` 字段为：`id`（流水 ID）、`appId`、`type`（`GRANT` 或 `CONSUME`）、`featureName`（发放原因或 ACE 操作名）、`model`、`deltaPoints`（正数入账、负数扣减）、`balanceAfter`、`aceCredits`、`multiplier`、`requestId`、`createdAt`（发生时间）。`deltaPoints` 与 `balanceAfter` 同样最多 6 位小数；正数入账、负数扣减。聊天流水的 `requestId` 与聊天响应相同，可用于对账；它不是客户端幂等键。`size` 限 1–100。数据始终限于当前 JWT 用户。
+
+#### 默认赠点和周期领取
+
+- **APP 管理 → 编辑 APP → AI 点数** 配置 APP 单独账号或 APP 专属点数的默认权益。**会员权益 → 会员配置** 配置账号共享点数的默认权益。默认额度留空或填 0 表示关闭。
+- 新用户赠点随首次创建账号自动到账。同一全局账号首次绑定使用 APP 专属点数的应用时，可领取该 APP 的新人赠点；已有账号和已有 APP 绑定无需补发。新用户赠点与周期领取入账后可继续使用，购买点数仍使用商城配置的有效期。
+- 会员商品的「点数权益」默认折叠。日、周、月分别配置，留空表示继承对应点数使用范围的默认额度，0 表示覆盖为关闭。根据有效会员关联的已支付商品计算覆盖。同一点数使用范围内如有多个有效商品覆盖同一周期，取其中最高的配置额度。待支付或过期会员使用默认额度。
+- 日、周、月独立领取，每个账号在同一点数使用范围内每周期最多领取一次。按北京时间零点切换，周一开启新一周，每月 1 日开启新月份。同周期已领取后，购买会员或调整配置不会再发一笔。账号共享点数在不同 APP 查询和领取时使用同一记录。
+
+`GET /api/ai/points/benefits?appId=1003` 返回三个周期的状态。`POST /api/ai/points/benefits/daily/claim?appId=1003` 不传请求体，返回指定周期状态。两者均使用该 APP 的登录访问令牌。周期参数为 `daily`、`weekly` 或 `monthly`。
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "period": "daily",
+    "periodStart": "2026-12-14",
+    "nextAt": "2026-12-15T00:00:00+08:00",
+    "points": 1.25,
+    "claimedPoints": 1.25,
+    "claimable": false
+  }
+}
+```
+
+`points` 是当前配置计算出的额度，`claimedPoints` 是本周期实际入账，未领取时为 `null`。额度为零或本周期已领取时，POST 返回当前状态，无新增入账。同周期重试不会重复发放。领取后可刷新 `GET /api/ai/points` 获取余额和 `/api/ai/points/transactions` 获取流水。赠点与领取的流水事项分别为 `POINT_BENEFIT_WELCOME`、`POINT_BENEFIT_DAILY`、`POINT_BENEFIT_WEEKLY`、`POINT_BENEFIT_MONTHLY`。
 
 后台 `POST /admin/ai-points/grant` 的 `points` 与 `POST /admin/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
 
@@ -1246,6 +1289,22 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 客户端统一调用 `POST /api/ai/chat`，无需自行转换供应商协议。MoaCode 平台中 GPT 按后台设置使用 `/v1/responses`（默认）或 `/v1/chat/completions`；`claude-*` 使用 `/v1/messages`；`gemini-*` 使用 `/v1beta/models/{model}:generateContent`。客户端只需从对应 APP / 平台的模型目录选择模型；后台按该账号可用渠道获取价格，成功后统一结算点数。Gemini 输出用量包含思考 token，缓存输入按缓存价结算，完整说明见 [MoaCode / DeepSeek 托管 AI](moacode-deepseek.md)。
 # 会员商城
 
+APP 商城的商品类型使用 `VIP`（订阅会员）、`PERMANENT_ACCESS`（永久授权）和 `AI_CREDITS`（点数）。目录的方案包含 `productId`、`productName` 和 `subtypeId`。后台商品名称可编辑，排序和订单履约继续使用既有商品与方案 ID。商品编码用于后台配置同步和旧购买接口。创建商品可省略编码和子类型 ID，服务端按 APP 和商品类型分配子类型，从 0 起递增。已有方案的商品保留其子类型 ID。
+
+会员类型和等级由商品决定。管理员在商品的创建或更新请求中通过 `membershipLevel` 配置等级，默认 1，范围为 1 至 100。目录仍返回方案适用的商品会员类型和等级。新订单保存下单时的会员类型和等级。
+
+订阅方案的 `durationMonths` 与 `durationDays` 可叠加。后台从生效时间或当前有效会员的到期时间起，先加自然月，再加天数。目标月份没有对应日期时取该月最后一天。例如 1 月 31 日加 1 个月为 2 月最后一天，再加 3 天为 3 月 3 日。仅按天时传 `durationMonths: 0` 和正整数 `durationDays`。永久授权无需填写时长。
+
+方案默认 `sortOrder: 0`，可选的 `badgeText` 默认为空。方案按排序值升序排列，相同排序值按创建时间升序排列。
+
+同一订阅商品可用最早创建的 1 月方案作为定价基准。多月方案通过 `autoPrice` 与 `autoOriginalPrice` 分别启用售价、原价的自动计算，金额等于相应基准价乘以月数。修改基准价会同步有效金额。取消自动时按请求提交的金额保存。最后一个 1 月方案移除后，关联方案保留当时的金额并关闭自动。已下单的金额按订单记录处理。
+
+订单响应的 `durationMonths` 和 `membershipDurationDays` 是订单实际发放的时长。启用叠加前已创建的按月订单按原条款履约。
+
+商品与方案分别通过 `PATCH /admin/products/{id}/status?status=DISABLED` 和 `PATCH /admin/products/plans/{id}/status?status=DISABLED` 禁用，使用 `ENABLED` 重新启用。两者都启用时才能新建对应订单，已购买权益按原订单生效。
+
+永久授权方案无需时长，通过 APP 商城确认支付后发放。永久订单返回 `permanentMembership=true`，有效的永久权益在会员状态中以 `permanent=true` 表示。客户端据此展示「永久有效」。购买记录可用 `type=VIP`、`type=PERMANENT_ACCESS` 或 `type=AI_CREDITS` 筛选。
+
 商城人工下单和在线下单支持 `Idempotency-Key`。每次新的购买意图生成一个随机 UUID，请求超时或响应丢失时用原键和相同参数重试。键限 16 至 64 个 ASCII 字母、数字、下划线或连字符，按账号和 APP 隔离。相同键和参数返回原订单，改用不同方案、渠道或支付方式会返回业务码 `409`。在线订单待支付且未过期时会同时返回原支付参数。已支付、已关闭或超过支付有效期时应查询订单状态。
 
 客户端按通用鉴权规则发送用户访问令牌及当前部署要求的 APP 鉴权头，例如密钥模式的 `X-App-Id` 和 `X-App-Secret`。客户端可以调用 `GET /api/purchase/catalog?appId=1003` 读取套餐与 `onlinePaymentChannels`，通过 `POST /api/purchase/checkout?appId=1003` 发起在线支付。例如请求体为 `{"planId":123,"payChannel":"ALIPAY","payMode":"APP"}`。响应包含 `order` 与 `paymentParams`。支付宝支持 `PAGE`、`APP`、`QR`。管理员为该 APP 的支付宝渠道开通「商城启用手机网站支付」后，可请求 `WAP`。开通前需要在支付宝商户侧开通手机网站支付并将同步跳转地址配置为正式商城的 `/account-purchase/index.html`。客户端支付完成后调用 `GET /api/purchase/orders/{orderNo}?appId=1003` 查询服务端支付结果。人工订单使用 `POST /api/purchase/orders?appId=1003`，请求体为 `{"planId":123}`。
@@ -1258,7 +1317,13 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 
 `GET /api/purchase/orders?appId=1003&page=0&size=20&type=AI_CREDITS&status=PAID` 可按订单类型和支付状态筛选。两个条件均可省略，也可组合。类型支持 `VIP` 和 `AI_CREDITS`，状态支持 `PENDING`、`PAID`、`FAILED`、`CANCELLED`、`PARTIAL_REFUNDED` 和 `REFUNDED`。分页总数按筛选条件计算。
 
+会员和点数的使用范围都先列「账号共享」，再列「APP 专属」。账号共享会员可以在同样启用该范围的 APP 使用，账号共享点数可以在同样使用账号共享点数的 APP 使用。商城目录的 `singleAppAccount` 为 `true` 时，界面按 APP 专属展示两项权益。
+
 商城目录的 `pendingBrowserOrders` 包含同一 APP 和账户可继续支付的网页订单，可按 `planId` 优先展示「继续付款」。目录也会返回会员和点数的使用范围。管理员在「编辑 APP → 人工付款」填写付款指引后，商城才允许新建人工订单。客服链接为可选 HTTPS 地址。原有人工订单仍可查询和确认。
+
+人工订单创建后显示「待付款」。用户完成转账后可点击「我已付款」，或调用 `POST /api/purchase/orders/{orderNo}/report-payment?appId=1003`，无需请求体。浏览器商城使用 `POST /public/account-purchase/orders/{orderNo}/report-payment` 和 `X-Purchase-Session`。两条接口均校验订单归属，重复提交返回同一提交时间。
+
+返回 `manualShopOrder=true` 时表示人工商城订单。待支付状态下，有 `manualPaymentReportedAt` 的订单显示「已提交付款，待核对」，待核对订单进入人工处理，超过原付款截止时间仍可核对。用户提交只记录时间和操作事件。权益在管理员核对并确认收款后发放，订单此时才变为 `PAID`。已过期且尚未提交付款的订单需要联系商家核对。
 
 支付宝回调延迟时，系统自动超时关闭的商城订单仍可在验签通过且金额匹配后更新为 `PAID`。客户端支付 SDK 报告成功后应查询服务端订单状态，避免把短暂的 `PENDING` 或 `CANCELLED` 直接当作支付失败。管理员主动关闭的订单进入人工核对流程。
 
@@ -1270,5 +1335,5 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 2. 收到 `code: 0` 后，从 `data.url` 读取相对路径（形如 `/account-purchase/index.html#<购买凭证>`），以正式环境的 HTTPS API 地址解析，确认目标与 API 同源，再用系统浏览器打开。保留 URL 的 `#` 片段。页面自动以 `X-Purchase-Session` 请求头使用凭证，并从地址栏移除片段，用户无需再登录。
 3. `data.expiresIn` 单位为秒，当前为 `900`。凭证绑定账号与 APP，服务端存储其哈希，有效期内可重复使用。客户端只显示打开商城的入口，避免把完整链接写入日志、埋点或剪贴板。访问令牌与刷新令牌都留在客户端。同一个浏览器标签页可以在凭证有效期内刷新恢复。新标签页或凭证过期时，从 APP 重新申请链接，已创建的订单仍可在购买记录查到。如果 APP 登录已失效，先按登录续期流程恢复。
 4. 网页加载当前 APP 的会员、点数套餐和购买记录。以服务端订单状态确认到账。人工收款订单由管理员在交易管理中确认，网页返回前台会查询当前订单，发起网页支付后也会短时查询，确认到账后自动更新权益。APP 回到前台时可调用 `GET /api/user/profile` 刷新会员和点数。
-5. APP 可用登录令牌调用 `GET /api/purchase/orders?appId=1003&page=0&size=20` 查看商城订单，或调用 `GET /api/purchase/point-batches?appId=1003&page=0&size=20` 查看当前钱包的购买批次。批次包含 `orderNo`、`grantedPoints`、`remainingPoints` 和 `expiresAt`。
-6. `GET /api/user/profile` 返回当前会员和 AI 点数摘要。会员状态包含类型、等级、范围和到期时间。`GET /api/ai/points` 和流水接口按 APP 选定的钱包读取。购买点数从确认支付开始计有效期，余额即时排除已过期的点数。
+5. APP 可用登录令牌调用 `GET /api/purchase/orders?appId=1003&page=0&size=20` 查看商城订单，或调用 `GET /api/purchase/point-batches?appId=1003&page=0&size=20` 查看当前点数使用范围内的购买批次。批次包含 `orderNo`、`grantedPoints`、`remainingPoints` 和 `expiresAt`。
+6. `GET /api/user/profile` 返回当前会员和 AI 点数摘要。会员状态包含类型、等级、范围和到期时间。`GET /api/ai/points` 和流水接口按 APP 配置的点数使用范围读取。购买点数从确认支付开始计有效期，余额即时排除已过期的点数。

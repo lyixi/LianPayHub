@@ -21,11 +21,14 @@ public class UserConfigService {
 
     private final UserConfigRepository userConfigRepository;
     private final UserConfigVersionRepository userConfigVersionRepository;
+    private final com.lianpayhub.repository.UserInfoRepository accounts;
 
     public UserConfigService(UserConfigRepository userConfigRepository,
-                             UserConfigVersionRepository userConfigVersionRepository) {
+                             UserConfigVersionRepository userConfigVersionRepository,
+                             com.lianpayhub.repository.UserInfoRepository accounts) {
         this.userConfigRepository = userConfigRepository;
         this.userConfigVersionRepository = userConfigVersionRepository;
+        this.accounts = accounts;
     }
 
     @Transactional(readOnly = true)
@@ -62,6 +65,7 @@ public class UserConfigService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "单条配置不能超过 512 KB");
         }
         String hash = sha256(text);
+        requireActiveAccount(userId);
         long version = nextVersion(userId, appId);
         UserConfig config = userConfigRepository.findByUserIdAndAppIdAndConfigKey(userId, appId, normalizedKey)
                 .orElseGet(() -> new UserConfig(userId, appId, normalizedKey, contentType, text, hash, size));
@@ -75,11 +79,17 @@ public class UserConfigService {
     @Transactional
     public void delete(Long userId, String appId, String key) {
         String normalizedKey = normalizeKey(key);
+        requireActiveAccount(userId);
         UserConfig config = userConfigRepository.findByUserIdAndAppIdAndConfigKey(userId, appId, normalizedKey)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "配置不存在"));
         config.markDeleted();
         config.overrideVersion(nextVersion(userId, appId));
         userConfigRepository.save(config);
+    }
+
+    private void requireActiveAccount(Long userId) {
+        accounts.lockById(userId).filter(com.lianpayhub.domain.user.UserInfo::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SESSION_EXPIRED));
     }
 
     private UserConfig requireConfig(Long userId, String appId, String key) {

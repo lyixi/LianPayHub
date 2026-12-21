@@ -6,9 +6,14 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface ProductPlanRepository extends JpaRepository<ProductPlan, Long> {
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select p from ProductPlan p where p.id = ?1")
+    Optional<ProductPlan> lockById(Long id);
+    @org.springframework.data.jpa.repository.Query("select p.productId from ProductPlan p where p.id = ?1")
+    Optional<Long> findProductId(Long id);
     boolean existsByProductId(Long productId);
-    List<ProductPlan> findByProductIdOrderBySortOrderAscIdAsc(Long productId);
-    List<ProductPlan> findByAppIdOrderBySortOrderAscIdAsc(String appId);
+    List<ProductPlan> findByProductIdOrderBySortOrderAscCreatedAtAscIdAsc(Long productId);
+    List<ProductPlan> findByAppIdOrderBySortOrderAscCreatedAtAscIdAsc(String appId);
     boolean existsByProductIdAndPlanCode(Long productId, String planCode);
     Optional<ProductPlan> findByProductIdAndPlanCode(Long productId, String planCode);
 }

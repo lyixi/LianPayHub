@@ -6,7 +6,8 @@ import javax.persistence.*;
 @Entity
 @Table(name = "product_info", indexes = {
         @Index(name = "uk_product_info_app_code", columnList = "app_id,product_code", unique = true),
-        @Index(name = "idx_product_info_app", columnList = "app_id")
+        @Index(name = "idx_product_info_app", columnList = "app_id"),
+        @Index(name = "uk_product_app_type_subtype", columnList = "app_id,product_type,subtype_id", unique = true)
 })
 public class ProductInfo extends BaseEntity {
 
@@ -27,6 +28,15 @@ public class ProductInfo extends BaseEntity {
     @Column(name = "product_type", nullable = false, length = 32)
     private ProductType productType;
 
+    @Column(name = "subtype_id")
+    private Integer subtypeId;
+
+    @Column(name = "membership_type", length = 64)
+    private String membershipType;
+
+    @Column(name = "membership_level")
+    private Integer membershipLevel;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "fulfillment_type", nullable = false, length = 32)
     private FulfillmentType fulfillmentType;
@@ -36,6 +46,15 @@ public class ProductInfo extends BaseEntity {
 
     @Column(name = "benefits_text", length = 2000)
     private String benefitsText;
+
+    @Column(name = "point_daily", precision = 18, scale = 6)
+    private java.math.BigDecimal pointDaily;
+
+    @Column(name = "point_weekly", precision = 18, scale = 6)
+    private java.math.BigDecimal pointWeekly;
+
+    @Column(name = "point_monthly", precision = 18, scale = 6)
+    private java.math.BigDecimal pointMonthly;
 
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder = 0;
@@ -64,9 +83,30 @@ public class ProductInfo extends BaseEntity {
     public String getProductCode() { return productCode; }
     public String getProductName() { return productName; }
     public ProductType getProductType() { return productType; }
+    public Integer getSubtypeId() { return subtypeId; }
+    public void setSubtypeId(Integer subtypeId) { this.subtypeId = subtypeId; }
+    public String getMembershipType() {
+        if (!productType.isMembership()) return null;
+        if (membershipType != null) return membershipType;
+        String prefix = productType == ProductType.PERMANENT_ACCESS ? "permanent" : "vip";
+        return subtypeId == null || subtypeId == 0 ? prefix : prefix + "_" + subtypeId;
+    }
+    public Integer getMembershipLevel() {
+        return productType.isMembership() ? (membershipLevel == null ? Integer.valueOf(1) : membershipLevel) : null;
+    }
+    public void setMembershipLevel(Integer membershipLevel) { this.membershipLevel = membershipLevel; }
     public FulfillmentType getFulfillmentType() { return fulfillmentType; }
     public String getDescription() { return description; }
     public String getBenefitsText() { return benefitsText; }
+    public com.lianpayhub.domain.ai.PointBenefits getPointBenefits() {
+        return new com.lianpayhub.domain.ai.PointBenefits(null, pointDaily, pointWeekly, pointMonthly);
+    }
+
+    public void setPointBenefits(com.lianpayhub.domain.ai.PointBenefits points) {
+        pointDaily = points.daily;
+        pointWeekly = points.weekly;
+        pointMonthly = points.monthly;
+    }
     public Integer getSortOrder() { return sortOrder; }
     public ProductStatus getStatus() { return status; }
 

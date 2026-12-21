@@ -19,6 +19,7 @@ public class UpdateNotificationChannelConfigRequest {
     private String region;
     private String configJson;
     private String credentialJson;
+    private boolean mergeCredentials;
 
     public String providerCode() { return providerCode; }
     public String displayName() { return displayName; }
@@ -34,4 +35,5 @@ public class UpdateNotificationChannelConfigRequest {
     public String region() { return region; }
     public String configJson() { return configJson; }
     public String credentialJson() { return credentialJson; }
+    public boolean mergeCredentials() { return mergeCredentials; }
 }

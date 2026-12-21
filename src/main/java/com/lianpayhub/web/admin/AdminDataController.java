@@ -129,13 +129,27 @@ public class AdminDataController {
     }
 
     @PatchMapping("/users/{id}/status")
+    @org.springframework.transaction.annotation.Transactional
     public ApiResponse<UserInfo> changeUserStatus(@PathVariable Long id,
-                                                  @RequestBody ChangeUserStatusRequest request) {
-        UserInfo userInfo = userInfoRepository.findById(id)
+                                                  @javax.validation.Valid @RequestBody ChangeUserStatusRequest request) {
+        UserInfo userInfo = userInfoRepository.lockById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "用户不存在"));
         UserStatus status = request.status();
-        userInfo.changeStatus(status);
+        if (userInfo.getStatus() == UserStatus.DELETED || status == UserStatus.DELETED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "注销账号不可从状态管理修改");
+        }
+        if (userInfo.getStatus() != status) userInfo.changeStatus(status);
         return ApiResponse.ok(userInfoRepository.save(userInfo));
+    }
+
+    @PostMapping("/users/{id}/clear-freeze")
+    @org.springframework.transaction.annotation.Transactional
+    public ApiResponse<UserInfo> clearUserFreeze(@PathVariable Long id) {
+        UserInfo user = userInfoRepository.lockById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "用户不存在"));
+        if (user.getStatus() == UserStatus.DELETED) throw new BusinessException(ErrorCode.CONFLICT, "账号已注销");
+        user.resetPasswordFailures();
+        return ApiResponse.ok(user);
     }
 
     @GetMapping("/users/{id}")
@@ -157,10 +171,12 @@ public class AdminDataController {
     }
 
     @PutMapping("/users/{id}/profile")
+    @org.springframework.transaction.annotation.Transactional
     public ApiResponse<UserInfo> updateUserProfile(@PathVariable Long id,
                                                    @javax.validation.Valid @RequestBody UpdateUserProfileAdminRequest request) {
-        UserInfo userInfo = userInfoRepository.findById(id)
+        UserInfo userInfo = userInfoRepository.lockById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "用户不存在"));
+        if (userInfo.getStatus() == UserStatus.DELETED) throw new BusinessException(ErrorCode.CONFLICT, "账号已注销");
         String mobile = requireText(request.mobile(), "手机号不能为空");
         String username = normalizeUsername(request.username());
         String nickname = trimToNull(request.nickname());
@@ -185,10 +201,12 @@ public class AdminDataController {
     }
 
     @PostMapping("/users/{id}/reset-password")
+    @org.springframework.transaction.annotation.Transactional
     public ApiResponse<Void> resetUserPassword(@PathVariable Long id,
                                                @javax.validation.Valid @RequestBody ResetUserPasswordRequest request) {
-        UserInfo userInfo = userInfoRepository.findById(id)
+        UserInfo userInfo = userInfoRepository.lockById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "用户不存在"));
+        if (userInfo.getStatus() == UserStatus.DELETED) throw new BusinessException(ErrorCode.CONFLICT, "账号已注销");
         String password = request.password();
         if (password.length() < 8 || password.length() > 64) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "密码长度需为 8-64 位");

@@ -165,12 +165,18 @@ public class AppAccountScopeService {
 
     private void transferPointWallet(Long sourceId, Long targetId, String walletId) {
         jdbc.update("insert into ai_point_account(user_id,app_id,balance_points,created_at,updated_at) "
-                + "select ?,app_id,balance_points,now(),now() from ai_point_account where user_id=? and app_id=? "
+                + "select ?,source.app_id,source.balance_points,now(),now() from ai_point_account source where source.user_id=? and source.app_id=? "
                 + "on duplicate key update balance_points=ai_point_account.balance_points+values(balance_points),updated_at=now()",
                 targetId, sourceId, walletId);
         jdbc.update("delete from ai_point_account where user_id=? and app_id=?", sourceId, walletId);
         jdbc.update("update ai_point_purchase_batch set user_id=? where user_id=? and wallet_id=?", targetId, sourceId, walletId);
         jdbc.update("update ai_point_ledger set user_id=? where user_id=? and wallet_id=?", targetId, sourceId, walletId);
+        jdbc.update("insert into ai_point_benefit_claim(user_id,wallet_id,period_type,period_start,points) "
+                + "select ?,source.wallet_id,source.period_type,source.period_start,source.points "
+                + "from ai_point_benefit_claim source where source.user_id=? and source.wallet_id=? "
+                + "on duplicate key update points=greatest(ai_point_benefit_claim.points,values(points))",
+                targetId, sourceId, walletId);
+        jdbc.update("delete from ai_point_benefit_claim where user_id=? and wallet_id=?", sourceId, walletId);
         List<Map<String, Object>> entries = jdbc.queryForList(
                 "select id,delta_points from ai_point_ledger where user_id=? and wallet_id=? order by created_at,id",
                 targetId, walletId);

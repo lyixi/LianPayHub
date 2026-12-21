@@ -44,6 +44,15 @@ public class MemberService {
                 .orElse(false) ? SHARED_SCOPE : appId;
     }
 
+    public boolean hasPermanentMembership(String scope, Long userId, String type) {
+        return memberInfoRepository.existsByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndStatusAndExpireAt(
+                scope, MemberSubjectType.USER, userId, type, MemberStatus.ACTIVE, MemberInfo.PERMANENT_EXPIRY);
+    }
+
+    public void lockUser(Long userId) {
+        jdbc.queryForList("select id from user_info where id = ? for update", Long.class, userId);
+    }
+
     @Transactional(readOnly = true)
     public MemberStatusResult getDeviceMemberStatus(String appId, Long deviceId) {
         return toStatus(memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndDeviceIdOrderByExpireAtDesc(
@@ -57,8 +66,13 @@ public class MemberService {
 
     @Transactional
     public MemberInfo activateOrExtend(ActivateMemberCommand command, String type, int level, Integer months) {
+        return activateOrExtend(command, type, level, months, false);
+    }
+
+    @Transactional
+    public MemberInfo activateOrExtend(ActivateMemberCommand command, String type, int level, Integer months, boolean permanent) {
         if (jdbc != null && command.subjectType() == MemberSubjectType.USER && command.userId() != null) {
-            jdbc.queryForList("select id from user_info where id = ? for update", Long.class, command.userId());
+            lockUser(command.userId());
         }
         Optional<MemberInfo> current = command.subjectType() == MemberSubjectType.USER
                 ? memberInfoRepository.findFirstByAppIdAndMemberSubjectTypeAndUserIdAndMembershipTypeAndMembershipLevelOrderByExpireAtDesc(
@@ -70,7 +84,9 @@ public class MemberService {
         LocalDateTime startAt = current.map(MemberInfo::getExpireAt)
                 .filter(expireAt -> expireAt.isAfter(now))
                 .orElse(now);
-        LocalDateTime expireAt = months == null ? startAt.plusDays(command.durationDays()) : startAt.plusMonths(months);
+        int days = command.durationDays() == null ? 0 : command.durationDays();
+        LocalDateTime expireAt = permanent || MemberInfo.PERMANENT_EXPIRY.equals(startAt) ? MemberInfo.PERMANENT_EXPIRY
+                : startAt.plusMonths(months == null ? 0 : months).plusDays(days);
 
         if (current.isPresent()) {
             MemberInfo memberInfo = current.get();

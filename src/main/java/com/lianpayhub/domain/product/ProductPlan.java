@@ -1,5 +1,6 @@
 package com.lianpayhub.domain.product;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
 import javax.persistence.*;
 
@@ -33,20 +34,26 @@ public class ProductPlan extends BaseEntity {
     @Column(name = "original_price_cents")
     private Integer originalPriceCents;
 
+    @Column(name = "auto_price", nullable = false)
+    private boolean autoPrice;
+
+    @Column(name = "auto_original_price", nullable = false)
+    private boolean autoOriginalPrice;
+
     @Column(name = "duration_days")
     private Integer durationDays;
 
     @Column(name = "duration_months")
     private Integer durationMonths;
+    // Kept for configuration backups made before membership terms moved to the product.
+    @JsonIgnore
     @Column(name = "membership_type", nullable = false, length = 64, columnDefinition = "varchar(64) default 'vip'")
     private String membershipType = "vip";
+    @JsonIgnore
     @Column(name = "membership_level", nullable = false, columnDefinition = "int default 1")
     private int membershipLevel = 1;
 
-    public Integer getDurationMonths() { return durationMonths; }
-    public String getMembershipType() { return membershipType; }
-    public int getMembershipLevel() { return membershipLevel; }
-
+    public Integer getDurationMonths() { return Integer.valueOf(0).equals(durationMonths) ? null : durationMonths; }
     public void setMembershipTerms(String type, Integer level, Integer months) {
         membershipType = type == null ? "vip" : type.trim().toLowerCase(java.util.Locale.ROOT);
         membershipLevel = level == null ? 1 : level;
@@ -99,6 +106,16 @@ public class ProductPlan extends BaseEntity {
     public String getPlanName() { return planName; }
     public Integer getPriceCents() { return priceCents; }
     public Integer getOriginalPriceCents() { return originalPriceCents; }
+    public boolean isAutoPrice() { return autoPrice; }
+    public boolean isAutoOriginalPrice() { return autoOriginalPrice; }
+    public void setAutomaticPrices(boolean sale, boolean original) {
+        autoPrice = sale;
+        autoOriginalPrice = original;
+    }
+    public void applyAutomaticPrices(Integer sale, Integer original) {
+        if (autoPrice) priceCents = sale;
+        if (autoOriginalPrice) originalPriceCents = original;
+    }
     public Integer getDurationDays() { return durationDays; }
     public Integer getCreditAmount() { return creditAmount; }
     public String getBadgeText() { return badgeText; }

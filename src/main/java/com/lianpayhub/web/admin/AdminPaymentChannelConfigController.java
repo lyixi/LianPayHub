@@ -88,7 +88,8 @@ public class AdminPaymentChannelConfigController {
                 request.channelAppId(),
                 request.notifyUrl(),
                 request.configJson(),
-                request.credentialJson()
+                request.credentialJson(),
+                request.mergeCredentials()
         ));
     }
 
