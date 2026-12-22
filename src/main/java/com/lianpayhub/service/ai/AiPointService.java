@@ -490,14 +490,22 @@ public class AiPointService {
     private List<PurchaseBalance> nextPurchaseBalances(AiPointAccount account, PurchaseBalance last) {
         String sql = "select order_id,remaining_points,expires_at from ai_point_purchase_batch "
                 + "where user_id = ? and wallet_id = ? and remaining_points > 0";
-        Object[] parameters = last == null
-                ? new Object[] {account.getUserId(), account.getAppId(), PURCHASE_BATCH_PAGE_SIZE}
-                : new Object[] {account.getUserId(), account.getAppId(), last.expiresAt,
-                        last.expiresAt, last.orderId, PURCHASE_BATCH_PAGE_SIZE};
-        if (last != null) sql += " and (expires_at > ? or (expires_at = ? and order_id > ?))";
-        return jdbc.query(sql + " order by expires_at,order_id limit ? for update",
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(account.getUserId());
+        parameters.add(account.getAppId());
+        if (last != null && last.expiresAt == null) {
+            sql += " and expires_at is null and order_id > ?";
+            parameters.add(last.orderId);
+        } else if (last != null) {
+            sql += " and (expires_at > ? or (expires_at = ? and order_id > ?) or expires_at is null)";
+            parameters.add(last.expiresAt);
+            parameters.add(last.expiresAt);
+            parameters.add(last.orderId);
+        }
+        parameters.add(PURCHASE_BATCH_PAGE_SIZE);
+        return jdbc.query(sql + " order by expires_at is null,expires_at,order_id limit ? for update",
                 (row, index) -> new PurchaseBalance(row.getLong(1), row.getBigDecimal(2),
-                        row.getObject(3, LocalDateTime.class)), parameters);
+                        row.getObject(3, LocalDateTime.class)), parameters.toArray());
     }
 
     private static final class PurchaseBalance {

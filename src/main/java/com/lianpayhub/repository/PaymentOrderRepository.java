@@ -46,15 +46,21 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
 
     Optional<PaymentOrder> findByOrderNo(String orderNo);
 
-    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 and o.shopRequestKey = ?3")
-    Optional<PaymentOrder> lockShopRequest(String appId, Long userId, String key);
+    Optional<PaymentOrder> findByAppIdAndUserIdAndShopRequestKey(String appId, Long userId, String key);
     Page<PaymentOrder> findByAppId(String appId, Pageable pageable);
     Page<PaymentOrder> findByUserId(Long userId, Pageable pageable);
     @Query("select count(o) from PaymentOrder o where o.appId=?1 and o.userId=?2 and o.shopProductId=?3 "
             + "and o.payStatus=?4 and (o.expireAt>?5 or o.manualPaymentReportedAt is not null)")
     long countOpenShopOrders(String appId, Long userId, Long shopProductId, PayStatus payStatus, LocalDateTime now);
-    boolean existsByShopProductId(Long shopProductId);
+    @Query("select case when count(o) > 0 then true else false end from PaymentOrder o "
+            + "where o.shopProductId = ?1 or o.catalogProductId = ?1")
+    boolean existsByShopProductId(Long productId);
+
+    boolean existsByShopPlanIdOrCatalogPlanId(Long shopPlanId, Long catalogPlanId);
+
+    @Query("select distinct coalesce(o.shopPlanId, o.catalogPlanId) from PaymentOrder o "
+            + "where o.shopProductId = ?1 or o.catalogProductId = ?1")
+    List<Long> findOrderedPlanIds(Long productId);
     @Query("select o from PaymentOrder o where o.appId = :appId and o.userId = :userId "
             + "and (o.shopPlanId is not null or o.payProvider = 'manual-shop') "
             + "and (:status is null or o.payStatus = :status) "
@@ -66,10 +72,26 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
             @Param("pointsOrder") Boolean pointsOrder, @Param("permanent") Boolean permanent,
             @Param("status") PayStatus status, Pageable pageable);
     @Query("select o from PaymentOrder o where o.appId = ?1 and o.userId = ?2 "
-            + "and o.shopPlanId is not null and o.payStatus = ?3 and o.shopPayMode in (?4) "
-            + "and o.expireAt > ?5 and o.shopPaymentParams is not null order by o.id desc")
-    java.util.List<PaymentOrder> findResumableShopOrders(String appId, Long userId, PayStatus status,
-            java.util.Collection<com.lianpayhub.domain.payment.PayMode> modes, java.time.LocalDateTime now, Pageable pageable);
+            + "and o.shopPlanId is not null and o.payStatus = 'PENDING' "
+            + "and (o.expireAt >= ?3 or o.manualPaymentReportedAt is not null) "
+            + "order by case when o.manualPaymentReportedAt is null then 0 else 1 end, o.id desc")
+    List<PaymentOrder> findLiveShopOrders(String appId, Long userId, LocalDateTime now, Pageable pageable);
+
+    @Query("select count(o) from PaymentOrder o where o.appId = :app and o.userId = :user "
+            + "and (o.shopPlanId = :plan or o.catalogPlanId = :plan) and o.payStatus = 'PENDING' "
+            + "and (o.expireAt >= :now or o.manualPaymentReportedAt is not null)")
+    long countLivePlanOrders(@Param("app") String appId, @Param("user") Long userId,
+                             @Param("plan") Long planId, @Param("now") LocalDateTime now);
+
+    @Query("select count(o) from PaymentOrder o where o.appId = :app and o.userId = :user "
+            + "and (o.shopProductId = :product or o.catalogProductId = :product) "
+            + "and (:plan is null or o.shopPlanId = :plan or o.catalogPlanId = :plan) "
+            + "and (:excluded is null or o.id <> :excluded) "
+            + "and (o.paidAt is not null or (o.payStatus = 'PENDING' "
+            + "and (o.expireAt >= :now or o.manualPaymentReportedAt is not null)))")
+    long countReservedPurchases(@Param("app") String appId, @Param("user") Long userId,
+            @Param("product") Long productId, @Param("plan") Long planId,
+            @Param("excluded") Long excludedId, @Param("now") LocalDateTime now);
 
     Page<PaymentOrder> findByUserIdAndPayStatus(Long userId, PayStatus payStatus, Pageable pageable);
     List<PaymentOrder> findTop10ByUserIdOrderByIdDesc(Long userId);

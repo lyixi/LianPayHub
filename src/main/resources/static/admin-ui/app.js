@@ -43,7 +43,8 @@ var displayLabels = {
   FEATURE: "功能套餐",
   VIP: "订阅会员",
   PERMANENT_ACCESS: "永久授权",
-  AI_CREDITS: "AI 点数",
+  AI_CREDITS: "AI点数",
+  METERED_RECHARGE: "按量充值",
   MEMBERSHIP_DURATION: "会员时长",
   CREDIT_GRANT: "点数发放",
   POINT_BENEFIT_WELCOME: "新用户赠点",
@@ -1679,9 +1680,14 @@ function openPlanEdit(productId, planId) {
     var plan = findById(detail.plans, planId);
     if (!plan) throw new Error("方案不存在");
     var type = detail.product.productType;
-    openSubModal("编辑方案", planForm(plan, type), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + productId + ',' + planId + ')">删除方案</button><button class="secondary" type="button" onclick="openPlanCopy(' + productId + ',' + planId + ')">复制方案</button>' +
+    openSubModal("编辑方案", planForm(plan, type, plan.planCode), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + productId + ',' + planId + ')">删除方案</button><button class="secondary" type="button" onclick="openPlanCopy(' + productId + ',' + planId + ')">复制方案</button>' +
       catalogStatusButton(productId, planId, plan.status) +
       '<button class="secondary" type="button" onclick="closeSubModal()">取消</button>' + planSaveButton());
+    var code = $("planCode");
+    code.disabled = !Array.isArray(detail.orderedPlanIds) || detail.orderedPlanIds.some(function (id) {
+      return String(id) === String(plan.id);
+    });
+    if (code.disabled) code.closest("label").title = "此方案已有订单（含待付款），编码已锁定。";
     bindPlanForm(type, productId, "/admin/products/plans/" + planId, "PUT", planPriceBase(detail.plans, planId));
   }).catch(function (err) { toast(err.message); });
 }
@@ -1719,6 +1725,7 @@ function deleteCatalogItem(productId, planId, button) {
     closeSubModal();
     if (planId != null) {
       toast("方案已删除");
+      if (state.view === "commerce" && state.commerceTab === "products") renderProducts().catch(function (err) { toast(err.message); });
       return openProductDetail(productId);
     }
     closeModal();
@@ -2965,22 +2972,150 @@ function sendEmailMessage() {
   }).catch(function (err) { toast(err.message); });
 }
 
+var productTradeTypes = {
+  VIP: { label: "订阅制", example: "例如：订阅会员", tooltip: "按方案时长开通，可手动续费。" },
+  PERMANENT_ACCESS: { label: "买断制", example: "例如：永久会员", tooltip: "一次付款，获得永久使用权益。" },
+  AI_CREDITS: { label: "AI点数", example: "例如：AI 点数包", tooltip: "付款确认后，按方案发放指定数量的 AI 点数。" },
+  METERED_RECHARGE: { label: "按量充值", example: "例如：空间容量", tooltip: "预留类型，暂不在商城出售。" },
+  OTHER: { label: "一次性购买", example: "例如：文档模板包", tooltip: "按单购买，由商家交付对应商品或服务。" }
+};
+function productTradeTypeOptions() {
+  return Object.keys(productTradeTypes).map(function (type) {
+    return { value: type, label: productTradeTypes[type].label };
+  });
+}
+var manualProductCategories = [
+  { value: "OTHER", label: "通用商品" },
+  { value: "FEATURE", label: "功能商品" }
+];
+var pointValidityUnits = {
+  PERMANENT: "永久", APP: "继承 APP", YEAR: "年", MONTH: "月", WEEK: "周", DAY: "日", HOUR: "小时"
+};
+
+function productGroupField(id, product) {
+  return input(id, "购买页分组", product.displayGroup, {
+    required: false, tooltip: "同一 APP 下分组名称相同的商品会一起展示。留空按商品类型分组。"
+  }) + '<datalist id="' + id + 'Suggestions"></datalist>';
+}
+
+function bindProductGroups(id, rows) {
+  var field = $(id);
+  field.maxLength = 64;
+  field.setAttribute("list", id + "Suggestions");
+  var groups = Array.from(new Set(rows.map(function (row) { return row.displayGroup; }).filter(Boolean)));
+  $(id + "Suggestions").replaceChildren.apply($(id + "Suggestions"), groups.map(function (group) {
+    return new Option(group, group);
+  }));
+}
+
+function pointValidityFields(prefix, item, plan) {
+  var options = Object.keys(pointValidityUnits).map(function (unit) {
+    return { value: unit, label: pointValidityUnits[unit] };
+  });
+  if (plan) options.unshift({ value: "PRODUCT", label: "继承商品" });
+  return formSection(plan ? "点数有效期" : "点数有效期默认值",
+    select(prefix + "ValidityUnit", "单位", options, item.pointValidityUnit || (plan ? "PRODUCT" : "APP")) +
+    input(prefix + "ValidityAmount", "时长", item.pointValidityAmount, { type: "number", required: false }),
+  "form-options");
+}
+
+function bindPointValidity(prefix) {
+  var unit = $(prefix + "ValidityUnit");
+  var amount = $(prefix + "ValidityAmount");
+  if (!unit) return;
+  amount.min = "1";
+  amount.max = "2147483647";
+  unit.onchange = function () {
+    amount.disabled = unit.disabled || ["PERMANENT", "APP", "PRODUCT"].includes(unit.value);
+    amount.required = !amount.disabled;
+    amount.closest("label").classList.toggle("hidden", amount.disabled);
+  };
+  unit.onchange();
+}
+
+function readPointValidity(prefix) {
+  var unit = $(prefix + "ValidityUnit");
+  if (!unit) return {};
+  var amount = $(prefix + "ValidityAmount");
+  if (!amount.disabled && (!Number.isInteger(amount.valueAsNumber) || !amount.reportValidity())) {
+    amount.reportValidity();
+    throw new Error("请输入正整数时长");
+  }
+  return { pointValidityUnit: unit.value, pointValidityAmount: amount.disabled ? null : amount.valueAsNumber };
+}
+
+function purchaseLimitField(id, item, plan) {
+  return input(id, "每账号限购次数", item.purchaseLimit, {
+    type: "number", required: false, tooltip: plan ? "只累计此方案，留空不限。" : "累计本商品下所有方案，留空不限。"
+  });
+}
+
+function readPurchaseLimit(id) {
+  var field = $(id);
+  if (!field.value && !field.validity.badInput) return null;
+  var value = field.valueAsNumber;
+  if (!Number.isInteger(value) || value < 1 || value > 2147483647) {
+    field.focus();
+    throw new Error("限购次数须为正整数，或留空");
+  }
+  return value;
+}
+
+function productTradeType(type) {
+  return type === "FEATURE" ? "OTHER" : type;
+}
+
+var productListRevision = 0;
+
 function renderProducts() {
   var target = $("products");
   var current = queryFilters("products").appId || "";
-  return api("/admin/products?appId=" + encodeURIComponent(current)).then(function (rows) {
-    if (!target || !target.isConnected || (queryFilters("products").appId || "") !== current) return;
+  var revision = ++productListRevision;
+  function isCurrent() {
+    return target && target.isConnected && productListRevision === revision && (queryFilters("products").appId || "") === current;
+  }
+  return api("/admin/products?appId=" + encodeURIComponent(current)).then(async function (rows) {
+    if (!isCurrent()) return;
+    rows = rows || [];
+    if (rows.some(function (row) { return row.planCount == null; })) {
+      await Promise.all([
+        api("/admin/apps").then(function (apps) {
+          var names = new Map(apps.map(function (app) { return [app.appId, app.appName]; }));
+          rows.forEach(function (row) { row.appName = row.appName || names.get(row.appId); });
+        }).catch(function () {}),
+        fillLegacyProductPlanCounts(rows, isCurrent)
+      ]);
+    }
+    if (!isCurrent()) return;
     target.innerHTML = panelTitleActions("商品列表",
       '<button type="button" onclick="openProductCreate()">新建商品</button>') +
       table([
-        { title: "APP", key: "appId" },
-        { title: "商品名称", key: "productName" },
-        { title: "类型", render: function (r) { return labelOf(r.productType); } },
-        { title: "子类型 ID", key: "subtypeId" },
+        { title: "APP", render: function (r) { return escapeHtml(r.appName || "名称不可用"); } },
+        { title: "商品名称", render: function (r) { return escapeHtml(r.productName || "—"); } },
+        { title: "商品类型", render: function (r) {
+          return escapeHtml(productTradeTypes[productTradeType(r.productType)]?.label || "—");
+        } },
+        { title: "购买页分组", render: function (r) { return escapeHtml(r.displayGroup || "自动"); } },
+        { title: "方案数", render: function (r) { return r.planCount == null ? "读取失败" : escapeHtml(r.planCount); } },
         { title: "状态", render: function (r) { return badge(r.status); } },
         { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openProductDetail(' + r.id + ')">编辑</button><button class="small" onclick="openPlanCreate(' + r.id + ')">新增方案</button></div>'; } }
-      ], rows || []) + '</div>';
+      ], rows) + '</div>';
   });
+}
+
+async function fillLegacyProductPlanCounts(rows, isCurrent) {
+  var missing = rows.filter(function (row) { return row.planCount == null; });
+  for (var offset = 0; offset < missing.length && isCurrent(); offset += 6) {
+    await Promise.all(missing.slice(offset, offset + 6).map(function (row) {
+      return api("/admin/products/" + row.id).then(function (detail) {
+        if (Array.isArray(detail.plans)) row.planCount = detail.plans.length;
+      }).catch(function () {});
+    }));
+  }
+}
+
+function productAppOptions(apps) {
+  return apps.map(function (app) { return { value: app.appId, label: app.appName + " / " + app.appId }; });
 }
 
 function isMemberProduct(type) {
@@ -3005,15 +3140,17 @@ function openProductCopy(id) {
 
 function openProductCreate(source) {
   var appId = source ? source.appId : queryFilters("products").appId;
-  return Promise.all([loadApps(), source ? api("/admin/products?appId=" + encodeURIComponent(appId)) : []]).then(function (results) {
-    var apps = results[0];
-    var product = source || { productName: "会员", productType: "VIP" };
-    var code = source ? nextCopyCode(source.productCode, results[1].map(function (row) { return row.productCode; })) : "";
+  return loadApps().then(function (apps) {
+    var product = source || { productType: "VIP" };
+    var suggestedCode = "";
     var basic = formSection("商品信息",
       input("productName", "商品名称", product.productName) +
-      select("productAppId", "APP", apps.map(function (a) { return { value: a.appId, label: a.appId + " / " + a.appName }; }), appId || (apps[0] && apps[0].appId) || "") +
-      select("productType", "商品类型", [optionOf("VIP"), optionOf("PERMANENT_ACCESS"), optionOf("AI_CREDITS"), optionOf("FEATURE"), optionOf("OTHER")], product.productType) +
-      input("productCode", "商品编码", code, { required: false, hint: "留空自动生成，供后台和旧版接口识别。" }) +
+      select("productType", "商品类型", productTradeTypeOptions(), productTradeType(product.productType)) +
+      select("productManualCategory", "商品分类", manualProductCategories, product.productType === "FEATURE" ? "FEATURE" : "OTHER") +
+      select("productAppId", "APP", productAppOptions(apps), appId || (apps[0] && apps[0].appId) || "") +
+      productGroupField("productDisplayGroup", product) +
+      purchaseLimitField("productPurchaseLimit", product, false) +
+      input("productCode", "商品编码", "", { required: false, hint: "留空自动生成，供后台和旧版接口识别。" }) +
       input("productSubtypeId", "子类型 ID", "", { required: false, type: "number", hint: "用于区分同类商品。留空自动分配。" }) +
       input("productMembershipLevel", "会员等级", product.membershipLevel || 1, "number") +
       input("productSort", "排序", String(product.sortOrder || 0), "number"));
@@ -3021,59 +3158,100 @@ function openProductCreate(source) {
       textarea("productDesc", "描述", product.description, { required: false }) +
       textarea("productBenefits", "权益说明", product.benefitsText, { required: false }));
     openModal(source ? "复制商品" : "新建商品", '<div class="form-stack">' +
-      basic + description + productPointBenefits(product.pointBenefits) + '</div>',
+      basic + description + '<div id="productPointValidity">' + pointValidityFields("product", product, false) + '</div>' +
+      productPointBenefits(product.pointBenefits) + '</div>',
     '<button class="secondary" type="button" onclick="closeModal()">取消</button><button id="saveProductCreateButton" type="button" onclick="saveProductCreate()">保存</button>');
-    var updatePointBenefits = function () {
+    $("productName").required = true;
+    $("productName").maxLength = 128;
+    bindPointValidity("product");
+    bindProductGroups("productDisplayGroup", []);
+    var updateProductFields = function () {
       var appControl = $("productAppId");
       var typeControl = $("productType");
+      var category = $("productManualCategory");
       var subtype = $("productSubtypeId");
+      var code = $("productCode");
       var appId = appControl.value;
-      var type = typeControl.value;
+      var tradeType = typeControl.value;
+      var trade = productTradeTypes[tradeType];
+      var type = selectedProductType();
+      $("productName").placeholder = trade.example;
+      typeControl.closest("label").querySelector(".field-label-text").title = trade.tooltip;
+      category.closest("label").classList.toggle("hidden", tradeType !== "OTHER");
       $("productPointBenefits").classList.toggle("hidden", !isMemberProduct(type));
+      $("productPointValidity").classList.toggle("hidden", type !== "AI_CREDITS");
       $("productMembershipLevel").closest("label").classList.toggle("hidden", !isMemberProduct(type));
       subtype.placeholder = "";
+      if (source && code.value === suggestedCode) {
+        code.value = "";
+        suggestedCode = "";
+      }
       if (!appId) return;
       api("/admin/products?appId=" + encodeURIComponent(appId)).then(function (rows) {
-        if (!subtype.isConnected || appControl.value !== appId || typeControl.value !== type) return;
+        if (!subtype.isConnected || appControl.value !== appId || selectedProductType() !== type) return;
         var last = rows.reduce(function (max, row) {
           return row.productType === type && row.subtypeId != null ? Math.max(max, row.subtypeId) : max;
         }, -1);
         subtype.placeholder = String(last + 1);
+        bindProductGroups("productDisplayGroup", rows);
+        if (source && code.value === suggestedCode) {
+          suggestedCode = nextCopyCode(source.productCode, rows.map(function (row) { return row.productCode; }));
+          code.value = suggestedCode;
+        }
       }).catch(function (err) { toast(err.message); });
     };
-    $("productType").onchange = updatePointBenefits;
-    $("productAppId").onchange = updatePointBenefits;
-    updatePointBenefits();
-    if (source) $("productAppId").disabled = true;
+    $("productType").onchange = updateProductFields;
+    $("productManualCategory").onchange = updateProductFields;
+    $("productAppId").onchange = updateProductFields;
+    updateProductFields();
+    if (source) $("productAppId").disabled = false;
   }).catch(function (err) { toast(err.message); });
+}
+
+function selectedProductType(tradeId, categoryId) {
+  var tradeType = $(tradeId || "productType").value;
+  return tradeType === "OTHER" ? $(categoryId || "productManualCategory").value : tradeType;
 }
 
 function saveProductCreate() {
   var button = $("saveProductCreateButton");
   var appId = $("productAppId").value;
-  var productType = $("productType").value;
+  var productType = selectedProductType();
+  var name = $("productName");
+  if (!name.value.trim()) {
+    name.focus();
+    toast("请输入商品名称");
+    return;
+  }
+  if (!name.reportValidity()) return;
   var benefits;
   var membershipLevel;
+  var validity;
+  var purchaseLimit;
   try {
     if (isMemberProduct(productType)) {
       benefits = readPointBenefits("productBenefit", false);
       membershipLevel = readProductMembershipLevel("productMembershipLevel");
     }
     var subtype = readProductSubtype("productSubtypeId");
+    purchaseLimit = readPurchaseLimit("productPurchaseLimit");
+    validity = productType === "AI_CREDITS" ? readPointValidity("product") : {};
   } catch (err) { toast(err.message); return; }
   button.disabled = true;
-  api("/admin/products", { method: "POST", body: {
+  api("/admin/products", { method: "POST", body: Object.assign({
     appId: appId,
     productCode: $("productCode").value,
-    productName: $("productName").value,
+    productName: name.value.trim(),
     productType: productType,
     subtypeId: subtype,
+    displayGroup: $("productDisplayGroup").value.trim(),
+    purchaseLimit: purchaseLimit,
     membershipLevel: membershipLevel,
     description: $("productDesc").value,
     benefitsText: $("productBenefits").value,
     sortOrder: Number($("productSort").value || 0),
     pointBenefits: benefits
-  }}).then(function () {
+  }, validity) }).then(function () {
     if (button.isConnected) closeModal();
     toast("商品已保存");
     if (state.view === "commerce" && state.commerceTab === "products") {
@@ -3102,33 +3280,96 @@ function readProductMembershipLevel(id) {
   return level;
 }
 
-function accountPurchasePreviewUrl(appId, key, id) {
+function accountPurchasePreviewUrl(appId, pageId) {
   return "/account-purchase/index.html?preview=1&appId=" + encodeURIComponent(appId).replace(/'/g, "%27") +
-    "&" + key + "=" + encodeURIComponent(id);
+    (pageId == null ? "" : "&pageId=" + encodeURIComponent(pageId));
 }
 
 function openProductDetail(id) {
-  return api("/admin/products/" + id).then(function (data) {
+  return Promise.all([api("/admin/products/" + id), api("/admin/apps")]).then(function (results) {
+    var data = results[0];
     var product = data.product || {};
+    var purchaseNotice = '<div id="pointPurchaseNotice" class="field-note" hidden>商城暂不展示此商品。所属 APP 尚未开放点数购买。</div>';
+    var canEditIdentity = data.identityLocked === false;
+    var lockedHint = "商品已有订单（含待付款），该字段已锁定。";
+    var appTooltip = data.appTransferAllowed === true ? "更换 APP 时，子类型 ID 留空可自动分配。" :
+      data.identityLocked ? lockedHint : "更换 APP 前需解除购买页默认商品或旧套餐的关联。";
     var basic = formSection("商品信息",
       input("editProductName", "商品名称", product.productName || "") +
-      input("editProductType", "商品类型", labelOf(product.productType), { required: false }) +
-      input("editProductCode", "商品编码", product.productCode || "", { required: false }) +
+      select("editProductAppId", "APP", productAppOptions(results[1]), product.appId, { tooltip: appTooltip }) +
+      productGroupField("editProductDisplayGroup", product) +
+      purchaseLimitField("editProductPurchaseLimit", product, false) +
+      select("editProductType", "商品类型", productTradeTypeOptions(), productTradeType(product.productType)) +
+      select("editProductCategory", "商品分类", manualProductCategories, product.productType === "FEATURE" ? "FEATURE" : "OTHER") +
+      input("editProductCode", "商品编码", product.productCode || "", {
+        tooltip: canEditIdentity ? "修改后会同步购买页的默认商品设置。请同步更新外部链接。" : lockedHint
+      }) +
       input("editProductSubtypeId", "子类型 ID", product.subtypeId == null ? "" : String(product.subtypeId), { required: false, type: "number" }) +
-      (isMemberProduct(product.productType) ? input("editProductMembershipLevel", "会员等级", product.membershipLevel || 1, "number") : "") +
+      input("editProductMembershipLevel", "会员等级", product.membershipLevel || 1, "number") +
       input("editProductSort", "排序", product.sortOrder || 0, "number"));
     var description = formSection("对外展示",
       textarea("editProductDesc", "描述", product.description || "", { required: false }) +
       textarea("editProductBenefits", "权益说明", product.benefitsText || "", { required: false }));
-    openModal("编辑商品", '<form id="editProductForm" class="form-stack">' +
-      basic + description + (isMemberProduct(product.productType) ? productPointBenefits(product.pointBenefits) : "") + '</form>' +
+    openModal("编辑商品", purchaseNotice + '<form id="editProductForm" class="form-stack">' +
+      basic + description + '<div id="editProductPointValidity">' + pointValidityFields("editProduct", product, false) + '</div>' +
+      productPointBenefits(product.pointBenefits) + '</form>' +
       sectionBlock("方案", productPlansTable(product, data.plans || [])), '<button class="danger" type="button" onclick="confirmCatalogDelete(' + product.id + ',null)">删除商品</button>' +
       catalogStatusButton(product.id, null, product.status) +
-      '<button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(product.appId, "productId", product.id) + '\', \'_blank\', \'noopener\')">预览</button><button class="secondary" type="button" onclick="openProductCopy(' + product.id + ')">复制商品</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button class="secondary" type="button" onclick="closeModal()">关闭</button><button id="saveProductEditButton" type="submit" form="editProductForm">保存商品</button>');
-    var code = $("editProductCode"); if (code) code.disabled = true;
-    var type = $("editProductType"); if (type) type.disabled = true;
-    $("editProductSubtypeId").disabled = data.subtypeLocked === true;
-    if (data.subtypeLocked) $("editProductSubtypeId").closest("label").title = "已有方案或订单，子类型 ID 已锁定";
+      '<button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(product.appId) + '\', \'_blank\', \'noopener\')">预览</button><button class="secondary" type="button" onclick="openProductCopy(' + product.id + ')">复制商品</button><button class="secondary" type="button" onclick="openPlanCreate(' + product.id + ')">新增方案</button><button class="secondary" type="button" onclick="closeModal()">关闭</button><button id="saveProductEditButton" type="submit" form="editProductForm">保存商品</button>');
+    var code = $("editProductCode");
+    var type = $("editProductType");
+    var categoryField = $("editProductCategory");
+    var app = $("editProductAppId");
+    var pointPurchaseNotice = $("pointPurchaseNotice");
+    var subtype = $("editProductSubtypeId");
+    app.required = true;
+    app.disabled = app.disabled || data.appTransferAllowed !== true;
+    code.required = canEditIdentity;
+    code.maxLength = 64;
+    [code, type, categoryField, subtype].forEach(function (field) {
+      field.disabled = !canEditIdentity;
+      if (!canEditIdentity) field.closest("label").title = lockedHint;
+    });
+    bindPointValidity("editProduct");
+    bindProductGroups("editProductDisplayGroup", []);
+    app.onchange = function () {
+      updateFields(true);
+      updateGroups();
+    };
+    type.onchange = categoryField.onchange = function () { updateFields(true); };
+    function updateFields(resetSubtype) {
+      var selected = selectedProductType("editProductType", "editProductCategory");
+      var member = isMemberProduct(selected);
+      var points = selected === "AI_CREDITS";
+      var level = $("editProductMembershipLevel");
+      type.closest("label").querySelector(".field-label-text").title = canEditIdentity
+        ? productTradeTypes[type.value].tooltip : lockedHint;
+      categoryField.closest("label").classList.toggle("hidden", type.value !== "OTHER");
+      level.closest("label").classList.toggle("hidden", !member);
+      level.required = member;
+      var benefits = $("productPointBenefits");
+      benefits.classList.toggle("hidden", !member);
+      benefits.querySelectorAll("input").forEach(function (field) { field.disabled = !member; });
+      $("editProductPointValidity").classList.toggle("hidden", !points);
+      $("editProductValidityUnit").disabled = !points;
+      $("editProductValidityUnit").onchange();
+      var selectedApp = results[1].find(function (item) { return item.appId === app.value; });
+      pointPurchaseNotice.hidden = !points || selectedApp?.pointsPurchaseEnabled !== false;
+      if (resetSubtype) {
+        var original = app.value === product.appId && selected === product.productType;
+        subtype.value = original && product.subtypeId != null ? String(product.subtypeId) : "";
+        subtype.placeholder = original ? "" : "留空自动分配";
+      }
+    }
+    function updateGroups() {
+      var appId = app.value;
+      bindProductGroups("editProductDisplayGroup", []);
+      api("/admin/products?appId=" + encodeURIComponent(appId)).then(function (rows) {
+        if (app.isConnected && app.value === appId) bindProductGroups("editProductDisplayGroup", rows);
+      }).catch(function () {});
+    }
+    updateFields(false);
+    updateGroups();
     $("editProductName").required = true;
     $("editProductName").maxLength = 128;
     $("editProductForm").onsubmit = function (event) { event.preventDefault(); saveProductEdit(product.id); };
@@ -3137,7 +3378,7 @@ function openProductDetail(id) {
 
 function productPlansTable(product, plans) {
   var columns = [
-    { title: "方案名称", key: "planName" },
+    { title: "方案名称", render: function (r) { return escapeHtml(r.planName || "—"); } },
     { title: "售价（元）", render: function (r) { return formatMoney(r.priceCents); } },
     { title: "原价（元）", render: function (r) { return formatMoney(r.originalPriceCents); } }
   ];
@@ -3148,8 +3389,14 @@ function productPlansTable(product, plans) {
         r.durationDays > 0 ? r.durationDays + " 天" : ""].filter(Boolean).join(" ") || "—";
     } });
   }
-  if (product.productType === "AI_CREDITS") columns.push({ title: "AI 点数", key: "creditAmount" });
-  columns.push({ title: "排序", key: "sortOrder" },
+  if (product.productType === "AI_CREDITS") columns.push({ title: "AI点数", key: "creditAmount" },
+    { title: "有效期", render: function (r) {
+      var unit = r.pointValidityUnit || "PRODUCT";
+      return escapeHtml(unit === "PRODUCT" ? "继承商品" :
+        [r.pointValidityAmount, pointValidityUnits[unit]].filter(Boolean).join(" "));
+    } });
+  columns.push({ title: "限购", render: function (r) { return r.purchaseLimit == null ? "不限" : escapeHtml(r.purchaseLimit + " 次"); } },
+    { title: "排序", key: "sortOrder" },
     { title: "状态", render: function (r) { return badge(r.status); } },
     { title: "操作", render: function (r) {
       return '<button class="small" onclick="openPlanEdit(' + product.id + ',' + r.id + ')">编辑</button>';
@@ -3162,21 +3409,33 @@ function saveProductEdit(productId) {
   if (button.disabled) return;
   var benefits;
   var membershipLevel;
+  var validity;
+  var purchaseLimit;
+  var type = selectedProductType("editProductType", "editProductCategory");
   try {
-    if ($("productPointBenefits")) benefits = readPointBenefits("productBenefit", false);
+    if (isMemberProduct(type)) {
+      benefits = readPointBenefits("productBenefit", false);
+      membershipLevel = readProductMembershipLevel("editProductMembershipLevel");
+    }
     var subtype = readProductSubtype("editProductSubtypeId");
-    membershipLevel = readProductMembershipLevel("editProductMembershipLevel");
+    purchaseLimit = readPurchaseLimit("editProductPurchaseLimit");
+    if (type === "AI_CREDITS") validity = readPointValidity("editProduct");
   } catch (err) { toast(err.message); return; }
   button.disabled = true;
-  api("/admin/products/" + productId, { method: "PUT", body: {
+  api("/admin/products/" + productId, { method: "PUT", body: Object.assign({
+    appId: $("editProductAppId").disabled ? undefined : $("editProductAppId").value,
+    productType: $("editProductType").disabled ? undefined : type,
+    productCode: $("editProductCode").disabled ? undefined : $("editProductCode").value.trim(),
     productName: $("editProductName").value,
     description: $("editProductDesc").value,
     benefitsText: $("editProductBenefits").value,
     sortOrder: Number($("editProductSort").value || 0),
     subtypeId: subtype,
+    displayGroup: $("editProductDisplayGroup").value.trim(),
+    purchaseLimit: purchaseLimit,
     membershipLevel: membershipLevel,
     pointBenefits: benefits
-  }}).then(function () {
+  }, validity) }).then(function () {
     toast("商品已更新");
     if (state.view === "commerce" && state.commerceTab === "products") renderProducts().catch(function (err) { toast(err.message); });
     if (button.isConnected) return openProductDetail(productId);
@@ -3243,12 +3502,14 @@ function planForm(plan, productType, code) {
       input("planDays", "天数", plan.durationDays || "", { required: false, type: "number" }), "form-options");
   }
   if (productType === "AI_CREDITS") {
-    body += formSection("点数", input("planCredits", "AI 点数", plan.creditAmount, "number"));
+    body += formSection("AI点数", input("planCredits", "AI点数", plan.creditAmount, "number")) +
+      pointValidityFields("plan", plan, true);
   }
   body += formSection("对外展示",
     input("planBadge", "标签", plan.badgeText, { required: false }) +
     input("planSort", "排序", String(plan.sortOrder || 0), { type: "number", required: false, tooltip: "数值越小越靠前，相同数值按添加时间先后排列" }) +
-    textarea("planBenefits", "方案权益", plan.benefitsText, { required: false }));
+    textarea("planBenefits", "方案权益", plan.benefitsText, { required: false })) +
+    formSection("购买限制", purchaseLimitField("planPurchaseLimit", plan, true));
   return '<form id="productPlanForm" class="form-stack">' + body + '</form>';
 }
 
@@ -3264,7 +3525,11 @@ function planNumber(id) {
 function bindPlanForm(productType, productId, url, method, base, extra) {
   var form = $("productPlanForm");
   $("planName").required = true;
-  if ($("planCode")) $("planCode").required = true;
+  var code = $("planCode");
+  if (code) {
+    code.required = !code.disabled;
+    code.maxLength = 64;
+  }
   $("planPrice").required = true;
   $("planBadge").maxLength = 64;
   ["planPrice", "planOriginPrice"].forEach(function (id) {
@@ -3285,6 +3550,7 @@ function bindPlanForm(productType, productId, url, method, base, extra) {
     }
   });
   if ($("planCredits")) $("planCredits").required = true;
+  bindPointValidity("plan");
 
   form.onsubmit = function (event) {
     event.preventDefault();
@@ -3292,6 +3558,9 @@ function bindPlanForm(productType, productId, url, method, base, extra) {
     if (button.disabled) return;
     var months = planNumber("planMonths");
     var days = planNumber("planDays");
+    var purchaseLimit;
+    try { purchaseLimit = readPurchaseLimit("planPurchaseLimit"); }
+    catch (err) { toast(err.message); return; }
     if (productType === "VIP" && months === 0 && !days) {
       toast("月数为 0 时，天数须大于 0");
       $("planDays").focus();
@@ -3304,18 +3573,22 @@ function bindPlanForm(productType, productId, url, method, base, extra) {
       durationDays: days,
       durationMonths: months,
       creditAmount: planNumber("planCredits"),
+      purchaseLimit: purchaseLimit,
       badgeText: $("planBadge").value,
       benefitsText: $("planBenefits").value,
       sortOrder: planNumber("planSort") || 0
-    }, extra);
+    }, extra, readPointValidity("plan"));
     if (productType === "VIP") {
       body.autoPrice = !$("planPriceAuto").disabled && $("planPriceAuto").checked;
       body.autoOriginalPrice = !$("planOriginPriceAuto").disabled && $("planOriginPriceAuto").checked;
     }
-    if ($("planCode")) body.planCode = $("planCode").value;
+    if (code && !code.disabled) body.planCode = code.value.trim();
     button.disabled = true;
     api(url, { method: method, body: body }).then(function () {
       toast("方案已保存");
+      if (method === "POST" && state.view === "commerce" && state.commerceTab === "products") {
+        renderProducts().catch(function (err) { toast(err.message); });
+      }
       if (form.isConnected) closeSubModalToProduct(productId);
     }).catch(function (err) { toast(err.message); })
       .finally(function () { button.disabled = false; });
@@ -3361,7 +3634,7 @@ function renderPurchasePages() {
           { title: "标题", key: "title" },
           { title: "布局", key: "layoutType" },
           { title: "状态", render: function (r) { return badge(r.status); } },
-          { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openPurchasePageDetail(' + r.id + ')">详情</button><button class="small" onclick="window.open(\'/p/' + r.pageSlug + '\', \'_blank\')">预览</button></div>'; } }
+          { title: "操作", render: function (r) { return '<div class="actions"><button class="small" onclick="openPurchasePageDetail(' + r.id + ')">详情</button><button class="small" onclick="window.open(\'' + accountPurchasePreviewUrl(r.appId, r.id) + '\', \'_blank\', \'noopener\')">预览</button></div>'; } }
         ], rows || []) + '</div>';
     });
   });
@@ -3412,7 +3685,7 @@ function savePurchasePageCreate() {
 function openPurchasePageDetail(id) {
   api("/admin/purchase-pages/" + id).then(function (item) {
     var appOptions = [{ value: item.appId, label: item.appId + " / 当前 APP" }];
-    openModal("编辑购买页", purchasePageForm(item, appOptions), '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(location.origin + accountPurchasePreviewUrl(item.appId, 'pageId', item.id)) + '\')">复制预览地址</button><button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(item.appId, "pageId", item.id) + '\', \'_blank\', \'noopener\')">打开预览</button><button type="button" onclick="savePurchasePageEdit(' + item.id + ')">保存</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
+    openModal("编辑购买页", purchasePageForm(item, appOptions), '<button class="secondary" type="button" onclick="copyEncodedText(\'' + encodeURIComponent(location.origin + accountPurchasePreviewUrl(item.appId, item.id)) + '\')">复制预览地址</button><button class="secondary" type="button" onclick="window.open(\'' + accountPurchasePreviewUrl(item.appId, item.id) + '\', \'_blank\', \'noopener\')">打开预览</button><button type="button" onclick="savePurchasePageEdit(' + item.id + ')">保存</button><button class="secondary" type="button" onclick="closeModal()">关闭</button>');
     var app = $("pageAppId"); if (app) app.disabled = true;
     var slug = $("pageSlug"); if (slug) slug.disabled = true;
   }).catch(function (err) { toast(err.message); });

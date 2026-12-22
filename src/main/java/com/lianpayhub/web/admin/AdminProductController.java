@@ -20,7 +20,7 @@ public class AdminProductController {
     }
 
     @GetMapping
-    public ApiResponse<List<ProductInfo>> list(@RequestParam String appId) {
+    public ApiResponse<List<ProductAdminService.ProductListItem>> list(@RequestParam String appId) {
         return ApiResponse.ok(service.list(appId));
     }
 
@@ -33,13 +33,16 @@ public class AdminProductController {
     public ApiResponse<ProductInfo> create(@Valid @RequestBody CreateProductRequest request) {
         return ApiResponse.ok(service.create(request.appId, request.productCode, request.productName,
                 request.productType, request.subtypeId, request.description, request.benefitsText, request.sortOrder,
-                request.pointBenefits, request.membershipLevel));
+                request.pointBenefits, request.membershipLevel, request.displayGroup,
+                request.pointValidityUnit, request.pointValidityAmount, request.purchaseLimit));
     }
 
     @PutMapping("/{id}")
     public ApiResponse<ProductInfo> update(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
-        return ApiResponse.ok(service.update(id, request.productName, request.description, request.benefitsText,
-                request.sortOrder, request.subtypeId, request.pointBenefits, request.membershipLevel));
+        return ApiResponse.ok(service.update(id, request.appId, request.productCode, request.productType,
+                request.productName, request.description, request.benefitsText,
+                request.sortOrder, request.subtypeId, request.pointBenefits, request.membershipLevel, request.displayGroup,
+                request.pointValidityUnit, request.pointValidityAmount, request.purchaseLimit, request.purchaseLimitProvided()));
     }
 
     @PostMapping("/{id}/plans")
@@ -48,7 +51,7 @@ public class AdminProductController {
                 request.originalPriceCents, request.durationDays, request.creditAmount, request.badgeText,
                 request.benefitsText, request.sortOrder, request.legacyPackageId,
                 request.membershipType, request.membershipLevel, request.durationMonths,
-                request.autoPrice, request.autoOriginalPrice));
+                request.autoPrice, request.autoOriginalPrice, request.pointValidityUnit, request.pointValidityAmount, request.purchaseLimit));
     }
 
     @PatchMapping("/{id}/status")
@@ -75,13 +78,14 @@ public class AdminProductController {
 
     @PutMapping("/plans/{id}")
     public ApiResponse<ProductPlan> updatePlan(@PathVariable Long id, @Valid @RequestBody UpdatePlanRequest request) {
-        return ApiResponse.ok(service.updatePlan(id, request.planName, request.priceCents, request.originalPriceCents,
+        return ApiResponse.ok(service.updatePlan(id, request.planCode, request.planName, request.priceCents, request.originalPriceCents,
                 request.durationDays, request.creditAmount, request.badgeText, request.benefitsText, request.sortOrder,
                 request.membershipType, request.membershipLevel, request.durationMonths,
-                request.autoPrice, request.autoOriginalPrice));
+                request.autoPrice, request.autoOriginalPrice, request.pointValidityUnit, request.pointValidityAmount,
+                request.purchaseLimit, request.purchaseLimitProvided()));
     }
 
-    public static class CreateProductRequest {
+    public static class CreateProductRequest extends ProductDisplaySettings {
         @NotBlank public String appId;
         @javax.validation.constraints.Size(max = 64) public String productCode;
         @NotBlank @javax.validation.constraints.Size(max = 128) public String productName;
@@ -107,7 +111,10 @@ public class AdminProductController {
         public Long legacyPackageId;
     }
 
-    public static class UpdateProductRequest {
+    public static class UpdateProductRequest extends ProductDisplaySettings {
+        @javax.validation.constraints.Pattern(regexp = "\\S{1,64}") public String appId;
+        @javax.validation.constraints.Size(max = 64) public String productCode;
+        public ProductType productType;
         @NotBlank @javax.validation.constraints.Size(max = 128) public String productName;
         @javax.validation.constraints.Min(0) public Integer subtypeId;
         public String description;
@@ -118,6 +125,7 @@ public class AdminProductController {
     }
 
     public static class UpdatePlanRequest extends MembershipTerms {
+        @javax.validation.constraints.Size(max = 64) public String planCode;
         @NotBlank public String planName;
         @NotNull public Integer priceCents;
         public Integer originalPriceCents;
@@ -128,7 +136,26 @@ public class AdminProductController {
         public Integer sortOrder;
     }
 
-    public static class MembershipTerms {
+    public static class ProductDisplaySettings extends PointValiditySettings {
+        @javax.validation.constraints.Size(max = 64) public String displayGroup;
+    }
+
+    public static class PointValiditySettings {
+        public PointValidityUnit pointValidityUnit;
+        @javax.validation.constraints.Min(1) public Integer pointValidityAmount;
+        @javax.validation.constraints.Min(1) public Integer purchaseLimit;
+        private boolean purchaseLimitProvided;
+
+        @com.fasterxml.jackson.annotation.JsonSetter("purchaseLimit")
+        public void setPurchaseLimit(Integer limit) {
+            purchaseLimit = limit;
+            purchaseLimitProvided = true;
+        }
+
+        boolean purchaseLimitProvided() { return purchaseLimitProvided; }
+    }
+
+    public static class MembershipTerms extends PointValiditySettings {
         public Boolean autoPrice;
         public Boolean autoOriginalPrice;
         @Deprecated

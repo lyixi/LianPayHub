@@ -96,7 +96,7 @@ public class PublicPurchasePageController {
         }
         return ApiResponse.ok(paymentService.createOrder(new CreateOrderCommand(
                 page.getAppId(), request.userId(), deviceId, packageId, payChannel
-        ), aiCredits, product.getProductType() == ProductType.VIP ? plan : null));
+        ), aiCredits, plan));
     }
 
     private ProductInfo resolveProduct(String appId, CreatePublicPurchaseOrderRequest request) {
@@ -140,6 +140,8 @@ public class PublicPurchasePageController {
     }
 
     private boolean available(ProductInfo product) {
-        return product.getStatus() == ProductStatus.ENABLED && product.getProductType() != ProductType.PERMANENT_ACCESS;
+        return product.getStatus() == ProductStatus.ENABLED
+                && product.getProductType() != ProductType.PERMANENT_ACCESS
+                && product.getProductType() != ProductType.METERED_RECHARGE;
     }
 }

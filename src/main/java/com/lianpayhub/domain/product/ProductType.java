@@ -5,7 +5,8 @@ public enum ProductType {
     AI_CREDITS,
     FEATURE,
     OTHER,
-    PERMANENT_ACCESS;
+    PERMANENT_ACCESS,
+    METERED_RECHARGE;
 
     public boolean isMembership() {
         return this == VIP || this == PERMANENT_ACCESS;

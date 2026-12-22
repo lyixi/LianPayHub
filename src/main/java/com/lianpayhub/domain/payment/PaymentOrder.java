@@ -12,9 +12,14 @@ import java.time.LocalDateTime;
         @Index(name = "idx_payment_order_app", columnList = "app_id"),
         @Index(name = "idx_payment_order_user", columnList = "user_id"),
         @Index(name = "idx_payment_order_device", columnList = "device_id"),
-        @Index(name = "uk_payment_order_shop_request", columnList = "app_id,user_id,shop_request_key", unique = true)
+        @Index(name = "uk_payment_order_shop_request", columnList = "app_id,user_id,shop_request_key", unique = true),
+        @Index(name = "idx_payment_order_shop_quota", columnList = "app_id,user_id,shop_product_id,shop_plan_id"),
+        @Index(name = "idx_payment_order_catalog_quota", columnList = "app_id,user_id,catalog_product_id,catalog_plan_id")
 })
 public class PaymentOrder extends BaseEntity {
+    public static final String USER_CANCELLED_REASON = "用户取消订单";
+    public static final String EXPIRED_REASON = "订单超时自动关闭";
+
     @Column(name = "last_reconcile_at", insertable = false, updatable = false)
     private LocalDateTime lastReconcileAt;
 
@@ -44,6 +49,13 @@ public class PaymentOrder extends BaseEntity {
     @Column(name = "point_validity_days")
     private Integer pointValidityDays;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_validity_unit", length = 16)
+    private com.lianpayhub.domain.product.PointValidityUnit pointValidityUnit;
+
+    @Column(name = "point_validity_amount")
+    private Integer pointValidityAmount;
+
     @Column(name = "point_wallet_id", length = 64)
     private String pointWalletId;
 
@@ -59,6 +71,20 @@ public class PaymentOrder extends BaseEntity {
 
     @Column(name = "shop_product_id")
     private Long shopProductId;
+
+    @Column(name = "catalog_product_id")
+    private Long catalogProductId;
+
+    @Column(name = "catalog_plan_id")
+    private Long catalogPlanId;
+
+    public void recordCatalogPurchase(com.lianpayhub.domain.product.ProductPlan plan) {
+        catalogProductId = plan.getProductId();
+        catalogPlanId = plan.getId();
+    }
+
+    public Long quotaProductId() { return shopProductId == null ? catalogProductId : shopProductId; }
+    public Long quotaPlanId() { return shopPlanId == null ? catalogPlanId : shopPlanId; }
 
     @Column(name = "permanent_membership", nullable = false, columnDefinition = "bit(1) default 0")
     private boolean permanentMembership;
@@ -135,7 +161,15 @@ public class PaymentOrder extends BaseEntity {
 
     public Integer getPointValidityDays() { return pointValidityDays; }
 
-    public void setPointValidityDays(int days) { pointValidityDays = days; }
+    public com.lianpayhub.domain.product.PointValidityUnit getPointValidityUnit() { return pointValidityUnit; }
+
+    public Integer getPointValidityAmount() { return pointValidityAmount; }
+
+    public void snapshotPointValidity(com.lianpayhub.domain.product.PointValidity validity) {
+        pointValidityUnit = validity.unit;
+        pointValidityAmount = validity.amount;
+        pointValidityDays = validity.unit == com.lianpayhub.domain.product.PointValidityUnit.DAY ? validity.amount : null;
+    }
 
     public Integer getMembershipDurationDays() { return membershipDurationDays; }
 

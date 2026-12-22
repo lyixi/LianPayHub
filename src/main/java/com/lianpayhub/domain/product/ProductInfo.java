@@ -47,6 +47,19 @@ public class ProductInfo extends BaseEntity {
     @Column(name = "benefits_text", length = 2000)
     private String benefitsText;
 
+    @Column(name = "display_group", length = 64)
+    private String displayGroup;
+
+    @Column(name = "purchase_limit")
+    private Integer purchaseLimit;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_validity_unit", length = 16)
+    private PointValidityUnit pointValidityUnit;
+
+    @Column(name = "point_validity_amount")
+    private Integer pointValidityAmount;
+
     @Column(name = "point_daily", precision = 18, scale = 6)
     private java.math.BigDecimal pointDaily;
 
@@ -98,6 +111,16 @@ public class ProductInfo extends BaseEntity {
     public FulfillmentType getFulfillmentType() { return fulfillmentType; }
     public String getDescription() { return description; }
     public String getBenefitsText() { return benefitsText; }
+    public String getDisplayGroup() { return displayGroup; }
+    public void setDisplayGroup(String displayGroup) { this.displayGroup = displayGroup; }
+    public Integer getPurchaseLimit() { return purchaseLimit; }
+    public void setPurchaseLimit(Integer purchaseLimit) { this.purchaseLimit = purchaseLimit; }
+    public PointValidityUnit getPointValidityUnit() { return pointValidityUnit; }
+    public Integer getPointValidityAmount() { return pointValidityAmount; }
+    public void setPointValidity(PointValidityUnit unit, Integer amount) {
+        pointValidityUnit = unit;
+        pointValidityAmount = amount;
+    }
     public com.lianpayhub.domain.ai.PointBenefits getPointBenefits() {
         return new com.lianpayhub.domain.ai.PointBenefits(null, pointDaily, pointWeekly, pointMonthly);
     }
@@ -115,6 +138,23 @@ public class ProductInfo extends BaseEntity {
         this.description = description;
         this.benefitsText = benefitsText;
         this.sortOrder = sortOrder == null ? 0 : sortOrder;
+    }
+
+    public void configureIdentity(String appId, String productCode, ProductType type, Integer subtypeId) {
+        if (!this.appId.equals(appId) || productType != type || !java.util.Objects.equals(this.subtypeId, subtypeId))
+            membershipType = null;
+        if (productType.isMembership() && !type.isMembership()) {
+            membershipLevel = null;
+            pointDaily = null;
+            pointWeekly = null;
+            pointMonthly = null;
+        }
+        if (productType == ProductType.AI_CREDITS && type != ProductType.AI_CREDITS) setPointValidity(null, null);
+        this.appId = appId;
+        this.productCode = productCode;
+        this.productType = type;
+        this.fulfillmentType = type.fulfillment();
+        this.subtypeId = subtypeId;
     }
 
     public void changeStatus(ProductStatus status) {

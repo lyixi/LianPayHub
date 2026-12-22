@@ -87,7 +87,14 @@ function renderContext(app) {
 }
 
 function renderProducts(products, plans) {
-  var html = products.map(function (product) {
+  var categories = {VIP: "订阅会员", PERMANENT_ACCESS: "永久授权", AI_CREDITS: "AI 点数"};
+  var groups = new Map();
+  products.forEach(function (product) {
+    var name = (product.displayGroup || '').trim() || categories[product.productType] || '商品';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(product);
+  });
+  function productCard(product) {
     var rows = plans.filter(function (plan) { return Number(plan.productId || 1) === Number(product.id || 1); });
     return '<section class="product">' +
       '<h2>' + escapeHtml(product.productName) + '</h2>' +
@@ -95,25 +102,30 @@ function renderProducts(products, plans) {
       (product.benefitsText ? '<div class="meta">' + escapeHtml(product.benefitsText).replace(/\n/g, '<br>') + '</div>' : '') +
       '<div class="plans">' + rows.map(function (plan) {
         var planBenefits = plan.benefitsText || product.benefitsText || '';
-        var duration = membershipPlanDuration(plan);
+        var duration = plan.creditAmount ? pointPlanDuration(product, plan) : membershipPlanDuration(plan);
         return '<article class="plan" data-plan-id="' + plan.id + '" onclick="selectPlan(\'' + encodeURIComponent(JSON.stringify(product)).replace(/'/g, '%27') + '\',\'' + encodeURIComponent(JSON.stringify(plan)).replace(/'/g, '%27') + '\')">' +
           (plan.badgeText ? '<span class="badge">' + escapeHtml(plan.badgeText) + '</span>' : '') +
           '<div class="price">¥' + (Number(plan.priceCents || 0) / 100).toFixed(2) + '</div>' +
           (plan.originalPriceCents ? '<div class="origin-price">¥' + (Number(plan.originalPriceCents) / 100).toFixed(2) + '</div>' : '') +
           '<div><strong>' + escapeHtml(plan.planName || '') + '</strong></div>' +
           '<div class="meta">' +
-            (duration ? '时长 ' + escapeHtml(duration) + '<br>' : '') +
+            (duration ? '有效期 ' + escapeHtml(duration) + '<br>' : '') +
             (plan.creditAmount ? ('AI 点数 ' + plan.creditAmount + '<br>') : '') +
             (planBenefits ? escapeHtml(planBenefits).replace(/\n/g, '<br>') : '') +
           '</div>' +
         '</article>';
       }).join('') + '</div>' +
     '</section>';
+  }
+  var html = Array.from(groups.values(), function (group) {
+    return group.map(productCard).join('');
   }).join('');
   document.getElementById('products').innerHTML = html || '<div class="empty">暂无可购买商品</div>';
   if (!selectedPlan) {
-    var firstProduct = products && products.length ? products[0] : null;
     var firstPlan = plans && plans.length ? plans[0] : null;
+    var firstProduct = firstPlan && products.find(function (product) {
+      return Number(product.id || 1) === Number(firstPlan.productId || 1);
+    });
     if (firstProduct && firstPlan) {
       selectPlan(encodeURIComponent(JSON.stringify(firstProduct)).replace(/'/g, '%27'), encodeURIComponent(JSON.stringify(firstPlan)).replace(/'/g, '%27'));
     }
@@ -123,6 +135,22 @@ function renderProducts(products, plans) {
 function membershipPlanDuration(plan) {
   return [plan.durationMonths > 0 ? plan.durationMonths + ' 个月' : '',
     plan.durationDays > 0 ? plan.durationDays + ' 天' : ''].filter(Boolean).join(' ');
+}
+
+function pointPlanDuration(product, plan) {
+  var unit = plan.pointValidityUnit;
+  var amount = plan.pointValidityAmount;
+  if (!unit || unit === 'PRODUCT') {
+    unit = product.pointValidityUnit;
+    amount = product.pointValidityAmount;
+  }
+  if (!unit || unit === 'APP') {
+    unit = 'DAY';
+    amount = pageData && pageData.app ? pageData.app.pointValidityDays : null;
+  }
+  if (unit === 'PERMANENT') return '永久';
+  var units = {YEAR: '年', MONTH: '个月', WEEK: '周', DAY: '天', HOUR: '小时'};
+  return amount && units[unit] ? amount + ' ' + units[unit] : '';
 }
 
 function renderChannels(channels) {
@@ -167,13 +195,13 @@ function renderSelection() {
     return;
   }
   box.className = 'selection-box';
-  var duration = membershipPlanDuration(selectedPlan);
+  var duration = selectedPlan.creditAmount ? pointPlanDuration(selectedProduct, selectedPlan) : membershipPlanDuration(selectedPlan);
   box.innerHTML = '<div class="hint">当前已选</div>' +
     '<div class="price">¥' + (Number(selectedPlan.priceCents || 0) / 100).toFixed(2) + '</div>' +
     (selectedPlan.originalPriceCents ? '<div class="origin-price">¥' + (Number(selectedPlan.originalPriceCents) / 100).toFixed(2) + '</div>' : '') +
     '<div><strong>' + escapeHtml(selectedProduct.productName || '') + ' / ' + escapeHtml(selectedPlan.planName || '') + '</strong></div>' +
     '<div class="meta">' +
-      (duration ? '时长 ' + escapeHtml(duration) + '<br>' : '') +
+      (duration ? '有效期 ' + escapeHtml(duration) + '<br>' : '') +
       (selectedPlan.creditAmount ? ('AI 点数 ' + selectedPlan.creditAmount + '<br>') : '') +
       ((selectedPlan.benefitsText || selectedProduct.benefitsText) ? escapeHtml(selectedPlan.benefitsText || selectedProduct.benefitsText).replace(/\n/g, '<br>') : '') +
     '</div>';

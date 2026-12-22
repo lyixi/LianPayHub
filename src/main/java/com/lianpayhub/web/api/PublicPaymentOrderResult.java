@@ -7,10 +7,13 @@ import com.lianpayhub.domain.payment.PaymentOrder;
 import java.time.LocalDateTime;
 
 public class PublicPaymentOrderResult {
+    private final com.lianpayhub.domain.product.PointValidityUnit pointValidityUnit;
+    private final Integer pointValidityAmount;
     private final String orderNo;
     private final Integer amountCents;
     private final PayChannel payChannel;
     private final PayStatus payStatus;
+    private final String closureStatus;
     private final String tradeNo;
     private final Integer points;
     private final Integer membershipDurationDays;
@@ -41,8 +44,13 @@ public class PublicPaymentOrderResult {
         this.amountCents = order.getAmountCents();
         this.payChannel = order.getPayChannel();
         this.payStatus = order.getPayStatus();
+        this.closureStatus = order.getPayStatus() == PayStatus.CANCELLED ? closureStatus(order.getCloseReason()) : null;
         this.tradeNo = order.getTradeNo();
         this.points = order.getAiCreditAmount();
+        this.pointValidityUnit = order.getPointValidityUnit() != null ? order.getPointValidityUnit() :
+                order.getPointValidityDays() != null ? com.lianpayhub.domain.product.PointValidityUnit.DAY : null;
+        this.pointValidityAmount = order.getPointValidityUnit() != null
+                ? order.getPointValidityAmount() : order.getPointValidityDays();
         this.membershipDurationDays = order.getEffectiveMembershipDurationDays();
         this.durationMonths = order.getDurationMonths();
         this.shopPlanName = order.getShopPlanName();
@@ -65,8 +73,11 @@ public class PublicPaymentOrderResult {
     public Integer getAmountCents() { return amountCents; }
     public PayChannel getPayChannel() { return payChannel; }
     public PayStatus getPayStatus() { return payStatus; }
+    public String getClosureStatus() { return closureStatus; }
     public String getTradeNo() { return tradeNo; }
     public Integer getPoints() { return points; }
+    public com.lianpayhub.domain.product.PointValidityUnit getPointValidityUnit() { return pointValidityUnit; }
+    public Integer getPointValidityAmount() { return pointValidityAmount; }
     public Integer getMembershipDurationDays() { return membershipDurationDays; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getPaidAt() { return paidAt; }
@@ -85,4 +96,10 @@ public class PublicPaymentOrderResult {
     public boolean isPermanentMembership() { return permanentMembership; }
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public PurchasePointBatchResult getPointBatch() { return pointBatch; }
+
+    private static String closureStatus(String reason) {
+        if (PaymentOrder.EXPIRED_REASON.equals(reason)) return "EXPIRED";
+        if (PaymentOrder.USER_CANCELLED_REASON.equals(reason)) return "CANCELLED";
+        return "CLOSED";
+    }
 }

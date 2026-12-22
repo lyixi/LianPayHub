@@ -114,18 +114,22 @@ public class AccountPurchaseController {
         CatalogResult result = catalogData(app, null, null, false);
         result.membership = members.getUserMemberStatus(session.appId, session.userId);
         result.balancePoints = points.balance(session.userId, session.appId);
-        result.pendingBrowserOrders = orders.findResumableShopOrders(session.appId, session.userId, PayStatus.PENDING,
-                        Arrays.asList(PayMode.PAGE, PayMode.WAP), LocalDateTime.now(), org.springframework.data.domain.PageRequest.of(0, 50))
+        result.activeOrders = orders.findLiveShopOrders(session.appId, session.userId,
+                        LocalDateTime.now(), org.springframework.data.domain.PageRequest.of(0, 50))
                 .stream().map(PublicPaymentOrderResult::new).collect(Collectors.toList());
+        result.pendingBrowserOrders = result.activeOrders.stream()
+                .filter(order -> order.isCanResume() && (order.getPayMode() == PayMode.PAGE || order.getPayMode() == PayMode.WAP))
+                .collect(Collectors.toList());
         return ApiResponse.ok(result);
     }
 
     @GetMapping("/admin/account-purchase/preview")
     public ApiResponse<CatalogResult> preview(@RequestParam String appId,
             @RequestParam(required = false) Long pageId, @RequestParam(required = false) Long productId,
+            @RequestParam(defaultValue = "false") boolean storefront,
             HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        return ApiResponse.ok(catalogData(apps.requireApp(appId), pageId, productId, true));
+        return ApiResponse.ok(catalogData(apps.requireApp(appId), pageId, storefront ? null : productId, !storefront));
     }
 
     private CatalogResult catalogData(AppInfo app, Long pageId, Long productId, boolean preview) {
@@ -152,10 +156,13 @@ public class AccountPurchaseController {
         result.browserPaymentModes = payments.shopBrowserModes(appId);
         result.plans = plans.findByAppIdOrderBySortOrderAscCreatedAtAscIdAsc(appId).stream()
                 .filter(plan -> preview || (plan.getStatus() == ProductPlanStatus.ENABLED && plan.getPriceCents() > 0))
-                .filter(plan -> offered.containsKey(plan.getProductId())).map(plan -> {
+                .filter(plan -> offered.containsKey(plan.getProductId()))
+                .sorted(Comparator.comparing((ProductPlan plan) -> offered.get(plan.getProductId()).getSortOrder())
+                        .thenComparing(ProductPlan::getProductId))
+                .map(plan -> {
                     ProductInfo product = offered.get(plan.getProductId());
                     boolean available = offered(app, product) && plan.getStatus() == ProductPlanStatus.ENABLED && plan.getPriceCents() > 0;
-                    return new CatalogPlan(plan, product, available);
+                    return new CatalogPlan(plan, product, available, app.getPointValidityDays());
                 }).collect(Collectors.toList());
         return result;
     }
@@ -224,7 +231,7 @@ public class AccountPurchaseController {
         // Serialize first use of a key as well as retries that find an existing order.
         if (jdbc.queryForList("select id from user_info where id = ? for update", Long.class, session.userId).isEmpty())
             throw denied();
-        PaymentOrder existing = orders.lockShopRequest(session.appId, session.userId, key).orElse(null);
+        PaymentOrder existing = orders.findByAppIdAndUserIdAndShopRequestKey(session.appId, session.userId, key).orElse(null);
         if (existing != null && (!planId.equals(existing.getShopPlanId())
                 || existing.getPayChannel() != channel || existing.getShopPayMode() != mode))
             throw new BusinessException(ErrorCode.CONFLICT, "该幂等键已用于其他购买请求");
@@ -277,6 +284,24 @@ public class AccountPurchaseController {
         response.setHeader("Cache-Control", "no-store");
         Session session = session(token);
         return ApiResponse.ok(new PublicPaymentOrderResult(payments.reportManualPayment(session.appId, session.userId, orderNo)));
+    }
+
+    @PostMapping("/public/account-purchase/orders/{orderNo}/cancel")
+    public ApiResponse<PublicPaymentOrderResult> cancelBrowserOrder(
+            @RequestHeader(value = "X-Purchase-Session", required = false) String token,
+            @PathVariable String orderNo, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        Session session = session(token);
+        return ApiResponse.ok(new PublicPaymentOrderResult(payments.cancelManualShopOrder(session.appId, session.userId, orderNo)));
+    }
+
+    @PostMapping("/api/purchase/orders/{orderNo}/cancel")
+    public ApiResponse<PublicPaymentOrderResult> cancelAppOrder(
+            @AuthenticationPrincipal AppUserPrincipal principal, @RequestParam String appId,
+            @PathVariable String orderNo, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        Session session = appSession(principal, appId);
+        return ApiResponse.ok(new PublicPaymentOrderResult(payments.cancelManualShopOrder(session.appId, session.userId, orderNo)));
     }
 
     @PostMapping("/api/purchase/orders/{orderNo}/report-payment")
@@ -364,7 +389,7 @@ public class AccountPurchaseController {
         LocalDateTime now = LocalDateTime.now();
         return (rs, row) -> {
             LocalDateTime expiresAt = rs.getObject("expires_at", LocalDateTime.class);
-            boolean expired = !expiresAt.isAfter(now);
+            boolean expired = expiresAt != null && !expiresAt.isAfter(now);
             return new PurchasePointBatchResult(rs.getString("order_no"), rs.getBigDecimal("granted_points"),
                     expired ? BigDecimal.ZERO : rs.getBigDecimal("remaining_points"), expiresAt, expired);
         };
@@ -467,6 +492,7 @@ public class AccountPurchaseController {
         @JsonInclude(JsonInclude.Include.NON_NULL) public String manualPaymentInstructions;
         @JsonInclude(JsonInclude.Include.NON_NULL) public String supportUrl;
         @JsonInclude(JsonInclude.Include.NON_NULL) public List<PublicPaymentOrderResult> pendingBrowserOrders;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public List<PublicPaymentOrderResult> activeOrders;
         @JsonInclude(JsonInclude.Include.NON_NULL) public MemberStatusResult membership;
         @JsonInclude(JsonInclude.Include.NON_NULL) public BigDecimal balancePoints;
     }
@@ -480,6 +506,9 @@ public class AccountPurchaseController {
         public final String productName;
         public final String productDescription;
         public final String productBenefits;
+        public final String displayGroup;
+        public final Integer productPurchaseLimit;
+        public final Integer purchaseLimit;
         public final boolean available;
         public final Integer priceCents;
         public final Integer originalPriceCents;
@@ -488,10 +517,12 @@ public class AccountPurchaseController {
         public final String membershipType;
         public final Integer membershipLevel;
         public final Integer points;
+        public final PointValidityUnit pointValidityUnit;
+        public final Integer pointValidityAmount;
         public final String badgeText;
         public final String benefits;
 
-        public CatalogPlan(ProductPlan plan, ProductInfo product, boolean available) {
+        public CatalogPlan(ProductPlan plan, ProductInfo product, boolean available, int appPointValidityDays) {
             this.id = plan.getId();
             this.name = plan.getPlanName();
             this.type = product.getProductType();
@@ -500,6 +531,9 @@ public class AccountPurchaseController {
             this.productName = product.getProductName();
             this.productDescription = product.getDescription();
             this.productBenefits = product.getBenefitsText();
+            this.displayGroup = product.getDisplayGroup();
+            this.productPurchaseLimit = product.getPurchaseLimit();
+            this.purchaseLimit = plan.getPurchaseLimit();
             this.available = available;
             this.priceCents = plan.getPriceCents();
             this.originalPriceCents = plan.getOriginalPriceCents();
@@ -508,6 +542,9 @@ public class AccountPurchaseController {
             this.membershipType = product.getMembershipType();
             this.membershipLevel = product.getMembershipLevel();
             this.points = plan.getCreditAmount();
+            PointValidity validity = type == ProductType.AI_CREDITS ? PointValidity.resolve(plan, product, appPointValidityDays) : null;
+            this.pointValidityUnit = validity == null ? null : validity.unit;
+            this.pointValidityAmount = validity == null ? null : validity.amount;
             this.badgeText = plan.getBadgeText();
             this.benefits = plan.getBenefitsText();
         }

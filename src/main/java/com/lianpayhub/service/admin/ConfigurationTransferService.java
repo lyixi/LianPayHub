@@ -149,6 +149,7 @@ public class ConfigurationTransferService {
                         if ((pointBenefitField(section, field) && !row.has(field.getName()))
                                 || (isProductMembershipTerm(section, field) && !row.has(field.getName()))
                                 || (isAutomaticPlanPrice(section, field) && !row.has(field.getName()))
+                                || (isProductDisplaySetting(section, field) && !row.has(field.getName()))
                                 || (isProductSubtype(section, field) && !row.hasNonNull(field.getName())))
                             row.set(field.getName(), existing.get(field.getName()));
                     }
@@ -244,9 +245,11 @@ public class ConfigurationTransferService {
             fields.add(name);
             JsonNode value = row.get(name);
             if ((isProductSubtype(section, field) || isProductMembershipTerm(section, field)
-                    || isAutomaticPlanPrice(section, field)) && value == null) continue;
+                    || isAutomaticPlanPrice(section, field) || isProductDisplaySetting(section, field)) && value == null) continue;
             if (value == null || (value.isNull() && (!column.nullable() || field.getType().isPrimitive()))) fail("Missing field: " + section.name + "." + name);
             if (value.isNull()) continue;
+            if ("purchaseLimit".equals(name) && (!value.isIntegralNumber() || value.asInt() <= 0))
+                fail("Invalid purchase limit");
             if (isProductMembershipTerm(section, field) && "membershipLevel".equals(name)
                     && (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1 || value.intValue() > 100))
                 fail("Invalid membershipLevel");
@@ -274,6 +277,14 @@ public class ConfigurationTransferService {
             catch (IllegalArgumentException ex) { fail("Invalid value: " + section.name + "." + name); }
         }
         row.fieldNames().forEachRemaining(name -> { if (!fields.contains(name)) fail("Unknown field: " + section.name + "." + name); });
+        if (section.type == ProductInfo.class || section.type == ProductPlan.class) {
+            PointValidityUnit unit = row.hasNonNull("pointValidityUnit")
+                    ? PointValidityUnit.valueOf(row.get("pointValidityUnit").asText()) : null;
+            Integer amount = row.hasNonNull("pointValidityAmount") ? row.get("pointValidityAmount").intValue() : null;
+            if (!PointValidity.valid(unit, amount, section.type == ProductPlan.class)
+                    || (unit != null && section.type == ProductInfo.class
+                    && !"AI_CREDITS".equals(row.path("productType").asText()))) fail("Invalid point validity");
+        }
         if (section.keys.length == 0 && row.path("id").longValue() != 1) fail("Invalid singleton record ID");
         return row;
     }
@@ -315,6 +326,13 @@ public class ConfigurationTransferService {
     private boolean isAutomaticPlanPrice(Section section, Field field) {
         return section.type == ProductPlan.class
                 && ("autoPrice".equals(field.getName()) || "autoOriginalPrice".equals(field.getName()));
+    }
+
+    private boolean isProductDisplaySetting(Section section, Field field) {
+        String name = field.getName();
+        return (section.type == ProductInfo.class && "displayGroup".equals(name))
+                || ((section.type == ProductInfo.class || section.type == ProductPlan.class)
+                && ("pointValidityUnit".equals(name) || "pointValidityAmount".equals(name) || "purchaseLimit".equals(name)));
     }
 
     private Map<Long, JsonNode> legacyMembershipPlans(JsonNode plans) {

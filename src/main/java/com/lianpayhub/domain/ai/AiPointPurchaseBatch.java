@@ -19,6 +19,6 @@ public class AiPointPurchaseBatch {
     private BigDecimal grantedPoints;
     @Column(name = "remaining_points", nullable = false, precision = 24, scale = 6)
     private BigDecimal remainingPoints;
-    @Column(name = "expires_at", nullable = false)
+    @Column(name = "expires_at")
     private LocalDateTime expiresAt;
 }

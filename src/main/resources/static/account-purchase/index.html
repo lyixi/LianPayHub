@@ -4,40 +4,69 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>会员与 AI 点数</title>
+  <meta name="theme-color" content="#f5f4eb">
+  <title>懒一夕</title>
+  <link rel="icon" href="/brand/favicon.png" type="image/png">
+  <link rel="preload" href="./member-paper.webp" as="image" type="image/webp">
   <link rel="stylesheet" href="./styles.css">
+  <script src="./ribbon.js" defer></script>
   <script src="./shop.js" defer></script>
 </head>
 <body>
-  <header><div class="wrap"><p id="app"></p><h1 id="title">会员与 AI 点数</h1><p id="subtitle" hidden></p></div></header>
+  <header class="wrap masthead">
+    <div class="shop-brand">
+      <img src="/brand/favicon.png" alt="" width="32" height="32">
+      <span>懒一夕</span>
+    </div>
+    <div class="shop-intro">
+      <canvas class="hero-ribbon" aria-hidden="true" hidden></canvas>
+      <div class="shop-heading">
+        <h1 id="title" hidden></h1>
+        <p id="subtitle" hidden></p>
+      </div>
+      <section id="account" aria-label="当前权益" hidden>
+        <dl><div><dt>当前会员</dt><dd id="membership"></dd></div><div><dt>可用 AI 点数</dt><dd id="balance"></dd></div></dl>
+      </section>
+    </div>
+  </header>
   <main class="wrap">
     <p id="status" role="status" aria-live="polite">正在读取购买会话…</p>
-    <p id="preview-note" hidden>后台预览 · 登录 APP 后可查看本人权益与订单</p>
-    <section id="account" aria-label="当前权益" hidden>
-      <dl><div><dt>当前会员</dt><dd id="membership"></dd></div><div><dt>可用 AI 点数</dt><dd id="balance"></dd></div></dl>
-    </section>
+    <div id="catalog-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+    <p id="preview-note" hidden>后台预览 · 模拟下单不会扣款</p>
     <section id="order" aria-labelledby="order-title" hidden>
-      <h2 id="order-title" tabindex="-1">订单详情</h2>
-      <p id="order-state" role="status"></p>
+      <div class="order-heading">
+        <h2 id="order-title" tabindex="-1">订单详情</h2>
+        <p id="order-state" role="status"></p>
+      </div>
+      <p id="pending-order-note" role="status" hidden></p>
       <p id="order-result" hidden></p>
       <dl id="order-details"></dl>
       <p id="order-number"></p>
       <div class="order-actions">
         <a id="pay-link" class="action-link" rel="noreferrer" hidden>继续付款</a>
+        <a id="order-repurchase" class="action-link" hidden>重新选择套餐</a>
         <button id="report-payment" type="button" hidden>我已付款</button>
+        <button id="cancel-order" class="secondary" type="button" hidden>取消订单</button>
         <button id="refresh" class="secondary" type="button">刷新状态</button>
         <button id="copy-order" class="secondary" type="button">复制订单号</button>
+        <span id="copy-feedback" class="visually-hidden" role="status"></span>
         <a id="order-manual-link" href="#manual-payment" hidden>付款指引</a>
         <a id="order-support" target="_blank" rel="noopener noreferrer" hidden>联系客服</a>
         <a href="#history">购买记录</a>
       </div>
     </section>
+    <section id="catalog-notice" aria-labelledby="catalog-notice-title" hidden>
+      <h2 id="catalog-notice-title" tabindex="-1"></h2>
+      <p id="catalog-notice-message" role="status"></p>
+      <p id="catalog-notice-order" hidden></p>
+      <button id="catalog-retry" class="secondary" type="button" hidden>刷新购买页</button>
+    </section>
     <nav id="shop-nav" aria-label="商城栏目" hidden></nav>
+    <div id="plans"></div>
     <section id="manual-payment" aria-labelledby="manual-title" hidden>
       <h2 id="manual-title">人工付款指引</h2>
       <p id="manual-instructions"></p>
     </section>
-    <div id="plans"></div>
     <section id="history" aria-labelledby="history-title" hidden>
       <h2 id="history-title">购买记录</h2>
       <div id="history-controls">
@@ -49,7 +78,7 @@
         </select>
         <select id="history-state" aria-label="订单状态">
           <option value="">全部状态</option>
-          <option value="PENDING">待付款或确认</option>
+          <option value="PENDING">待处理</option>
           <option value="PAID">已到账</option>
           <option value="CANCELLED">已关闭</option>
           <option value="REFUNDED">已退款</option>
@@ -68,12 +97,26 @@
       </nav>
     </section>
   </main>
+  <dialog id="payment-method-dialog" aria-labelledby="payment-method-title">
+    <form method="dialog">
+      <h2 id="payment-method-title">选择付款方式</h2>
+      <p id="payment-method-summary"></p>
+      <div class="order-actions">
+        <button class="secondary" value="cancel" autofocus>取消</button>
+        <button class="secondary" value="manual">人工付款</button>
+        <button value="alipay">支付宝支付</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="manual-dialog" aria-labelledby="manual-dialog-title">
     <form method="dialog">
       <h2 id="manual-dialog-title">创建人工付款订单</h2>
       <p id="manual-summary"></p>
-      <p id="manual-dialog-instructions"></p>
-      <p><a id="manual-support" target="_blank" rel="noopener noreferrer" hidden>联系人工收款客服</a></p>
+      <div class="manual-guide">
+        <h3>付款指引</h3>
+        <p id="manual-dialog-instructions"></p>
+        <a id="manual-support" target="_blank" rel="noopener noreferrer" hidden>联系人工收款客服</a>
+      </div>
       <div class="order-actions">
         <button class="secondary" value="cancel">取消</button>
         <button value="confirm">创建订单</button>

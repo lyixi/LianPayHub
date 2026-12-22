@@ -14,6 +14,8 @@ public enum ErrorCode {
     AI_INVALID_JSON_OUTPUT(1452, "AI 未返回完整的 JSON 对象"),
     PURCHASE_SESSION_EXPIRED(1501, "商城会话已失效，请从 APP 重新打开"),
     PURCHASE_CHANNEL_UNAVAILABLE(1502, "商城支付渠道或方式未开通"),
+    PURCHASE_ORDER_PENDING(1503, "此方案已有待处理订单，请先处理原订单"),
+    PURCHASE_LIMIT_REACHED(1504, "已达到购买次数限制"),
     SERVER_ERROR(500, "服务器异常");
 
     private final int code;

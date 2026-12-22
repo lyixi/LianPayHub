@@ -63,6 +63,16 @@ public class ProductPlan extends BaseEntity {
     @Column(name = "credit_amount")
     private Integer creditAmount;
 
+    @Column(name = "purchase_limit")
+    private Integer purchaseLimit;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_validity_unit", length = 16)
+    private PointValidityUnit pointValidityUnit;
+
+    @Column(name = "point_validity_amount")
+    private Integer pointValidityAmount;
+
     @Column(name = "badge_text", length = 64)
     private String badgeText;
 
@@ -103,6 +113,8 @@ public class ProductPlan extends BaseEntity {
     public Long getProductId() { return productId; }
     public String getAppId() { return appId; }
     public String getPlanCode() { return planCode; }
+    public void setPlanCode(String planCode) { this.planCode = planCode; }
+    public void moveToApp(String appId) { this.appId = appId; }
     public String getPlanName() { return planName; }
     public Integer getPriceCents() { return priceCents; }
     public Integer getOriginalPriceCents() { return originalPriceCents; }
@@ -118,6 +130,14 @@ public class ProductPlan extends BaseEntity {
     }
     public Integer getDurationDays() { return durationDays; }
     public Integer getCreditAmount() { return creditAmount; }
+    public Integer getPurchaseLimit() { return purchaseLimit; }
+    public void setPurchaseLimit(Integer purchaseLimit) { this.purchaseLimit = purchaseLimit; }
+    public PointValidityUnit getPointValidityUnit() { return pointValidityUnit; }
+    public Integer getPointValidityAmount() { return pointValidityAmount; }
+    public void setPointValidity(PointValidityUnit unit, Integer amount) {
+        pointValidityUnit = unit;
+        pointValidityAmount = amount;
+    }
     public String getBadgeText() { return badgeText; }
     public String getBenefitsText() { return benefitsText; }
     public Integer getSortOrder() { return sortOrder; }

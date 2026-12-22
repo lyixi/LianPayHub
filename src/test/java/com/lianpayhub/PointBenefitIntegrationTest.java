@@ -2,6 +2,7 @@ package com.lianpayhub;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lianpayhub.domain.app.AppType;
 import com.lianpayhub.domain.product.ProductPlan;
 import com.lianpayhub.service.ai.AiPointService;
@@ -84,7 +85,7 @@ class PointBenefitIntegrationTest {
                 + "\"pointBenefits\":{\"daily\":4.125,\"weekly\":0}}", admin);
         long productId = product.path("id").asLong();
         ProductPlan plan = products.createPlan(productId, "month", "月付", 100, null,
-                30, null, null, null, 0, null, null, null, null, null, null);
+                30, null, null, null, 0, null, null, null, null, null, null, null, null, null);
         com.lianpayhub.domain.payment.PaymentOrder order = payments.createManualShopOrder(shared.getAppId(), user, plan, false, "membership-benefits");
         assertAmount("0.25", benefits.status(user, shared.getAppId()).get(0).points);
         payments.markPaidByAdmin(order.getId(), "benefits-paid", "admin");
@@ -227,6 +228,160 @@ class PointBenefitIntegrationTest {
     }
 
     @Test
+    void storefrontPreviewListsTheSameProductsAsAppCatalog() throws Exception {
+        CreateAppResult app = app("storefront-preview", true);
+        String admin = ok(post("/admin/auth/login"),
+                "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
+        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"购买页预览\",\"needMobileLogin\":true,"
+                + "\"purchase\":{\"vip\":true,\"points\":true}}", admin);
+        for (String name : new String[] {"VIP", "SVIP", "未上架会员"}) {
+            ObjectNode product = mapper.createObjectNode().put("appId", app.getAppId())
+                    .put("productType", "VIP").put("productName", name).put("displayGroup", "会员");
+            JsonNode created = ok(post("/admin/products"), product.toString(), admin);
+            String productPath = "/admin/products/" + created.path("id").asLong();
+            ok(post(productPath + "/plans"),
+                    "{\"planName\":\"月付\",\"planCode\":\"month\",\"priceCents\":1000,\"durationMonths\":1}", admin);
+            if ("未上架会员".equals(name)) ok(patch(productPath + "/status").param("status", "DISABLED"), null, admin);
+        }
+        String token = login(app, "13800000091").path("accessToken").asText();
+        JsonNode catalog = ok(get("/api/purchase/catalog").param("appId", app.getAppId()), null, token);
+        JsonNode preview = ok(get("/admin/account-purchase/preview").param("appId", app.getAppId())
+                .param("storefront", "true").param("productId", catalog.path("plans").get(0).path("productId").asText()), null, admin);
+        assertEquals(2, preview.path("plans").size());
+        assertEquals(catalog.path("plans"), preview.path("plans"));
+    }
+
+    @Test
+    void purchaseLimitsReserveUntilPaidCancelledOrExpired() throws Exception {
+        CreateAppResult app = app("purchase-limits", true);
+        String admin = ok(post("/admin/auth/login"),
+                "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
+        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"限购测试\",\"needMobileLogin\":true,"
+                + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\"}}", admin);
+        JsonNode buyer = login(app, "13800000089");
+        String token = buyer.path("accessToken").asText();
+        long userId = buyer.path("userId").asLong();
+        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"purchase-limits\",\"productName\":\"点数包\","
+                + "\"productType\":\"AI_CREDITS\",\"purchaseLimit\":2}", admin);
+        String productPath = "/admin/products/" + product.path("id").asLong();
+        for (int i = 0; i < 3; i++) {
+            ObjectNode plan = mapper.createObjectNode().put("planCode", "points_" + i)
+                    .put("planName", "方案 " + i).put("priceCents", 100).put("creditAmount", 100);
+            if (i == 0) plan.put("purchaseLimit", 1);
+            ok(post(productPath + "/plans"), plan.toString(), admin);
+        }
+        java.util.List<ProductPlan> plans = products.detail(product.path("id").asLong()).getPlans();
+        java.util.function.Function<Integer, com.lianpayhub.domain.payment.PaymentOrder> purchase =
+                i -> payments.createManualShopOrder(app.getAppId(), userId, plans.get(i), true, null);
+        com.lianpayhub.domain.payment.PaymentOrder first = purchase.apply(0);
+        assertEquals(com.lianpayhub.common.error.ErrorCode.PURCHASE_ORDER_PENDING,
+                assertThrows(com.lianpayhub.common.error.BusinessException.class, () -> purchase.apply(0)).errorCode());
+        com.lianpayhub.domain.payment.PaymentOrder second = purchase.apply(1);
+        JsonNode catalog = ok(get("/api/purchase/catalog").param("appId", app.getAppId()), null, token);
+        assertEquals(2, catalog.path("plans").get(0).path("productPurchaseLimit").asInt());
+        assertEquals(1, catalog.path("plans").get(0).path("purchaseLimit").asInt());
+        assertEquals(2, catalog.path("activeOrders").size());
+        assertTrue(catalog.path("pendingBrowserOrders").isEmpty());
+        assertEquals(com.lianpayhub.common.error.ErrorCode.PURCHASE_LIMIT_REACHED,
+                assertThrows(com.lianpayhub.common.error.BusinessException.class, () -> purchase.apply(2)).errorCode());
+        assertEquals("CANCELLED", ok(post("/api/purchase/orders/" + second.getOrderNo() + "/cancel")
+                .param("appId", app.getAppId()), null, token).path("closureStatus").asText());
+        second = purchase.apply(1);
+        jdbc.update("update payment_order set expire_at=? where id=?", LocalDateTime.now().minusMinutes(1), second.getId());
+        second = purchase.apply(1);
+        payments.markPaidByAdmin(first.getId(), "paid-quota-first", "admin");
+        assertEquals(com.lianpayhub.common.error.ErrorCode.PURCHASE_LIMIT_REACHED,
+                assertThrows(com.lianpayhub.common.error.BusinessException.class, () -> purchase.apply(0)).errorCode());
+        payments.markPaidByAdmin(second.getId(), "paid-quota-second", "admin");
+        assertEquals(com.lianpayhub.common.error.ErrorCode.PURCHASE_LIMIT_REACHED,
+                assertThrows(com.lianpayhub.common.error.BusinessException.class, () -> purchase.apply(2)).errorCode());
+        JsonNode updated = ok(put(productPath), "{\"productName\":\"点数包\",\"purchaseLimit\":null}", admin);
+        assertTrue(updated.path("purchaseLimit").isNull());
+        assertNotNull(purchase.apply(2));
+
+        ok(put(productPath), "{\"productName\":\"点数包\",\"purchaseLimit\":1}", admin);
+        long otherUser = login(app, "13800000090").path("userId").asLong();
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            java.util.function.Function<Integer, Callable<Boolean>> buy = i -> () -> {
+                start.await();
+                try {
+                    payments.createManualShopOrder(app.getAppId(), otherUser, plans.get(i), true, null);
+                    return true;
+                } catch (com.lianpayhub.common.error.BusinessException ex) {
+                    assertEquals(com.lianpayhub.common.error.ErrorCode.PURCHASE_LIMIT_REACHED, ex.errorCode());
+                    return false;
+                }
+            };
+            Future<Boolean> a = pool.submit(buy.apply(0));
+            Future<Boolean> b = pool.submit(buy.apply(1));
+            start.countDown();
+            assertNotEquals(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void pointValidityResolvesAtPurchaseAndKeepsPermanentBatchesSpendable() throws Exception {
+        CreateAppResult app = app("points-validity", true);
+        String admin = ok(post("/admin/auth/login"),
+                "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
+        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"点数商城\",\"needMobileLogin\":true,"
+                + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\",\"pointValidityDays\":60}}", admin);
+        JsonNode buyer = login(app, "13800000086");
+        long userId = buyer.path("userId").asLong();
+        String token = buyer.path("accessToken").asText();
+
+        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"points-validity\",\"productName\":\"创作点数\","
+                + "\"productType\":\"AI_CREDITS\",\"displayGroup\":\"创作补给\","
+                + "\"pointValidityUnit\":\"MONTH\",\"pointValidityAmount\":30}", admin);
+        String productPath = "/admin/products/" + product.path("id").asLong();
+        String[] modes = {"PRODUCT", "APP", "PERMANENT", "HOUR"};
+        int[] amounts = {1000, 2000, 3000, 4000};
+        for (int i = 0; i < modes.length; i++) {
+            ObjectNode body = mapper.createObjectNode().put("planCode", "credits_" + i).put("planName", modes[i])
+                    .put("priceCents", 100).put("creditAmount", amounts[i]).put("pointValidityUnit", modes[i]);
+            if ("HOUR".equals(modes[i])) body.put("pointValidityAmount", 12);
+            ok(post(productPath + "/plans"), body.toString(), admin);
+        }
+        JsonNode catalog = ok(get("/api/purchase/catalog").param("appId", app.getAppId()), null, token).path("plans");
+        assertEquals(4, catalog.size());
+        assertEquals("创作补给", catalog.get(0).path("displayGroup").asText());
+        assertEquals("MONTH", catalog.get(0).path("pointValidityUnit").asText());
+        assertEquals(30, catalog.get(0).path("pointValidityAmount").asInt());
+        assertEquals("DAY", catalog.get(1).path("pointValidityUnit").asText());
+        assertEquals(60, catalog.get(1).path("pointValidityAmount").asInt());
+        assertEquals("PERMANENT", catalog.get(2).path("pointValidityUnit").asText());
+        assertEquals(12, catalog.get(3).path("pointValidityAmount").asInt());
+
+        java.util.List<ProductPlan> plans = products.detail(product.path("id").asLong()).getPlans();
+        java.util.List<com.lianpayhub.domain.payment.PaymentOrder> orders = new java.util.ArrayList<>();
+        for (int i = 0; i < plans.size(); i++) {
+            orders.add(payments.createManualShopOrder(app.getAppId(), userId, plans.get(i), true, "validity-" + i));
+        }
+        ok(put(productPath), "{\"productName\":\"创作点数\",\"displayGroup\":\"创作补给\","
+                + "\"pointValidityUnit\":\"DAY\",\"pointValidityAmount\":1}", admin);
+        for (int i = 0; i < orders.size(); i++) payments.markPaidByAdmin(orders.get(i).getId(), "point-validity-" + i, "admin");
+
+        for (int i = 0; i < orders.size(); i++) {
+            JsonNode order = ok(get("/api/purchase/orders/" + orders.get(i).getOrderNo()).param("appId", app.getAppId()), null, token);
+            JsonNode batch = order.path("pointBatch");
+            assertFalse(batch.path("expired").asBoolean());
+            LocalDateTime paid = LocalDateTime.parse(order.path("paidAt").asText());
+            if (i == 2) assertTrue(batch.path("expiresAt").isNull());
+            else {
+                LocalDateTime expected = i == 0 ? paid.plusMonths(30) : i == 1 ? paid.plusDays(60) : paid.plusHours(12);
+                assertEquals(expected, LocalDateTime.parse(batch.path("expiresAt").asText()));
+            }
+        }
+        points.adjust(userId, app.getAppId(), new BigDecimal("-7500"), "spend-purchased-batches", "test");
+        assertAmount("2500", jdbc.queryForObject(
+                "select remaining_points from ai_point_purchase_batch where order_id=?", BigDecimal.class, orders.get(2).getId()));
+    }
+
+    @Test
     void productAndPlanTogglesControlCheckoutAndPermanentAccessIsFulfilled() throws Exception {
         CreateAppResult app = app("permanent-shop", false);
         String admin = ok(post("/admin/auth/login"),
@@ -253,6 +408,29 @@ class PointBenefitIntegrationTest {
         String orderBody = "{\"planId\":" + planId + "}";
 
         ok(patch(planPath + "/status").param("status", "DISABLED"), null, admin);
+        JsonNode productList = ok(get("/admin/products").param("appId", app.getAppId()), null, admin);
+        assertEquals(3, productList.size());
+        assertEquals(product.path("id").asLong(), productList.get(0).path("id").asLong());
+        assertEquals("Shop", productList.get(0).path("appName").asText());
+        assertEquals("桌面版永久授权", productList.get(0).path("productName").asText());
+        assertEquals(1, productList.get(0).path("planCount").asInt(-1));
+        assertEquals(0, productList.get(1).path("planCount").asInt(-1));
+        app("permanent-target", false);
+        ObjectNode copyBody = mapper.createObjectNode().put("productCode", "copy")
+                .put("productName", "永久授权副本").put("productType", "PERMANENT_ACCESS").put("subtypeId", 2);
+        ok(post("/admin/products"), copyBody.put("appId", "permanent-target").toString(), admin);
+        JsonNode copy = ok(post("/admin/products"), copyBody.put("appId", app.getAppId()).toString(), admin);
+        String copyPath = "/admin/products/" + copy.path("id").asLong();
+        assertTrue(ok(get(copyPath), null, admin).path("appTransferAllowed").asBoolean());
+        String transfer = "{\"appId\":\"permanent-target\",\"productName\":\"永久授权副本\"}";
+        JsonNode moved = ok(put(copyPath), transfer, admin);
+        assertEquals("permanent-target", moved.path("appId").asText());
+        assertNotEquals("copy", moved.path("productCode").asText());
+        JsonNode targetProducts = ok(get("/admin/products").param("appId", "permanent-target"), null, admin);
+        assertEquals(2, targetProducts.size());
+        assertEquals(0, targetProducts.get(1).path("planCount").asInt(-1));
+        assertEquals(3, targetProducts.get(1).path("subtypeId").asInt(-1));
+        assertTrue(ok(get(productPath), null, admin).path("appTransferAllowed").asBoolean());
         assertEquals(0, ok(get("/api/purchase/catalog").param("appId", app.getAppId()), null, token).path("plans").size());
         assertNotEquals(0, request(post("/api/purchase/orders").param("appId", app.getAppId()), orderBody, token).path("code").asInt());
         ok(patch(planPath + "/status").param("status", "ENABLED"), null, admin);
@@ -266,11 +444,33 @@ class PointBenefitIntegrationTest {
         assertEquals("PERMANENT_ACCESS", offer.path("type").asText());
         assertFalse(offer.has("productCode"));
         JsonNode order = ok(post("/api/purchase/orders").param("appId", app.getAppId()), orderBody, token);
+        JsonNode orderedProduct = ok(get(productPath), null, admin);
+        assertTrue(orderedProduct.path("identityLocked").asBoolean());
+        assertFalse(orderedProduct.path("appTransferAllowed").asBoolean());
+        assertEquals(planId, orderedProduct.path("orderedPlanIds").get(0).asLong());
+        assertNotEquals(0, request(put(productPath), transfer, admin).path("code").asInt());
+        assertNotEquals(0, request(put(productPath), "{\"productName\":\"新名称\",\"productCode\":\"changed\"}",
+                admin).path("code").asInt());
+        assertNotEquals(0, request(put(productPath), "{\"productName\":\"新名称\",\"productType\":\"FEATURE\"}",
+                admin).path("code").asInt());
+        assertNotEquals(0, request(put(planPath), "{\"planName\":\"新方案\",\"planCode\":\"changed\",\"priceCents\":2000}",
+                admin).path("code").asInt());
+        assertEquals(2000, ok(put(planPath), "{\"planName\":\"新方案\",\"priceCents\":2000,\"purchaseLimit\":3}", admin)
+                .path("priceCents").asInt());
+        assertEquals("新名称", ok(put(productPath), "{\"productName\":\"新名称\",\"purchaseLimit\":4}", admin)
+                .path("productName").asText());
+        long draftPlanId = ok(post(productPath + "/plans"),
+                "{\"planName\":\"草稿\",\"planCode\":\"draft\",\"priceCents\":2500}", admin).path("id").asLong();
+        String draftPlanPath = "/admin/products/plans/" + draftPlanId;
+        assertEquals("renamed-draft", ok(put(draftPlanPath),
+                "{\"planName\":\"草稿\",\"planCode\":\"renamed-draft\",\"priceCents\":2500}", admin).path("planCode").asText());
         assertTrue(order.path("permanentMembership").asBoolean());
         assertTrue(order.path("manualShopOrder").asBoolean());
         assertFalse(order.hasNonNull("manualPaymentReportedAt"));
         String orderNo = order.path("orderNo").asText();
         long orderId = payments.publicOrder(orderNo).getId();
+        assertEquals(1900, payments.publicOrder(orderNo).getAmountCents());
+        assertEquals("永久授权", payments.publicOrder(orderNo).getShopPlanName());
         String reportPath = "/api/purchase/orders/" + orderNo + "/report-payment";
         String otherToken = login(app, "13800000076").path("accessToken").asText();
         assertNotEquals(0, request(post(reportPath).param("appId", app.getAppId()), null, otherToken).path("code").asInt());
@@ -294,6 +494,8 @@ class PointBenefitIntegrationTest {
         payments.closeExpiredOrders();
         assertEquals("PENDING", payments.publicOrder(orderNo).getPayStatus().name());
         assertEquals("CANCELLED", payments.publicOrder(unreportedOrder).getPayStatus().name());
+        assertEquals("EXPIRED", ok(get("/api/purchase/orders/" + unreportedOrder)
+                .param("appId", app.getAppId()), null, otherToken).path("closureStatus").asText());
         assertNotEquals(0, request(post("/api/purchase/orders").param("appId", app.getAppId()), orderBody, token).path("code").asInt());
         payments.markPaidByAdmin(orderId, "permanent-paid", "admin");
         ok(patch(planPath + "/status").param("status", "DISABLED"), null, admin);
@@ -309,6 +511,55 @@ class PointBenefitIntegrationTest {
         ok(delete(planPath), null, admin);
         assertTrue(ok(get(productPath), null, admin).path("subtypeLocked").asBoolean());
         assertNotEquals(0, request(delete(productPath), null, admin).path("code").asInt());
+    }
+
+    @Test
+    void draftCatalogIdentityCanChangeWithCompatiblePlans() throws Exception {
+        app("draft-catalog", false);
+        app("draft-target", false);
+        String admin = ok(post("/admin/auth/login"),
+                "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
+        long productId = ok(post("/admin/products"),
+                "{\"appId\":\"draft-catalog\",\"productCode\":\"old-code\",\"productName\":\"草稿商品\",\"productType\":\"OTHER\"}",
+                admin).path("id").asLong();
+        String productPath = "/admin/products/" + productId;
+        long planId = ok(post(productPath + "/plans"),
+                "{\"planCode\":\"old-plan\",\"planName\":\"草稿方案\",\"priceCents\":1900}", admin).path("id").asLong();
+        String planPath = "/admin/products/plans/" + planId;
+        ObjectNode page = mapper.createObjectNode().put("appId", "draft-catalog").put("pageSlug", "draft")
+                .put("title", "测试").put("layoutType", "CARD_GRID")
+                .put("defaultProductCode", "old-code").put("defaultPlanCode", "old-plan");
+        long pageId = ok(post("/admin/purchase-pages"), page.toString(), admin).path("id").asLong();
+        String pagePath = "/admin/purchase-pages/" + pageId;
+        long meteredId = ok(post("/admin/products"),
+                "{\"appId\":\"draft-catalog\",\"productName\":\"空间容量\",\"productType\":\"METERED_RECHARGE\"}",
+                admin).path("id").asLong();
+        ok(post("/admin/products/" + meteredId + "/plans"),
+                "{\"planCode\":\"storage\",\"planName\":\"容量方案\",\"priceCents\":1900}", admin);
+        assertEquals(1, ok(get("/public/purchase-pages/draft"), null, null).path("products").size());
+        JsonNode draft = ok(get(productPath), null, admin);
+        assertFalse(draft.path("identityLocked").asBoolean());
+        assertFalse(draft.path("appTransferAllowed").asBoolean());
+        assertNotEquals(0, request(put(productPath),
+                "{\"productName\":\"草稿商品\",\"productType\":\"AI_CREDITS\"}", admin).path("code").asInt());
+        JsonNode renamed = ok(put(productPath),
+                "{\"productName\":\"草稿商品\",\"productCode\":\"new-code\",\"productType\":\"FEATURE\",\"subtypeId\":12}", admin);
+        assertEquals("FEATURE", renamed.path("productType").asText());
+        assertEquals(12, renamed.path("subtypeId").asInt());
+        assertEquals("new-code", renamed.path("productCode").asText());
+        assertEquals("new-plan", ok(put(planPath),
+                "{\"planCode\":\"new-plan\",\"planName\":\"草稿方案\",\"priceCents\":1900}", admin).path("planCode").asText());
+        JsonNode updatedPage = ok(get(pagePath), null, admin);
+        assertEquals("new-code", updatedPage.path("defaultProductCode").asText());
+        assertEquals("new-plan", updatedPage.path("defaultPlanCode").asText());
+        assertNotEquals(0, request(put(productPath),
+                "{\"productName\":\"草稿商品\",\"appId\":\"draft-target\"}", admin).path("code").asInt());
+        page.remove("defaultProductCode");
+        page.remove("defaultPlanCode");
+        ok(put(pagePath), page.toString(), admin);
+        assertTrue(ok(get(productPath), null, admin).path("appTransferAllowed").asBoolean());
+        ok(put(productPath), "{\"productName\":\"草稿商品\",\"appId\":\"draft-target\"}", admin);
+        assertEquals("draft-target", ok(get(productPath), null, admin).path("plans").get(0).path("appId").asText());
     }
 
     private CreateAppResult app(String appId, boolean isolated) {
