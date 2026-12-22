@@ -29,7 +29,7 @@
         <dl>
           <div><dt>当前会员</dt><dd id="membership"></dd></div>
           <div id="account-expiry-row" hidden><dt>会员到期</dt><dd id="account-expiry"></dd></div>
-          <div><dt>可用 AI 点数</dt><dd id="balance"></dd></div>
+          <div><dt>可用 AI 点数</dt><dd><button id="balance" type="button" aria-haspopup="dialog" aria-controls="point-balance-dialog" aria-label="查看可用 AI 点数明细">—</button></dd></div>
         </dl>
       </section>
     </div>
@@ -62,7 +62,11 @@
         <p id="pending-order-note" role="status" hidden></p>
         <p id="order-result" hidden></p>
         <dl id="order-details"></dl>
-        <p id="order-number"></p>
+        <div class="order-reference">
+          <p id="order-number"></p>
+          <button id="copy-order" class="secondary" type="button" aria-label="复制订单号" title="复制订单号"></button>
+          <span id="copy-feedback" class="visually-hidden" role="status"></span>
+        </div>
         <div class="order-actions">
           <a id="pay-link" class="action-link" rel="noreferrer" hidden>继续付款</a>
           <a id="order-repurchase" class="action-link" hidden>重新选择套餐</a>
@@ -70,8 +74,6 @@
           <button id="cancel-order" class="secondary" type="button" hidden>取消订单</button>
           <button id="refresh" class="secondary" type="button">刷新状态</button>
           <button id="preview-pay" class="secondary" type="button" hidden>模拟到账</button>
-          <button id="copy-order" class="secondary" type="button">复制订单号</button>
-          <span id="copy-feedback" class="visually-hidden" role="status"></span>
           <a id="order-manual-link" href="#manual-payment" hidden>付款指引</a>
           <a id="order-support" target="_blank" rel="noopener noreferrer" hidden>联系客服</a>
           <a class="order-history-link" href="#history">购买记录</a>
@@ -119,6 +121,18 @@
       </nav>
     </section>
   </main>
+  <dialog id="point-balance-dialog" aria-labelledby="point-balance-title">
+    <header class="point-balance-header">
+      <div><h2 id="point-balance-title">AI 点数明细</h2><small id="point-balance-preview" hidden>示例数据</small></div>
+      <form method="dialog"><button class="secondary" autofocus>关闭</button></form>
+    </header>
+    <p id="point-balance-status" role="status"></p>
+    <button id="point-balance-retry" class="secondary" type="button" hidden>重试</button>
+    <table id="point-balance-table" class="point-balance-table" hidden>
+      <thead><tr><th scope="col">来源</th><th scope="col">总点数</th><th scope="col">剩余点数</th></tr></thead>
+      <tbody id="point-balance-groups"></tbody>
+    </table>
+  </dialog>
   <dialog id="payment-method-dialog" aria-labelledby="payment-method-title">
     <form method="dialog">
       <h2 id="payment-method-title">选择付款方式</h2>

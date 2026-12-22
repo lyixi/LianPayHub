@@ -197,7 +197,7 @@ public class ProductAdminService {
 
     private void applyPointBenefits(ProductInfo product, PointBenefits benefits) {
         if (benefits == null) return;
-        if (!product.getProductType().isMembership() || benefits.welcome != null)
+        if (!product.getProductType().isMembership() || benefits.welcome != null || benefits.term("welcome") != null)
             throw new BusinessException(ErrorCode.BAD_REQUEST, "仅会员商品可设置定期领取点数");
         product.setPointBenefits(benefits);
     }

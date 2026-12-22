@@ -31,6 +31,8 @@ let storefront;
 let dismissedOrder;
 const pendingRequests = new Map(Object.entries(savedSession.pendingRequests || {}));
 const previewOrders = new Map();
+const previewPointDetails = preview ? examplePointDetails() : null;
+let pointDetailsRevision = 0;
 const pendingOrderMessage = '此方案已有待处理订单，请先处理原订单。';
 const activeOrders = data => preview ? [...previewOrders.values()].filter(item => item.payStatus === 'PENDING')
   : data?.activeOrders ?? data?.pendingBrowserOrders ?? [];
@@ -127,6 +129,7 @@ function expireSession() {
   byId('status').hidden = true;
   byId('plans').replaceChildren();
   byId('payment-method-dialog').close();
+  byId('point-balance-dialog').close();
   for (const id of ['account', 'order', 'shop-nav', 'shop-history-jump', 'manual-payment', 'pay-link']) byId(id).hidden = true;
   showCatalogNotice('购买会话已过期', '请回到 APP，重新打开购买页。', orderNo);
   if (orderNo || byId('history-list').childElementCount) {
@@ -225,10 +228,100 @@ function renderAccount(data) {
   byId('account-expiry').textContent = expiry.slice(0, 10);
   byId('account-expiry').title = expiry;
   byId('account-expiry-row').hidden = !expiry;
-  const balance = data.balancePoints ?? (preview ? 0 : null);
-  byId('balance').textContent = balance == null ? '—' : pointAmount.format(balance);
+  renderPointBalance(previewPointDetails?.balancePoints ?? data.balancePoints);
   byId('account').hidden = false;
 }
+
+function renderPointBalance(balance) {
+  const button = byId('balance');
+  const amount = balance == null ? '—' : pointAmount.format(balance);
+  button.textContent = amount;
+  button.setAttribute('aria-label', '查看可用 AI 点数明细' + (balance == null ? '' : '，' + amount + ' 点'));
+}
+
+function examplePointDetails() {
+  const now = new Date();
+  const dated = (name, status, hours, totalPoints, remainingPoints) => {
+    const expiresAt = new Date(now.getTime() + hours * 3600_000).toISOString();
+    return {name, status, expiresAt, totalPoints, remainingPoints};
+  };
+  const groups = [
+    {name: '永久点数', status: 'PERMANENT', totalPoints: 4800, remainingPoints: 2650.5},
+    dated('创作补给包', 'ACTIVE', 6, 3000, 1850.5),
+    dated('每日领取点数', 'ACTIVE', 192, 150.25, 80.25),
+    dated('每周领取点数', 'ACTIVE', 192, 300, 300),
+    dated('新用户赠点', 'ACTIVE', 8544, 300, 300),
+    dated('每月领取点数', 'USED', 360, 1000, 0),
+    dated('每日领取点数', 'EXPIRED', -72, 150, 0)
+  ];
+  return {balancePoints: groups.reduce((total, group) => total + group.remainingPoints, 0),
+    asOf: now.toISOString(), groups};
+}
+
+function expiryCountdown(expiresAt, asOf) {
+  const timestamp = value => Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + 'Z');
+  const remaining = timestamp(expiresAt) - timestamp(asOf);
+  if (remaining <= 0) return '不足 1 分钟';
+  const minutes = Math.ceil(remaining / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  return days ? days + ' 天' + (hours ? ' ' + hours + ' 小时' : '') : hours ? hours + ' 小时' : minutes + ' 分钟';
+}
+
+function renderPointBalanceGroups(data) {
+  const items = data.groups.map(group => {
+    const row = node('tr', '');
+    row.className = 'point-balance-row';
+    if (group.status === 'USED' || group.status === 'EXPIRED') row.classList.add('is-closed');
+    const period = node('th', '');
+    period.scope = 'row';
+    const title = group.name || (group.status === 'PERMANENT' ? '永久点数' : group.expiryDate + ' 到期');
+    let note = '永久有效';
+    if (group.status === 'EXPIRED') note = '已到期';
+    else if (group.expiresAt) {
+      const countdown = expiryCountdown(group.expiresAt, data.asOf);
+      const prefix = group.status === 'USED' ? '已用完 · ' : '';
+      note = prefix + countdown + '后到期';
+    }
+    const validity = node('small', note);
+    if (group.expiresAt) validity.title = displayDate(group.expiresAt);
+    period.append(node('strong', title), validity);
+    row.append(period, node('td', pointAmount.format(group.totalPoints)),
+      node('td', pointAmount.format(group.remainingPoints)));
+    return row;
+  });
+  byId('point-balance-groups').replaceChildren(...items);
+  byId('point-balance-table').hidden = false;
+}
+
+async function loadPointBalances() {
+  const dialog = byId('point-balance-dialog');
+  const revision = ++pointDetailsRevision;
+  const status = byId('point-balance-status');
+  const retry = byId('point-balance-retry');
+  status.textContent = '正在读取点数…';
+  retry.hidden = true;
+  byId('point-balance-table').hidden = true;
+  byId('point-balance-groups').replaceChildren();
+  try {
+    const data = previewPointDetails || await request('/point-balances');
+    if (!dialog.open || revision !== pointDetailsRevision) return;
+    renderPointBalance(data.balancePoints);
+    renderPointBalanceGroups(data);
+    status.textContent = '';
+  } catch (error) {
+    if (!dialog.open || revision !== pointDetailsRevision) return;
+    status.textContent = error.message;
+    retry.hidden = !token;
+  }
+}
+
+byId('balance').addEventListener('click', () => {
+  byId('point-balance-preview').hidden = !preview;
+  byId('point-balance-dialog').showModal();
+  void loadPointBalances();
+});
+byId('point-balance-retry').addEventListener('click', loadPointBalances);
 
 async function load() {
   if (!preview && !/^[a-f0-9]{64}$/.test(token)) {
@@ -360,7 +453,13 @@ async function load() {
         if (pointsPlan) {
           const quantity = quantityIsName ? heading : node('p', '');
           quantity.classList.add('plan-point-quantity');
-          quantity.replaceChildren(node('span', pointAmount.format(plan.points)), node('small', 'P'));
+          const formattedPoints = pointAmount.format(plan.points);
+          const value = node('span', '');
+          value.className = 'plan-point-value';
+          value.style.setProperty('--point-value-length', formattedPoints.length + .65);
+          value.append(node('span', formattedPoints), node('small', 'P'));
+          quantity.toggleAttribute('data-long-amount', formattedPoints.length >= 9);
+          quantity.replaceChildren(value);
           details.append(quantity);
           if (!quantityIsName) details.append(heading);
         } else {
@@ -513,6 +612,16 @@ function setOrderExpanded(expanded) {
   updateOrderAction();
 }
 
+function toggleOrderDetails() {
+  const card = byId('order');
+  const expanding = byId('order-panel').hidden;
+  const previousTop = card.getBoundingClientRect().top;
+  setOrderExpanded(expanding);
+  if (expanding && card.getBoundingClientRect().top < previousTop - 2) {
+    card.scrollIntoView({block: 'start'});
+  }
+}
+
 function updateOrderAction() {
   const toggle = byId('order-toggle');
   const expanded = toggle.getAttribute('aria-expanded') === 'true';
@@ -545,21 +654,23 @@ function choosePayment(plan, mode, button) {
   const confirm = byId('payment-method-confirm');
   const title = byId('payment-method-title');
   const error = byId('payment-method-error');
+  const packageTitle = plan.type === 'AI_CREDITS' ? pointPackageTitle(plan.name, plan.points) : '';
   function showGuide() {
     options.hidden = true;
     guide.hidden = false;
     confirm.hidden = false;
-    title.textContent = '人工付款';
+    title.textContent = packageTitle || '人工付款';
     byId('manual-dialog-instructions').textContent = storefront.manualPaymentInstructions;
     setSupportLink('manual-support');
     if (dialog.open) confirm.focus();
   }
   error.hidden = true;
-  title.textContent = '选择付款方式';
+  title.textContent = packageTitle || '选择付款方式';
   options.hidden = !mode;
   guide.hidden = true;
   confirm.hidden = true;
-  byId('payment-method-summary').textContent = plan.name + ' · ' + catalogMoney(plan.priceCents);
+  byId('payment-method-summary').textContent = packageTitle ? catalogMoney(plan.priceCents)
+    : plan.name + ' · ' + catalogMoney(plan.priceCents);
   if (!mode) showGuide();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   dialog.querySelector('form').onsubmit = event => {
@@ -686,6 +797,15 @@ function orderStatus(state) {
   return labels[state] || state;
 }
 
+function pointPackageTitle(name, points) {
+  return name?.trim() || (points == null ? 'AI 点数包' : 'AI 点数包 · ' + pointAmount.format(points) + ' 点');
+}
+
+function purchaseOrderTitle(data, fallback) {
+  return data.points != null || data.type === 'AI_CREDITS' ? pointPackageTitle(data.shopPlanName, data.points)
+    : data.shopPlanName || fallback;
+}
+
 function orderEntitlement(data) {
   if (data.points != null) return pointAmount.format(data.points) + ' 点';
   if (data.permanentMembership) return '永久授权';
@@ -738,11 +858,11 @@ function showOrder(data) {
   const panel = byId('order');
   panel.hidden = dismissedOrder === data.orderNo;
   panel.dataset.live = String(['PENDING', 'CONFIRMING', 'REVIEW'].includes(state));
-  byId('order-title').textContent = data.shopPlanName || '订单详情';
+  byId('order-title').textContent = purchaseOrderTitle(data, '订单详情');
   byId('order-preview-price').textContent = catalogMoney(data.amountCents);
   const previewNote = byId('order-preview-note');
   previewNote.textContent = confirmationTimedOut ? '可刷新状态确认结果' :
-    state === 'CONFIRMING' ? '无需重复支付' : state === 'REVIEW' ? '已收到付款通知' : '';
+    state === 'REVIEW' ? '已收到付款通知' : '';
   previewNote.hidden = !previewNote.textContent;
   byId('order-dismiss').hidden = state !== 'PAID';
   byId('order-state').textContent = orderStatus(state);
@@ -929,7 +1049,7 @@ async function loadHistory(page = historyPage) {
       button.className = 'history-order';
       button.dataset.orderNo = item.orderNo;
       button.setAttribute('aria-expanded', 'false');
-      button.append(node('strong', item.shopPlanName || orderEntitlement(item)),
+      button.append(node('strong', purchaseOrderTitle(item, orderEntitlement(item))),
         node('span', [item.simulated && '模拟', orderStatus(orderState(item)), catalogMoney(item.amountCents)].filter(Boolean).join(' · ')),
         node('small', [displayDate(item.createdAt), item.orderNo].filter(Boolean).join(' · ')));
       const panel = node('div', '');
@@ -1142,9 +1262,11 @@ async function submit(planId, mode, button, modalButton) {
   }
 }
 
-byId('order-toggle').addEventListener('click', event => {
-  const expanded = event.currentTarget.getAttribute('aria-expanded') === 'true';
-  setOrderExpanded(!expanded);
+byId('order-toggle').addEventListener('click', toggleOrderDetails);
+byId('order').addEventListener('click', event => {
+  if (!byId('payment-order-view').hidden || event.target.closest('button, a, input, select, textarea, label') ||
+      window.getSelection()?.toString()) return;
+  toggleOrderDetails();
 });
 byId('order-continue').addEventListener('click', () => byId('pay-link').click());
 byId('order-dismiss').addEventListener('click', () => {

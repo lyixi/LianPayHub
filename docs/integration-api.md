@@ -478,9 +478,9 @@ APP 账号和后台管理员账号每累计 5 次错误密码，依次冻结 15�
 
 #### 默认赠点和周期领取
 
-- **APP 管理 → 编辑 APP → AI 点数** 配置 APP 单独账号或 APP 专属点数的默认权益。**会员权益 → 会员配置** 配置账号共享点数的默认权益。默认额度留空或填 0 表示关闭。
-- 新用户赠点随首次创建账号自动到账。同一全局账号首次绑定使用 APP 专属点数的应用时，可领取该 APP 的新人赠点；已有账号和已有 APP 绑定无需补发。新用户赠点与周期领取入账后可继续使用，购买点数仍使用商城配置的有效期。
-- 会员商品的「点数权益」默认折叠。日、周、月分别配置，留空表示继承对应点数使用范围的默认额度，0 表示覆盖为关闭。根据有效会员关联的已支付商品计算覆盖。同一点数使用范围内如有多个有效商品覆盖同一周期，取其中最高的配置额度。待支付或过期会员使用默认额度。
+- **会员权益 → 会员配置** 设置全局默认。**APP 管理 → 编辑 APP → AI 点数 → 点数权益** 覆盖当前 APP，无论点数使用范围是账号共享还是 APP 专属。会员商品的「点数权益」覆盖日、周、月领取规则。额度、显示名称和有效期可分别留空继承上一级，额度填 0 关闭。全局额度留空时默认关闭。
+- 新用户赠点按「全局 → APP」在首次创建账号时发放。同一全局账号首次绑定使用 APP 专属点数的应用时，也可领取该 APP 的新人赠点。日、周、月领取按「全局 → APP → 生效会员商品」计算。多个生效商品设置了同一周期的额度时，取最高的显式额度，并使用该商品设置的名称和有效期；同额按商品 ID 从小到大取第一个。没有商品设置额度时，第一个配置名称或有效期的商品可覆盖对应字段。
+- 有效期从发放时按天、月或年加算。未配置时，新用户赠点默认 1 年，日、周、月领取均默认 1 个月。点数批次保存发放时的名称和到期时间。购买点数按所购方案有效期计算。
 - 日、周、月独立领取，每个账号在同一点数使用范围内每周期最多领取一次。按北京时间零点切换，周一开启新一周，每月 1 日开启新月份。同周期已领取后，购买会员或调整配置不会再发一笔。账号共享点数在不同 APP 查询和领取时使用同一记录。
 
 `GET /api/ai/points/benefits?appId=1003` 返回三个周期的状态。`POST /api/ai/points/benefits/daily/claim?appId=1003` 不传请求体，返回指定周期状态。两者均使用该 APP 的登录访问令牌。周期参数为 `daily`、`weekly` 或 `monthly`。
@@ -494,13 +494,16 @@ APP 账号和后台管理员账号每累计 5 次错误密码，依次冻结 15�
     "periodStart": "2026-12-14",
     "nextAt": "2026-12-15T00:00:00+08:00",
     "points": 1.25,
+    "name": "每日领取点数",
+    "validityAmount": 1,
+    "validityUnit": "MONTH",
     "claimedPoints": 1.25,
     "claimable": false
   }
 }
 ```
 
-`points` 是当前配置计算出的额度，`claimedPoints` 是本周期实际入账，未领取时为 `null`。额度为零或本周期已领取时，POST 返回当前状态，无新增入账。同周期重试不会重复发放。领取后可刷新 `GET /api/ai/points` 获取余额和 `/api/ai/points/transactions` 获取流水。赠点与领取的流水事项分别为 `POINT_BENEFIT_WELCOME`、`POINT_BENEFIT_DAILY`、`POINT_BENEFIT_WEEKLY`、`POINT_BENEFIT_MONTHLY`。
+`points`、`name`、`validityAmount`、`validityUnit` 是当前生效规则。`validityUnit` 取 `DAY`、`MONTH` 或 `YEAR`。`claimedPoints` 是本周期实际入账，未领取时为 `null`。额度为零或本周期已领取时，POST 返回当前状态，无新增入账。同周期重试不会重复发放。领取后可刷新 `GET /api/ai/points` 获取余额和 `/api/ai/points/transactions` 获取流水。赠点与领取的流水事项分别为 `POINT_BENEFIT_WELCOME`、`POINT_BENEFIT_DAILY`、`POINT_BENEFIT_WEEKLY`、`POINT_BENEFIT_MONTHLY`。
 
 后台 `POST /admin/ai-points/grant` 的 `points` 与 `POST /admin/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
 
@@ -1336,4 +1339,6 @@ APP 商城的商品类型使用 `VIP`（订阅会员）、`PERMANENT_ACCESS`（�
 3. `data.expiresIn` 单位为秒，当前为 `900`。凭证绑定账号与 APP，服务端存储其哈希，有效期内可重复使用。客户端只显示打开商城的入口，避免把完整链接写入日志、埋点或剪贴板。访问令牌与刷新令牌都留在客户端。同一个浏览器标签页可以在凭证有效期内刷新恢复。新标签页或凭证过期时，从 APP 重新申请链接，已创建的订单仍可在购买记录查到。如果 APP 登录已失效，先按登录续期流程恢复。
 4. 网页加载当前 APP 的会员、点数套餐和购买记录。以服务端订单状态确认到账。人工收款订单由管理员在交易管理中确认，网页返回前台会查询当前订单，发起网页支付后也会短时查询，确认到账后自动更新权益。APP 回到前台时可调用 `GET /api/user/profile` 刷新会员和点数。
 5. APP 可用登录令牌调用 `GET /api/purchase/orders?appId=1003&page=0&size=20` 查看商城订单，或调用 `GET /api/purchase/point-batches?appId=1003&page=0&size=20` 查看当前点数使用范围内的购买批次。批次包含 `orderNo`、`grantedPoints`、`remainingPoints` 和 `expiresAt`。
+
+商城网页使用购买会话的 `X-Purchase-Session` 调用 `GET /public/account-purchase/point-balances` 查看点数明细。结果包含可用余额和 `groups`。永久点数汇总为一行，限时点数按批次返回，即使到期时间相同也分开列出。每行返回名称 `name`、来源 `source`（`PERMANENT`、`PURCHASE`、`WELCOME`、`DAILY`、`WEEKLY`、`MONTHLY`）、总点数、剩余点数、状态及到期时间。点数包使用下单时保存的方案名称，赠点和领取使用入账时生效的权益名称与到期时间。此前已按永久发放的权益点数继续计入永久点数。扣点优先使用最早到期的批次，已到期的批次不计入可用余额。
 6. `GET /api/user/profile` 返回当前会员和 AI 点数摘要。会员状态包含类型、等级、范围和到期时间。`GET /api/ai/points` 和流水接口按 APP 配置的点数使用范围读取。购买点数从确认支付开始计有效期，余额即时排除已过期的点数。

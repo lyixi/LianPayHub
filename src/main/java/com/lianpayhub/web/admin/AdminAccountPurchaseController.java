@@ -51,7 +51,11 @@ public class AdminAccountPurchaseController {
             if (pointValidityDays != null) app.setPointValidityDays(pointValidityDays);
             if (independentPointWallet != null) app.setIndependentPointWallet(independentPointWallet);
             if (sharedMembership != null) app.setSharedMembership(sharedMembership);
-            if (pointBenefits != null) app.setPointBenefits(pointBenefits);
+            if (pointBenefits != null) {
+                if (pointBenefits.terms == null && app.getPointBenefits() != null)
+                    pointBenefits.terms = app.getPointBenefits().terms;
+                app.setPointBenefits(pointBenefits);
+            }
             if (manualPaymentInstructions != null) app.setManualPaymentInstructions(manualPaymentInstructions);
             if (supportUrl != null) app.setPurchaseSupportUrl(supportUrl);
         }

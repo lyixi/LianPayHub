@@ -16,6 +16,7 @@ import com.lianpayhub.domain.user.UserInfo;
 import com.lianpayhub.repository.*;
 import com.lianpayhub.security.AppUserPrincipal;
 import com.lianpayhub.service.ai.AiPointService;
+import com.lianpayhub.service.ai.AiPointBalanceDetails;
 import com.lianpayhub.service.app.AppService;
 import com.lianpayhub.service.member.MemberService;
 import com.lianpayhub.service.member.MemberStatusResult;
@@ -370,6 +371,15 @@ public class AccountPurchaseController {
         Boolean permanent = type == null ? null : Boolean.valueOf(type == ProductType.PERMANENT_ACCESS);
         return ApiResponse.ok(payments.shopOrders(session.appId, session.userId, pointsOrder, permanent, status, page, size)
                 .map(PublicPaymentOrderResult::new));
+    }
+
+    @GetMapping("/public/account-purchase/point-balances")
+    public ApiResponse<AiPointBalanceDetails> pointBalances(
+            @RequestHeader(value = "X-Purchase-Session", required = false) String token,
+            HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        Session session = session(token);
+        return ApiResponse.ok(points.balanceDetails(session.userId, session.appId));
     }
 
     @GetMapping("/api/purchase/point-batches")

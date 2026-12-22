@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import javax.persistence.Column;
 import javax.persistence.EntityManager;
+import javax.validation.Validator;
 import org.springframework.stereotype.Service;
 import com.lianpayhub.config.DefaultAdminProperties;
 import com.lianpayhub.service.product.ProductAdminService;
@@ -56,14 +57,17 @@ public class ConfigurationTransferService {
     private final DefaultAdminProperties adminProperties;
     private final WebsiteContentRevision websiteRevision;
     private final ProductAdminService productAdmin;
+    private final Validator validator;
 
     public ConfigurationTransferService(EntityManager em, ObjectMapper mapper, DefaultAdminProperties adminProperties,
-                                        WebsiteContentRevision websiteRevision, ProductAdminService productAdmin) {
+                                        WebsiteContentRevision websiteRevision, ProductAdminService productAdmin,
+                                        Validator validator) {
         this.em = em;
         this.mapper = mapper;
         this.adminProperties = adminProperties;
         this.websiteRevision = websiteRevision;
         this.productAdmin = productAdmin;
+        this.validator = validator;
     }
 
     @Transactional(readOnly = true)
@@ -238,7 +242,11 @@ public class ConfigurationTransferService {
             String name = field.getName();
             if (pointBenefitField(section, field)) {
                 fields.add(name);
-                validatePointBenefit(row.get(name), field.getType() == PointBenefits.class);
+                if (field.getType() == PointBenefits.Terms.class) {
+                    validatePointTerms(row.get(name), false);
+                } else {
+                    validatePointBenefit(row.get(name), field.getType() == PointBenefits.class);
+                }
                 continue;
             }
             if (column == null) continue;
@@ -310,7 +318,7 @@ public class ConfigurationTransferService {
     }
 
     private boolean pointBenefitField(Section section, Field field) {
-        return field.getType() == PointBenefits.class || (section.type == ProductInfo.class
+        return field.getType() == PointBenefits.class || field.getType() == PointBenefits.Terms.class || (section.type == ProductInfo.class
                 && Arrays.asList("pointDaily", "pointWeekly", "pointMonthly").contains(field.getName()));
     }
 
@@ -375,6 +383,10 @@ public class ConfigurationTransferService {
         if (group) {
             if (!value.isObject()) fail("Invalid point benefits");
             value.fields().forEachRemaining(field -> {
+                if ("terms".equals(field.getKey())) {
+                    validatePointTerms(field.getValue(), true);
+                    return;
+                }
                 if (!Arrays.asList("welcome", "daily", "weekly", "monthly").contains(field.getKey()))
                     fail("Unknown point benefit: " + field.getKey());
                 validatePointBenefit(field.getValue(), false);
@@ -384,6 +396,18 @@ public class ConfigurationTransferService {
             java.math.BigDecimal amount = value.decimalValue().stripTrailingZeros();
             if (amount.signum() < 0 || amount.scale() > 6 || (long) amount.precision() - amount.scale() > 12)
                 fail("Invalid point amount");
+        }
+    }
+
+    private void validatePointTerms(JsonNode value, boolean allowWelcome) {
+        if (value == null || value.isNull()) return;
+        if (!value.isObject()) fail("Invalid point benefit terms");
+        try {
+            PointBenefits.Terms terms = mapper.treeToValue(value, PointBenefits.Terms.class);
+            if (!validator.validate(terms).isEmpty() || (!allowWelcome && terms.welcome != null))
+                fail("Invalid point benefit terms");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            fail("Invalid point benefit terms");
         }
     }
 

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lianpayhub.domain.app.AppType;
 import com.lianpayhub.domain.product.ProductPlan;
+import com.lianpayhub.service.ai.AiPointBalanceDetails;
 import com.lianpayhub.service.ai.AiPointService;
 import com.lianpayhub.service.ai.PointBenefitService;
 import com.lianpayhub.service.app.AppService;
@@ -13,6 +14,7 @@ import com.lianpayhub.service.app.CreateAppResult;
 import com.lianpayhub.service.payment.PaymentService;
 import com.lianpayhub.service.product.ProductAdminService;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.Year;
 import java.time.YearMonth;
@@ -58,10 +60,15 @@ class PointBenefitIntegrationTest {
         String admin = ok(post("/admin/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
         ok(put("/admin/ai-points/benefit-defaults"),
-                "{\"welcome\":1.25,\"daily\":0.25,\"weekly\":2,\"monthly\":3}", admin);
+                "{\"welcome\":1.25,\"daily\":0.25,\"weekly\":2,\"monthly\":3,"
+                        + "\"terms\":{\"weekly\":{\"name\":\"每周补给\",\"validityAmount\":14,\"validityUnit\":\"DAY\"}}}", admin);
+        ok(put("/admin/apps/" + shared.getId()), "{\"appName\":\"Benefits Shared\",\"needMobileLogin\":true,"
+                + "\"purchase\":{\"pointBenefits\":{\"terms\":{\"monthly\":{\"name\":\"APP 月度补给\","
+                + "\"validityAmount\":2,\"validityUnit\":\"MONTH\"}}}}}", admin);
         ok(put("/admin/apps/" + local.getId()), "{\"appName\":\"Benefits Local\",\"needMobileLogin\":true,"
                 + "\"singleAppAccount\":true,\"purchase\":{\"pointBenefits\":{\"welcome\":5,\"daily\":6}}}", admin);
 
+        LocalDateTime beforeSignup = LocalDateTime.now();
         JsonNode login = login(shared, "13800000074");
         JsonNode secondLogin = login(other, "13800000074");
         JsonNode localLogin = login(local, "13800000074");
@@ -69,6 +76,11 @@ class PointBenefitIntegrationTest {
         assertEquals(user, secondLogin.path("userId").asLong());
         assertNotEquals(user, localLogin.path("userId").asLong());
         assertAmount("1.25", points.balance(user, shared.getAppId()));
+        AiPointBalanceDetails.Group welcome = points.balanceDetails(user, shared.getAppId()).groups.get(1);
+        assertEquals("WELCOME", welcome.source);
+        assertEquals("新用户赠点", welcome.name);
+        assertFalse(welcome.expiresAt.isBefore(beforeSignup.plusYears(1).minusSeconds(1)));
+        assertFalse(welcome.expiresAt.isAfter(LocalDateTime.now().plusYears(1)));
         assertAmount("5", points.balance(localLogin.path("userId").asLong(), local.getAppId()));
         login(shared, "13800000074");
         assertAmount("1.25", points.balance(user, shared.getAppId()));
@@ -82,17 +94,20 @@ class PointBenefitIntegrationTest {
 
         JsonNode product = ok(post("/admin/products"), "{\"appId\":\"benefits-shared\",\"productCode\":\"vip\","
                 + "\"productName\":\"VIP\",\"productType\":\"VIP\",\"fulfillmentType\":\"MEMBERSHIP_DURATION\","
-                + "\"pointBenefits\":{\"daily\":4.125,\"weekly\":0}}", admin);
+                + "\"pointBenefits\":{\"daily\":4.125,\"weekly\":0,\"terms\":{\"daily\":{\"name\":\"会员每日补给\"}}}}", admin);
         long productId = product.path("id").asLong();
         ProductPlan plan = products.createPlan(productId, "month", "月付", 100, null,
                 30, null, null, null, 0, null, null, null, null, null, null, null, null, null);
         com.lianpayhub.domain.payment.PaymentOrder order = payments.createManualShopOrder(shared.getAppId(), user, plan, false, "membership-benefits");
         assertAmount("0.25", benefits.status(user, shared.getAppId()).get(0).points);
         payments.markPaidByAdmin(order.getId(), "benefits-paid", "admin");
+        // The production membership table stores start_at with second precision.
+        jdbc.update("update member_info set start_at=? where order_id=?", LocalDateTime.now().minusSeconds(1), order.getId());
         assertAmount("4.125", benefits.status(user, other.getAppId()).get(0).points);
         assertAmount("0", benefits.status(user, shared.getAppId()).get(1).points);
         assertAmount("3", benefits.status(user, shared.getAppId()).get(2).points);
 
+        LocalDateTime beforeClaim = LocalDateTime.now();
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -117,12 +132,35 @@ class PointBenefitIntegrationTest {
         assertAmount("4.125", replay.path("claimedPoints").decimalValue());
         assertEquals(1, jdbc.queryForObject("select count(*) from ai_point_ledger where user_id=? "
                 + "and operation_id='POINT_BENEFIT_DAILY'", Integer.class, user));
+        AiPointBalanceDetails.Group daily = points.balanceDetails(user, shared.getAppId()).groups.get(1);
+        assertEquals("DAILY", daily.source);
+        assertEquals("会员每日补给", daily.name);
+        assertFalse(daily.expiresAt.isBefore(beforeClaim.plusMonths(1).minusSeconds(1)));
+        assertFalse(daily.expiresAt.isAfter(LocalDateTime.now().plusMonths(1)));
+        points.adjust(user, shared.getAppId(), new BigDecimal("-4.25"), "spend-daily-then-welcome", "test");
+        assertAmount("0", jdbc.queryForObject(
+                "select remaining_points from ai_point_purchase_batch where user_id=? and benefit_type='DAILY'",
+                BigDecimal.class, user));
+        assertAmount("1.125", points.balance(user, shared.getAppId()));
+        jdbc.update("update ai_point_purchase_batch set expires_at=? where user_id=? and benefit_type='WELCOME'",
+                LocalDateTime.now().minusDays(1), user);
+        assertAmount("0", points.balance(user, shared.getAppId()));
+        AiPointBalanceDetails.Group expired = points.balanceDetails(user, shared.getAppId()).groups.get(2);
+        assertEquals("WELCOME", expired.source);
+        assertEquals(AiPointBalanceDetails.Status.EXPIRED, expired.status);
+        assertAmount("0", expired.remainingPoints);
 
         jdbc.update("update member_info set expire_at='2020-01-01 00:00:00' where order_id=?", order.getId());
         assertAmount("0.25", benefits.status(user, shared.getAppId()).get(0).points);
         assertFalse(benefits.status(user, shared.getAppId()).get(0).claimable);
         assertAmount("2", benefits.claim(user, shared.getAppId(), PointBenefitService.Period.WEEKLY).claimedPoints);
         assertAmount("3", benefits.claim(user, shared.getAppId(), PointBenefitService.Period.MONTHLY).claimedPoints);
+        java.util.List<AiPointBalanceDetails.Group> finalBatches = points.balanceDetails(user, shared.getAppId()).groups;
+        assertEquals("每周补给", finalBatches.get(1).name);
+        assertEquals(LocalDateTime.now().toLocalDate().plusDays(14), finalBatches.get(1).expiryDate);
+        assertEquals("APP 月度补给", finalBatches.get(2).name);
+        assertEquals(LocalDateTime.now().toLocalDate().plusMonths(2), finalBatches.get(2).expiryDate);
+        assertEquals("会员每日补给", finalBatches.get(3).name);
     }
 
     @Test
@@ -329,7 +367,8 @@ class PointBenefitIntegrationTest {
         String admin = ok(post("/admin/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
         ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"点数商城\",\"needMobileLogin\":true,"
-                + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\",\"pointValidityDays\":60}}", admin);
+                + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\",\"pointValidityDays\":60,"
+                + "\"pointBenefits\":{\"welcome\":0}}}", admin);
         JsonNode buyer = login(app, "13800000086");
         long userId = buyer.path("userId").asLong();
         String token = buyer.path("accessToken").asText();
@@ -373,12 +412,48 @@ class PointBenefitIntegrationTest {
             if (i == 2) assertTrue(batch.path("expiresAt").isNull());
             else {
                 LocalDateTime expected = i == 0 ? paid.plusMonths(30) : i == 1 ? paid.plusDays(60) : paid.plusHours(12);
-                assertEquals(expected, LocalDateTime.parse(batch.path("expiresAt").asText()));
+                LocalDateTime expiry = LocalDateTime.parse(batch.path("expiresAt").asText());
+                // Older production schemas store paid_at with second precision and batch expiry with microsecond precision.
+                assertTrue(Duration.between(expected, expiry).abs().compareTo(Duration.ofSeconds(1)) < 0);
             }
         }
         points.adjust(userId, app.getAppId(), new BigDecimal("-7500"), "spend-purchased-batches", "test");
         assertAmount("2500", jdbc.queryForObject(
                 "select remaining_points from ai_point_purchase_batch where order_id=?", BigDecimal.class, orders.get(2).getId()));
+
+        String wallet = points.walletId(app.getAppId());
+        LocalDateTime sharedExpiryDate = LocalDateTime.now().toLocalDate().plusDays(5).atTime(9, 0);
+        points.grant(userId, app.getAppId(), new BigDecimal("100.25"), "permanent-details-test", "POINT_BENEFIT_DAILY");
+        points.grantPurchasedPoints(userId, app.getAppId(), wallet, 30, 99010L, sharedExpiryDate);
+        points.grantPurchasedPoints(userId, app.getAppId(), wallet, 70, 99011L, sharedExpiryDate.plusHours(2));
+        points.grantPurchasedPoints(userId, app.getAppId(), "other-wallet", 9000, 99012L, sharedExpiryDate);
+        points.grantPurchasedPoints(userId, app.getAppId(), wallet, 80, 99013L, sharedExpiryDate.minusDays(6));
+
+        JsonNode session = ok(post("/api/purchase/session"), "{\"appId\":\"" + app.getAppId() + "\"}", token);
+        String pageUrl = session.path("url").asText();
+        String browserToken = pageUrl.substring(pageUrl.indexOf('#') + 1);
+        String detailsPath = "/public/account-purchase/point-balances";
+        assertEquals(1501, request(get(detailsPath), null, null).path("code").asInt());
+        JsonNode details = ok(get(detailsPath).header("X-Purchase-Session", browserToken), null, null);
+        assertAmount("2700.25", details.path("balancePoints").decimalValue());
+        JsonNode groups = details.path("groups");
+        assertEquals("PERMANENT", groups.get(0).path("status").asText());
+        assertAmount("3100.25", groups.get(0).path("totalPoints").decimalValue());
+        assertAmount("2600.25", groups.get(0).path("remainingPoints").decimalValue());
+        assertEquals("ACTIVE", groups.get(1).path("status").asText());
+        assertEquals(sharedExpiryDate.toLocalDate().toString(), groups.get(1).path("expiryDate").asText());
+        assertEquals(sharedExpiryDate, LocalDateTime.parse(groups.get(1).path("expiresAt").asText()));
+        assertAmount("30", groups.get(1).path("totalPoints").decimalValue());
+        assertAmount("30", groups.get(1).path("remainingPoints").decimalValue());
+        assertEquals("ACTIVE", groups.get(2).path("status").asText());
+        assertEquals(sharedExpiryDate.toLocalDate().toString(), groups.get(2).path("expiryDate").asText());
+        assertAmount("70", groups.get(2).path("totalPoints").decimalValue());
+        assertEquals("USED", groups.get(3).path("status").asText());
+        assertEquals("PRODUCT", groups.get(3).path("name").asText());
+        assertEquals("PURCHASE", groups.get(3).path("source").asText());
+        assertEquals("EXPIRED", groups.get(groups.size()-1).path("status").asText());
+        assertAmount("80", groups.get(groups.size()-1).path("totalPoints").decimalValue());
+        assertAmount("0", groups.get(groups.size()-1).path("remainingPoints").decimalValue());
     }
 
     @Test

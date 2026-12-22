@@ -2084,15 +2084,30 @@ function pointBenefitFields(prefix, benefits, includeWelcome) {
   benefits = benefits || {};
   var fields = [["daily", "每日领取"], ["weekly", "每周领取"], ["monthly", "每月领取"]];
   if (includeWelcome) fields.unshift(["welcome", "新用户赠点"]);
-  return fields.map(function (field) {
-    var value = benefits[field[0]];
-    return input(prefix + field[0], field[1], value == null ? "" : String(value),
-      { type: "number", step: "0.000001", required: false });
-  }).join("");
+  return '<div class="point-benefit-fields">' + fields.map(function (field) {
+    var key = field[0];
+    var value = benefits[key];
+    var term = benefits.terms?.[key] || {};
+    var defaultUnit = key === "welcome" ? "默认 1 年" : "默认 1 月";
+    var inherit = prefix === "sharedBenefit" ? defaultUnit : prefix === "appBenefit" ? "继承全局" : "继承 APP";
+    return '<fieldset class="point-benefit-rule"><legend>' + field[1] + '</legend>' +
+      input(prefix + key, "额度", value == null ? "" : String(value),
+        { type: "number", step: "0.000001", required: false,
+          tooltip: "留空继承上一级额度，填 0 关闭该权益。" }) +
+      input(prefix + key + "Name", "显示名称", term.name || "",
+        { required: false, tooltip: "留空继承上一级名称。发放时保存到点数明细。" }) +
+      input(prefix + key + "Validity", "有效期", term.validityAmount || "",
+        { type: "number", step: "1", required: false }) +
+      select(prefix + key + "Unit", "单位", [
+        { value: "", label: inherit }, { value: "DAY", label: "天" },
+        { value: "MONTH", label: "月" }, { value: "YEAR", label: "年" }
+      ], term.validityUnit || "", { required: false }) +
+      '</fieldset>';
+  }).join("") + '</div>';
 }
 
 function readPointBenefits(prefix, includeWelcome) {
-  var benefits = {};
+  var benefits = { terms: {} };
   var fields = includeWelcome ? ["welcome", "daily", "weekly", "monthly"] : ["daily", "weekly", "monthly"];
   fields.forEach(function (field) {
     var control = $(prefix + field);
@@ -2101,16 +2116,29 @@ function readPointBenefits(prefix, includeWelcome) {
       throw new Error("点数必须为非负数，整数最多 12 位，小数最多 6 位");
     }
     benefits[field] = control.value || null;
+    var name = $(prefix + field + "Name").value.trim();
+    var validity = $(prefix + field + "Validity");
+    var amount = validity.valueAsNumber;
+    var unit = $(prefix + field + "Unit").value;
+    if (name.length > 128) throw new Error("点数显示名称最多 128 个字符");
+    if (validity.validity.badInput || (validity.value &&
+        (!Number.isInteger(amount) || amount < 1 || amount > 3650 || !unit)) || (unit && !validity.value)) {
+      throw new Error("请同时填写有效期数值（1–3650）和单位，留空继承");
+    }
+    if (name || unit) benefits.terms[field] = {
+      name: name || null, validityAmount: unit ? amount : null, validityUnit: unit || null
+    };
   });
   return benefits;
 }
 
 function productPointBenefits(benefits) {
-  var custom = benefits && [benefits.daily, benefits.weekly, benefits.monthly].some(function (amount) { return amount != null; });
+  var custom = benefits && ["daily", "weekly", "monthly"].some(function (key) {
+    return benefits[key] != null || benefits.terms?.[key] != null;
+  });
   return '<details id="productPointBenefits" class="point-benefit-details"><summary>点数权益 <span class="muted">' +
-    (custom ? "已自定义" : "继承默认") + '</span></summary>' +
-    '<p class="field-hint">留空继承默认点数额度，填 0 关闭该周期领取。</p>' +
-    '<div class="form-grid">' + pointBenefitFields("productBenefit", benefits, false) + '</div></details>';
+    (custom ? "已自定义" : "继承 APP") + '</span></summary>' +
+    pointBenefitFields("productBenefit", benefits, false) + '</details>';
 }
 
 function appPurchaseFields(item) {
@@ -2126,13 +2154,13 @@ function appPurchaseFields(item) {
       select("purchasePointScope", "点数使用范围", [
         { value: "shared", label: "账号共享点数" }, { value: "app", label: "APP 专属点数" }
       ], item.independentPointWallet ? "app" : "shared", {
-        required: false, tooltip: "决定使用账号共享钱包或本 APP 专属钱包。"
+        required: false, tooltip: "决定点数能否在其他 APP 使用。"
       }) +
       input("purchaseValidityDays", "购买点数有效期（天）", item.pointValidityDays || 365, "number") +
-      '<div id="appPointBenefitSettings" class="point-benefit-details"><h3>默认点数权益</h3><div class="form-grid">' +
-      pointBenefitFields("appBenefit", item.pointBenefits, true) + '</div></div>' +
+      '<div id="appPointBenefitSettings" class="point-benefit-details"><h3>点数权益</h3>' +
+      pointBenefitFields("appBenefit", item.pointBenefits, true) + '</div>' +
       '<div id="appSharedPointBenefitLink" class="point-benefit-details"><button class="secondary" type="button" ' +
-      'onclick="openPointBenefitDefaults(true)">配置账号共享点数权益</button></div>') +
+      'onclick="openPointBenefitDefaults(true)">配置全局点数权益</button></div>') +
     formSection("人工付款", textarea("purchaseManualInstructions", "付款指引", item.manualPaymentInstructions || "", {
       required: false, hint: "填写收款方式、联系入口和确认时效。留空关闭人工下单。"
       }) + input("purchaseSupportUrl", "商城客服链接", item.purchaseSupportUrl || "", {
@@ -2144,7 +2172,6 @@ function bindAppPurchase(singleAccount, appType) {
   var settings = $("appPurchaseSettings");
   var membershipScope = $("purchaseMembershipScope");
   var pointScope = $("purchasePointScope");
-  var pointBenefits = $("appPointBenefitSettings");
   var controls = settings.querySelectorAll("input, select, textarea");
   Object.assign($("purchaseValidityDays"), { min: "1", max: "3650", required: true });
   $("purchaseManualInstructions").maxLength = 1000;
@@ -2153,14 +2180,10 @@ function bindAppPurchase(singleAccount, appType) {
   function update() {
     var deviceOnly = appType?.value === "DEVICE_ONLY";
     var single = singleAccount.checked;
-    var local = single || pointScope.value === "app";
     settings.classList.toggle("hidden", deviceOnly);
     controls.forEach(function (control) { control.disabled = deviceOnly; });
     membershipScope.closest("label").classList.toggle("hidden", single);
     pointScope.closest("label").classList.toggle("hidden", single);
-    pointBenefits.classList.toggle("hidden", !local);
-    $("appSharedPointBenefitLink").classList.toggle("hidden", local);
-    pointBenefits.querySelectorAll("input").forEach(function (control) { control.disabled = deviceOnly || !local; });
   }
 
   singleAccount.onchange = update;
@@ -2181,9 +2204,7 @@ function readAppPurchase(current, singleAccount) {
     manualPaymentInstructions: $("purchaseManualInstructions").value,
     supportUrl: $("purchaseSupportUrl").value.trim()
   };
-  if (!$("appPointBenefitSettings").classList.contains("hidden")) {
-    purchase.pointBenefits = readPointBenefits("appBenefit", true);
-  }
+  purchase.pointBenefits = readPointBenefits("appBenefit", true);
   return purchase;
 }
 
@@ -4425,7 +4446,7 @@ function renderMembers(page) {
     var rows = pageContent(data);
     var filterBar = '<div class="toolbar">' +
       '<button type="button" onclick="openGrantMember()">赠送会员</button>' +
-      '<button class="secondary" type="button" title="配置账号共享点数权益" onclick="openPointBenefitDefaults(false)">会员配置</button>' +
+      '<button class="secondary" type="button" title="配置全局点数权益" onclick="openPointBenefitDefaults(false)">会员配置</button>' +
       '<button class="secondary" type="button" onclick="exportMembers()">导出</button>' +
       "</div>";
     $("members").innerHTML = panel("会员列表", filterBar + table([
@@ -4454,7 +4475,7 @@ function openPointBenefitDefaults(useSubModal) {
   api("/admin/ai-points/benefit-defaults").then(function (benefits) {
     var show = useSubModal ? openSubModal : openModal;
     var close = useSubModal ? closeSubModal : closeModal;
-    show("账号共享点数权益",
+    show("全局点数权益",
       '<form id="sharedPointBenefitsForm"><div class="form-grid">' +
       pointBenefitFields("sharedBenefit", benefits, true) + '</div></form>',
       '<button id="cancelSharedPointBenefits" class="secondary" type="button">取消</button>' +

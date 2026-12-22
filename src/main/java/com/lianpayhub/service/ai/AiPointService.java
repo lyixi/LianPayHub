@@ -9,6 +9,7 @@ import com.lianpayhub.domain.ai.AiPointAccount;
 import com.lianpayhub.domain.ai.AiPointLedgerEntry;
 import com.lianpayhub.domain.ai.AiProviderConfig;
 import com.lianpayhub.domain.ai.AiPointAmount;
+import com.lianpayhub.domain.ai.PointBenefits;
 import com.lianpayhub.repository.AiPointAccountRepository;
 import com.lianpayhub.repository.AiPointLedgerRepository;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Comparator;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -23,12 +25,13 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
 @Service
 public class AiPointService {
-    private static final int PURCHASE_BATCH_PAGE_SIZE = 64;
+    private static final int BATCH_PAGE_SIZE = 64;
     private static final ObjectMapper PRICING_JSON = new ObjectMapper();
     private final AiPointAccountRepository accountRepository;
     private final AiPointLedgerRepository ledgerRepository;
@@ -360,6 +363,45 @@ public class AiPointService {
                 .subtract(expiredPoints(account, LocalDateTime.now()))).orElse(AiPointAmount.ZERO);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AiPointBalanceDetails balanceDetails(Long userId, String appId) {
+        String wallet = walletId(appId);
+        LocalDateTime now = LocalDateTime.now();
+        AiPointAccount account = (AiPointAccountRepository.ACCOUNT_WALLET.equals(wallet)
+                ? accountRepository.findWallet(userId) : accountRepository.findByUserIdAndAppId(userId, wallet)).orElse(null);
+        BigDecimal balance = account == null ? AiPointAmount.ZERO : account.getBalancePoints().subtract(expiredPoints(account, now));
+        List<AiPointBalanceDetails.Group> batches = jdbc.query(
+                "select b.benefit_type, b.benefit_name, b.granted_points, b.remaining_points, b.expires_at, o.shop_plan_name "
+                        + "from ai_point_purchase_batch b left join payment_order o on o.id = b.order_id "
+                        + "where b.user_id = ? and b.wallet_id = ? and b.expires_at is not null "
+                        + "order by b.expires_at, b.id",
+                (row, index) -> {
+                    LocalDateTime expiresAt = row.getObject("expires_at", LocalDateTime.class);
+                    BigDecimal remaining = expiresAt.isAfter(now) ? row.getBigDecimal("remaining_points") : AiPointAmount.ZERO;
+                    AiPointBalanceDetails.Status status = !expiresAt.isAfter(now) ? AiPointBalanceDetails.Status.EXPIRED
+                            : remaining.signum() == 0 ? AiPointBalanceDetails.Status.USED : AiPointBalanceDetails.Status.ACTIVE;
+                    String benefitType = row.getString("benefit_type");
+                    String name = row.getString(benefitType == null ? "shop_plan_name" : "benefit_name");
+                    if (name == null || name.trim().isEmpty())
+                        name = benefitType == null ? "AI 点数包" : PointBenefits.defaultName(benefitType.toLowerCase(java.util.Locale.ROOT));
+                    return new AiPointBalanceDetails.Group(status, benefitType == null ? "PURCHASE" : benefitType, name,
+                            row.getBigDecimal("granted_points"), remaining, expiresAt);
+                }, userId, wallet);
+        BigDecimal finiteTotal = batches.stream().map(batch -> batch.totalPoints).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal finiteRemaining = batches.stream().map(batch -> batch.remainingPoints).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal permanentRemaining = balance.subtract(finiteRemaining).max(BigDecimal.ZERO);
+        BigDecimal permanentTotal = ledgerRepository.totalForWallet(userId, wallet, "GRANT")
+                .subtract(finiteTotal).max(permanentRemaining);
+        List<AiPointBalanceDetails.Group> groups = new ArrayList<>();
+        groups.add(new AiPointBalanceDetails.Group(AiPointBalanceDetails.Status.PERMANENT, "PERMANENT", "永久点数",
+                permanentTotal, permanentRemaining, null));
+        batches.stream().filter(batch -> batch.status == AiPointBalanceDetails.Status.ACTIVE).forEach(groups::add);
+        batches.stream().filter(batch -> batch.status != AiPointBalanceDetails.Status.ACTIVE)
+                .sorted(Comparator.comparing((AiPointBalanceDetails.Group batch) -> batch.expiryDate).reversed())
+                .forEach(groups::add);
+        return new AiPointBalanceDetails(balance, now, groups);
+    }
+
     @Transactional(readOnly = true)
     public AiPointsSummary summary(Long userId, String appId) {
         String wallet = walletId(appId);
@@ -416,14 +458,28 @@ public class AiPointService {
         AiPointAccount account = lockOrCreate(userId, wallet);
         if (jdbc.queryForObject("select count(*) from ai_point_purchase_batch where order_id = ?",
                 Integer.class, orderId) > 0) return;
-        BigDecimal points = BigDecimal.valueOf(amount);
+        creditBatch(account, appId, BigDecimal.valueOf(amount), orderId, null, null, expiresAt,
+                "payment-order:" + orderId + ":ai-credits", "AI_CREDITS_ORDER");
+    }
+
+    @Transactional
+    public void grantBenefitPoints(Long userId, String appId, String wallet, BigDecimal amount,
+                                   String benefitType, String benefitName, LocalDateTime expiresAt) {
+        AiPointAccount account = lockOrCreate(userId, wallet);
+        creditBatch(account, appId, amount, null, benefitType, benefitName, expiresAt,
+                UUID.randomUUID().toString(), "POINT_BENEFIT_" + benefitType);
+    }
+
+    private void creditBatch(AiPointAccount account, String appId, BigDecimal points, Long orderId,
+                             String benefitType, String benefitName, LocalDateTime expiresAt, String requestKey, String operation) {
         BigDecimal debt = account.getBalancePoints().min(BigDecimal.ZERO).negate();
         BigDecimal remaining = points.subtract(debt).max(BigDecimal.ZERO);
         account.credit(points);
-        jdbc.update("insert into ai_point_purchase_batch (order_id,user_id,wallet_id,granted_points,remaining_points,expires_at) values (?,?,?,?,?,?)",
-                orderId, userId, account.getAppId(), points, remaining, expiresAt);
-        ledgerRepository.save(new AiPointLedgerEntry(userId, appId, null, "payment-order:" + orderId + ":ai-credits",
-                "AI_CREDITS_ORDER", null, null, null, points, account.getBalancePoints(), "GRANT").inWallet(wallet));
+        jdbc.update("insert into ai_point_purchase_batch "
+                        + "(order_id,benefit_type,benefit_name,user_id,wallet_id,granted_points,remaining_points,expires_at) values (?,?,?,?,?,?,?,?)",
+                orderId, benefitType, benefitName, account.getUserId(), account.getAppId(), points, remaining, expiresAt);
+        ledgerRepository.save(new AiPointLedgerEntry(account.getUserId(), appId, null, requestKey,
+                operation, null, null, null, points, account.getBalancePoints(), "GRANT").inWallet(account.getAppId()));
     }
 
     private BigDecimal expiredPoints(AiPointAccount account, LocalDateTime now) {
@@ -454,67 +510,67 @@ public class AiPointService {
 
     private void consumeBatches(AiPointAccount account, BigDecimal amount) {
         if (jdbc == null) return;
-        PurchaseBalance last = null;
+        BatchBalance last = null;
         while (amount.signum() > 0) {
-            List<PurchaseBalance> page = nextPurchaseBalances(account, last);
+            List<BatchBalance> page = nextBatchBalances(account, last);
             if (page.isEmpty()) return;
-            List<Long> orderIds = new ArrayList<>(page.size());
+            List<Long> batchIds = new ArrayList<>(page.size());
             BigDecimal remainingAfterLast = BigDecimal.ZERO;
-            for (PurchaseBalance batch : page) {
+            for (BatchBalance batch : page) {
                 BigDecimal debit = amount.min(batch.remaining);
                 amount = amount.subtract(debit);
                 last = batch;
-                orderIds.add(batch.orderId);
+                batchIds.add(batch.id);
                 if (amount.signum() == 0) {
                     remainingAfterLast = batch.remaining.subtract(debit);
                     break;
                 }
             }
-            if (orderIds.size() == 1) {
-                jdbc.update("update ai_point_purchase_batch set remaining_points = ? where order_id = ?",
-                        remainingAfterLast, last.orderId);
+            if (batchIds.size() == 1) {
+                jdbc.update("update ai_point_purchase_batch set remaining_points = ? where id = ?",
+                        remainingAfterLast, last.id);
             } else {
                 // All visited batches except a possibly partial final one are exhausted.
-                List<Object> updateParameters = new ArrayList<>(orderIds.size() + 2);
-                updateParameters.add(last.orderId);
+                List<Object> updateParameters = new ArrayList<>(batchIds.size() + 2);
+                updateParameters.add(last.id);
                 updateParameters.add(remainingAfterLast);
-                updateParameters.addAll(orderIds);
-                String ids = String.join(",", Collections.nCopies(orderIds.size(), "?"));
-                jdbc.update("update ai_point_purchase_batch set remaining_points = case when order_id = ? then ? "
-                        + "else 0 end where order_id in (" + ids + ")", updateParameters.toArray());
+                updateParameters.addAll(batchIds);
+                String ids = String.join(",", Collections.nCopies(batchIds.size(), "?"));
+                jdbc.update("update ai_point_purchase_batch set remaining_points = case when id = ? then ? "
+                        + "else 0 end where id in (" + ids + ")", updateParameters.toArray());
             }
-            if (page.size() < PURCHASE_BATCH_PAGE_SIZE) return;
+            if (page.size() < BATCH_PAGE_SIZE) return;
         }
     }
 
-    private List<PurchaseBalance> nextPurchaseBalances(AiPointAccount account, PurchaseBalance last) {
-        String sql = "select order_id,remaining_points,expires_at from ai_point_purchase_batch "
+    private List<BatchBalance> nextBatchBalances(AiPointAccount account, BatchBalance last) {
+        String sql = "select id,remaining_points,expires_at from ai_point_purchase_batch "
                 + "where user_id = ? and wallet_id = ? and remaining_points > 0";
         List<Object> parameters = new ArrayList<>();
         parameters.add(account.getUserId());
         parameters.add(account.getAppId());
         if (last != null && last.expiresAt == null) {
-            sql += " and expires_at is null and order_id > ?";
-            parameters.add(last.orderId);
+            sql += " and expires_at is null and id > ?";
+            parameters.add(last.id);
         } else if (last != null) {
-            sql += " and (expires_at > ? or (expires_at = ? and order_id > ?) or expires_at is null)";
+            sql += " and (expires_at > ? or (expires_at = ? and id > ?) or expires_at is null)";
             parameters.add(last.expiresAt);
             parameters.add(last.expiresAt);
-            parameters.add(last.orderId);
+            parameters.add(last.id);
         }
-        parameters.add(PURCHASE_BATCH_PAGE_SIZE);
-        return jdbc.query(sql + " order by expires_at is null,expires_at,order_id limit ? for update",
-                (row, index) -> new PurchaseBalance(row.getLong(1), row.getBigDecimal(2),
+        parameters.add(BATCH_PAGE_SIZE);
+        return jdbc.query(sql + " order by expires_at is null,expires_at,id limit ? for update",
+                (row, index) -> new BatchBalance(row.getLong(1), row.getBigDecimal(2),
                         row.getObject(3, LocalDateTime.class)), parameters.toArray());
     }
 
-    private static final class PurchaseBalance {
-        final long orderId;
+    private static final class BatchBalance {
+        final long id;
         final BigDecimal remaining;
         final LocalDateTime expiresAt;
 
-        PurchaseBalance(long orderId, BigDecimal remaining, LocalDateTime expiresAt) {
-            this.orderId = orderId;
+        BatchBalance(long id, BigDecimal remaining, LocalDateTime expiresAt) {
+            this.id = id;
             this.remaining = remaining;
             this.expiresAt = expiresAt;
         }

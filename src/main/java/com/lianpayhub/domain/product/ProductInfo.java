@@ -69,6 +69,10 @@ public class ProductInfo extends BaseEntity {
     @Column(name = "point_monthly", precision = 18, scale = 6)
     private java.math.BigDecimal pointMonthly;
 
+    @Convert(converter = com.lianpayhub.domain.ai.PointBenefitTermsConverter.class)
+    @Column(name = "point_terms", length = 4096)
+    private com.lianpayhub.domain.ai.PointBenefits.Terms pointTerms;
+
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder = 0;
 
@@ -122,13 +126,17 @@ public class ProductInfo extends BaseEntity {
         pointValidityAmount = amount;
     }
     public com.lianpayhub.domain.ai.PointBenefits getPointBenefits() {
-        return new com.lianpayhub.domain.ai.PointBenefits(null, pointDaily, pointWeekly, pointMonthly);
+        com.lianpayhub.domain.ai.PointBenefits points =
+                new com.lianpayhub.domain.ai.PointBenefits(null, pointDaily, pointWeekly, pointMonthly);
+        points.terms = pointTerms;
+        return points;
     }
 
     public void setPointBenefits(com.lianpayhub.domain.ai.PointBenefits points) {
         pointDaily = points.daily;
         pointWeekly = points.weekly;
         pointMonthly = points.monthly;
+        if (points.terms != null) pointTerms = points.terms;
     }
     public Integer getSortOrder() { return sortOrder; }
     public ProductStatus getStatus() { return status; }
