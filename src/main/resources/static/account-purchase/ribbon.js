@@ -2,11 +2,12 @@
 
 (() => {
   const canvas = document.querySelector('.hero-ribbon');
-  const hero = canvas?.parentElement;
+  const scenery = canvas?.parentElement;
+  const hero = scenery?.parentElement;
   if (!hero) return;
   const texture = new Image();
   texture.src = './member-paper.webp';
-  texture.decode().then(() => { hero.dataset.textureReady = ''; }, () => {});
+  texture.decode().then(() => { scenery.dataset.textureReady = ''; }, () => {});
 
   const context = canvas?.getContext('2d');
   if (!context) return;

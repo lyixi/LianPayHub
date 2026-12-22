@@ -16,7 +16,6 @@ if (handoffToken) {
   saveSession();
 }
 let token = savedSession.token || '';
-const money = cents => '¥' + (cents / 100).toFixed(2);
 const pointAmount = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 6});
 const catalogPrice = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
 const catalogMoney = cents => '¥' + catalogPrice.format(cents / 100);
@@ -29,11 +28,36 @@ let pollTimer;
 let pollUntil = Number(savedSession.pollUntil) || 0;
 let refreshingOrder = false;
 let storefront;
+let dismissedOrder;
 const pendingRequests = new Map(Object.entries(savedSession.pendingRequests || {}));
+const previewOrders = new Map();
 const pendingOrderMessage = '此方案已有待处理订单，请先处理原订单。';
-const activeOrders = data => data?.activeOrders ?? data?.pendingBrowserOrders ?? [];
+const activeOrders = data => preview ? [...previewOrders.values()].filter(item => item.payStatus === 'PENDING')
+  : data?.activeOrders ?? data?.pendingBrowserOrders ?? [];
+let catalogLayoutFrame;
+const catalogLayoutObserver = 'ResizeObserver' in window ? new ResizeObserver(queuePlanAlignment) : null;
+window.addEventListener('resize', queuePlanAlignment, {passive: true});
+
+function queuePlanAlignment() {
+  if (catalogLayoutFrame) return;
+  catalogLayoutFrame = requestAnimationFrame(() => {
+    catalogLayoutFrame = undefined;
+    for (const grid of byId('plans').querySelectorAll('.plans:not(.single-plan-grid)')) {
+      const rows = new Map();
+      const cards = [...grid.children];
+      for (const card of cards) {
+        const row = card.offsetTop;
+        const height = card.querySelector('.plan-details').offsetHeight;
+        rows.set(row, Math.max(rows.get(row) || 0, height));
+      }
+      const heights = cards.map(card => rows.get(card.offsetTop));
+      cards.forEach((card, index) => card.style.setProperty('--plan-header-height', heights[index] + 'px'));
+    }
+  });
+}
 
 function saveSession() {
+  if (preview) return;
   try { sessionStorage.setItem(storageKey, JSON.stringify(savedSession)); }
   catch (error) { /* The storefront can still run when browser storage is unavailable. */ }
 }
@@ -47,6 +71,7 @@ async function previewCatalog() {
   const query = new URLSearchParams(location.search);
   query.delete('preview');
   query.delete('productId');
+  query.delete('pageId');
   query.set('storefront', 'true');
   const response = await fetch('/admin/account-purchase/preview?' + query, {
     cache: 'no-store',
@@ -58,6 +83,7 @@ async function previewCatalog() {
 }
 
 async function request(path = '', body, key) {
+  if (preview) return previewRequest(path, body);
   if (!token) throw new Error('购买会话已过期，请从 APP 重新打开。');
   const headers = {'X-Purchase-Session': token, 'Content-Type': 'application/json'};
   if (key) headers['Idempotency-Key'] = key;
@@ -87,6 +113,7 @@ function showCatalogNotice(title, message, orderNo, canRetry = false) {
   byId('catalog-notice-order').textContent = orderNo ? '订单号 ' + orderNo : '';
   byId('catalog-notice-order').hidden = !orderNo;
   byId('catalog-retry').hidden = !canRetry;
+  byId('catalog-history').hidden = true;
   byId('catalog-notice').hidden = false;
 }
 
@@ -99,9 +126,16 @@ function expireSession() {
   saveSession();
   byId('status').hidden = true;
   byId('plans').replaceChildren();
-  for (const id of ['manual-dialog', 'simulation-dialog']) byId(id).close();
-  for (const id of ['account', 'order', 'shop-nav', 'manual-payment', 'history', 'pay-link']) byId(id).hidden = true;
+  byId('payment-method-dialog').close();
+  for (const id of ['account', 'order', 'shop-nav', 'shop-history-jump', 'manual-payment', 'pay-link']) byId(id).hidden = true;
   showCatalogNotice('购买会话已过期', '请回到 APP，重新打开购买页。', orderNo);
+  if (orderNo || byId('history-list').childElementCount) {
+    const history = byId('history');
+    history.hidden = false;
+    byId('catalog-history').hidden = false;
+    byId('history-controls').hidden = byId('history-pages').hidden = byId('history-retry').hidden = true;
+    byId('history-status').textContent = '重新进入购买页后可刷新购买记录。';
+  }
   byId('catalog-notice-title').focus();
 }
 
@@ -109,6 +143,91 @@ function node(tag, value) {
   const element = document.createElement(tag);
   element.textContent = value;
   return element;
+}
+
+function appendCatalogInline(parent, text) {
+  const inline = /\[([^\]\n]+)\]\(([^()\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|~~([^~\n]+)~~|`([^`\n]+)`/g;
+  let offset = 0;
+  for (const match of text.matchAll(inline)) {
+    parent.append(text.slice(offset, match.index));
+    const [source, label, href, bold, boldUnderscore, italic, deleted, code] = match;
+    if (href) {
+      const link = node('a', label);
+      try {
+        if (!/^(?:https?:\/\/|\/(?![\/\\]))/i.test(href)) throw new Error();
+        const url = new URL(href, location.origin);
+        if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new Error();
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        parent.append(link);
+      } catch {
+        parent.append(source);
+      }
+    } else if (bold || boldUnderscore) parent.append(node('strong', bold || boldUnderscore));
+    else if (italic) parent.append(node('em', italic));
+    else if (deleted) parent.append(node('del', deleted));
+    else parent.append(node('code', code));
+    offset = match.index + source.length;
+  }
+  parent.append(text.slice(offset));
+}
+
+function catalogMarkdown(text) {
+  const body = node('div', '');
+  body.className = 'catalog-markdown';
+  let paragraph = [];
+  let list;
+  function flushParagraph() {
+    const content = paragraph.join('\n');
+    if (content.trim()) {
+      const p = node('p', '');
+      appendCatalogInline(p, content);
+      body.append(p);
+    }
+    paragraph = [];
+  }
+  for (const line of text.split(/\r\n?|\n/)) {
+    const item = /^ {0,3}(?:(\d{1,9})[.)]|[-+*])[ \t]+(.+)$/.exec(line);
+    const heading = /^ {0,3}#{1,6}[ \t]+(.+)$/.exec(line);
+    if (item) {
+      flushParagraph();
+      const tag = item[1] ? 'OL' : 'UL';
+      if (list?.tagName !== tag) {
+        list = document.createElement(tag);
+        if (item[1]) list.start = Number(item[1]);
+        body.append(list);
+      }
+      const entry = node('li', '');
+      appendCatalogInline(entry, item[2]);
+      list.append(entry);
+    } else {
+      list = null;
+      if (heading) {
+        flushParagraph();
+        const title = node('h4', '');
+        appendCatalogInline(title, heading[1]);
+        body.append(title);
+      } else {
+        paragraph.push(line);
+      }
+    }
+  }
+  flushParagraph();
+  return body;
+}
+
+function renderAccount(data) {
+  const member = data.membership || {};
+  const membershipName = member.permanent ? '永久授权' : !member.membershipType || member.membershipType === 'vip' ? 'VIP' : member.membershipType;
+  byId('membership').textContent = member.active ? membershipName : member.expireAt ? '当前无有效会员' : '未开通';
+  const expiry = member.permanent ? '永久有效' : displayDate(member.expireAt);
+  byId('account-expiry').textContent = expiry.slice(0, 10);
+  byId('account-expiry').title = expiry;
+  byId('account-expiry-row').hidden = !expiry;
+  const balance = data.balancePoints ?? (preview ? 0 : null);
+  byId('balance').textContent = balance == null ? '—' : pointAmount.format(balance);
+  byId('account').hidden = false;
 }
 
 async function load() {
@@ -128,24 +247,16 @@ async function load() {
   document.title = data.appName ? data.appName + ' · 懒一夕' : '懒一夕';
   byId('subtitle').textContent = data.subtitle || '';
   byId('subtitle').hidden = !data.subtitle;
-  if (!preview) {
-    const member = data.membership;
-    const name = member.permanent ? '永久授权' : !member.membershipType || member.membershipType === 'vip' ? 'VIP' : member.membershipType;
-    byId('membership').textContent = member.active
-      ? name
-      : member.expireAt ? '当前无有效会员' : '未开通';
-    if (member.expireAt && !member.permanent) byId('membership').append(node('small', '到期时间 ' + displayDate(member.expireAt)));
-    byId('balance').textContent = data.balancePoints == null ? '—' : pointAmount.format(data.balancePoints);
-    byId('account').hidden = false;
-  }
+  renderAccount(data);
   const online = (data.onlinePaymentChannels || []).includes('ALIPAY');
   const manual = !!data.manualPaymentInstructions;
   const supportsWap = (data.browserPaymentModes || []).includes('WAP');
   const mode = online ? (supportsWap && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'WAP' : 'PAGE') : null;
   byId('manual-payment').hidden = !manual;
   byId('manual-instructions').textContent = data.manualPaymentInstructions || '';
-  byId('status').textContent = !preview && !online && !manual ? '当前暂无可用的付款方式。' : '';
+  byId('status').textContent = !online && !manual ? '当前暂无可用的付款方式。' : '';
   const catalog = byId('plans');
+  catalogLayoutObserver?.disconnect();
   catalog.replaceChildren();
   const pending = new Map();
   for (const item of activeOrders(data)) {
@@ -182,8 +293,7 @@ async function load() {
     for (const plans of groupedProducts) {
       const product = plans[0];
       const singlePlan = plans.length === 1;
-      const productBenefits = product.productBenefits?.trim() ? product.productBenefits : '';
-      const benefitsLabel = product.type === 'VIP' ? '会员权益' : '商品权益';
+      const productBenefits = product.productBenefits || '';
       const section = document.createElement('section');
       section.className = 'product-group';
       const introduction = node('div', '');
@@ -191,13 +301,7 @@ async function load() {
       const productCopy = node('div', '');
       productCopy.className = 'product-copy';
       const grid = document.createElement('div');
-      grid.className = 'plans';
-      if (!singlePlan) {
-        const benefitLines = plans.map(plan => (plan.benefits?.trim() || '').split(/\r?\n/).reduce(
-          (total, line) => total + Math.max(1, Math.ceil(line.length / 22)), 0));
-        const longest = Math.max(...benefitLines);
-        if (longest >= 9 && longest - Math.min(...benefitLines) >= 6) grid.classList.add('plans-with-long-benefits');
-      }
+      grid.className = singlePlan ? 'plans single-plan-grid' : 'plans';
       const anchor = categoryAnchors[product.type];
       section.id = anchor && !namedAnchors.has(anchor) ? anchor : 'catalog-product-' + sections.length;
       if (anchor) namedAnchors.add(anchor);
@@ -206,22 +310,19 @@ async function load() {
       const productTitle = node('h2', productName);
       productTitle.className = 'product-title';
       introduction.append(productTitle);
-      if (product.productDescription) productCopy.append(node('p', product.productDescription));
-      if (!singlePlan && productBenefits) {
+      if (product.productDescription?.trim()) productCopy.append(catalogMarkdown(product.productDescription));
+      if (!singlePlan && productBenefits.trim()) {
         const sharedBenefits = node('div', '');
         sharedBenefits.className = 'product-benefits';
-        const body = node('p', productBenefits);
+        const body = catalogMarkdown(productBenefits);
         const parts = productBenefits.split(/(\r?\n(?:[ \t]*\r?\n)+)/);
         const paragraphs = parts.filter((part, index) => index % 2 === 0);
-        if (paragraphs.length === 2 && paragraphs.every(text => text.trim() && text.length <= 84)) {
-          body.className = 'product-benefits-columns';
-          const separator = node('span', parts[1]);
-          separator.className = 'benefit-paragraph-break';
-          body.replaceChildren(node('span', paragraphs[0]), separator, node('span', paragraphs[1]));
+        if (paragraphs.length === 2 && paragraphs.every(text => text.trim() && text.length <= 84)
+            && body.children.length === 1 && body.firstElementChild.tagName === 'P') {
+          body.classList.add('product-benefits-columns');
+          body.replaceChildren(...paragraphs.map(catalogMarkdown));
         }
-        const label = node('h3', benefitsLabel);
-        label.className = 'benefits-label';
-        sharedBenefits.append(label, body);
+        sharedBenefits.append(body);
         productCopy.append(sharedBenefits);
       }
       if (productCopy.childElementCount) introduction.append(productCopy);
@@ -243,11 +344,11 @@ async function load() {
           (permanent || (member.membershipLevel || 1) === (plan.membershipLevel || 1)) &&
           (member.scope === 'SHARED') === !!data.sharedMembership;
         const alreadyOwned = permanent && sameType && member.permanent;
-        const unavailable = !plan.available || (!preview && !online && !manual);
+        const unavailable = !plan.available || (!online && !manual);
         const checkingPayment = existing && pollUntil > 0 && savedSession.orderNo === existing.orderNo;
         const label = existing ? (checkingPayment ? '查看结果' : '查看订单') :
           alreadyOwned ? '已拥有' : unavailable ? '暂不可购买' :
-          preview ? '预览购买' : sameType ? '续费' : '购买';
+          sameType ? '续费' : '购买';
         const duration = pointsPlan ? pointValidityLabel(plan, data.pointValidityDays) :
           permanent ? '永久有效' : membershipDuration(plan.durationMonths, plan.durationDays);
         const quantityName = pointsPlan && /^([\d,]+)\s*(?:P|点(?:数)?)?$/i.exec(plan.name.trim());
@@ -275,36 +376,51 @@ async function load() {
           badge.className = 'plan-badge';
           heading.append(badge);
         }
-        if (sameType && !permanent) details.append(node('p', '本次续费在当前到期日后叠加。'));
         const limits = [
           plan.productPurchaseLimit ? '商品限购 ' + plan.productPurchaseLimit + ' 次' : '',
           plan.purchaseLimit ? '此方案限购 ' + plan.purchaseLimit + ' 次' : ''
         ].filter(Boolean);
-        if (limits.length) details.append(node('p', limits.join(' · ')));
         const button = planPurchaseButton(plan, existing, label, !existing && (unavailable || alreadyOwned));
-        if (!existing && !button.disabled && (preview || manual)) button.setAttribute('aria-haspopup', 'dialog');
+        button.toggleAttribute('data-online-payment', online && !existing);
+        if (!existing && !button.disabled && manual) button.setAttribute('aria-haspopup', 'dialog');
         if (existing) button.addEventListener('click', () => restoreOrder(existing.orderNo, true, pendingOrderMessage));
-        else if (preview) button.addEventListener('click', () => showSimulatedOrder(plan));
-        else if (mode && manual) button.addEventListener('click', () => choosePayment(plan, mode, button));
-        else button.addEventListener('click', () => mode ? submit(plan.id, mode, button) : showManualPayment(plan, button));
-        article.append(details);
+        else if (manual) button.addEventListener('click', () => choosePayment(plan, mode, button));
+        else button.addEventListener('click', () => submit(plan.id, mode, button));
+        const purchase = node('div', '');
+        purchase.className = 'plan-checkout';
+        purchase.append(button);
+        const method = existing ? '该方案有待处理订单' : !button.disabled && !online && manual ? '人工付款' : '';
+        if (method) {
+          const hint = node('p', method);
+          hint.className = 'plan-payment-note';
+          purchase.append(hint);
+        }
+        const copy = node('div', '');
+        copy.className = 'plan-copy';
         if (singlePlan) {
           const paragraphs = [productBenefits, plan.benefits].filter(text => text?.trim());
           if (paragraphs.length) {
             const benefits = node('div', '');
             benefits.className = 'plan-benefits';
-            const label = node('h4', benefitsLabel);
-            label.className = 'benefits-label';
-            benefits.append(label);
-            for (const text of new Set(paragraphs)) benefits.append(node('p', text));
-            article.append(benefits);
+            for (const text of new Set(paragraphs)) benefits.append(catalogMarkdown(text));
+            copy.append(benefits);
           }
         } else if (plan.benefits?.trim()) {
-          const benefits = node('p', plan.benefits);
-          benefits.className = 'plan-benefits';
-          article.append(benefits);
+          const benefits = catalogMarkdown(plan.benefits);
+          benefits.classList.add('plan-benefits');
+          copy.append(benefits);
         }
-        article.append(button);
+        if (sameType && !permanent) limits.unshift('续费在当前到期日后叠加');
+        if (limits.length) {
+          const terms = node('p', limits.join(' · '));
+          terms.className = 'plan-payment-note';
+          copy.append(terms);
+        }
+        const header = node('div', '');
+        header.className = 'plan-header';
+        header.append(details);
+        article.append(header, purchase);
+        if (copy.childElementCount) article.append(copy);
         grid.append(article);
       }
       if (singlePlan) {
@@ -337,14 +453,12 @@ async function load() {
     tabs.append(productLinks);
     nav.append(tabs);
   }
-  if (!preview) {
-    const historyLink = node('a', '购买记录');
-    historyLink.className = 'shop-history-link';
-    historyLink.href = '#history';
-    nav.append(historyLink);
-  }
-  nav.hidden = preview && sections.length === 0;
+  nav.hidden = !sections.length;
   updateShopNav();
+  for (const target of catalog.querySelectorAll('.plans:not(.single-plan-grid), .plans:not(.single-plan-grid) .plan-details')) {
+    catalogLayoutObserver?.observe(target);
+  }
+  queuePlanAlignment();
   if (!catalog.querySelector('button:not(:disabled)')) {
     showCatalogNotice('当前没有可购买的套餐', preview ? '此预览暂无可用的购买方案。' : '可返回 APP 查看账号权益，或在下方查看购买记录。', null, !preview);
   }
@@ -387,8 +501,23 @@ function setButtonLoading(button, loading) {
 }
 
 function focusOrder() {
+  releaseNavigationTarget();
+  setOrderExpanded(true);
   byId('order-title').focus({preventScroll: true});
   byId('order').scrollIntoView({block: 'start'});
+}
+
+function setOrderExpanded(expanded) {
+  byId('order-panel').hidden = !expanded;
+  byId('order-toggle').setAttribute('aria-expanded', String(expanded));
+  updateOrderAction();
+}
+
+function updateOrderAction() {
+  const toggle = byId('order-toggle');
+  const expanded = toggle.getAttribute('aria-expanded') === 'true';
+  toggle.textContent = expanded ? '收起' : '查看';
+  byId('order-continue').hidden = expanded || byId('pay-link').hidden;
 }
 
 function setSupportLink(id) {
@@ -406,61 +535,123 @@ function setSupportLink(id) {
 
 function choosePayment(plan, mode, button) {
   if (busy) return;
-  const dialog = byId('payment-method-dialog');
-  byId('payment-method-summary').textContent = plan.name + ' · ' + catalogMoney(plan.priceCents);
-  dialog.querySelector('form').onsubmit = event => {
-    const method = event.submitter?.value;
-    if (method !== 'alipay' && method !== 'manual') return;
-    event.preventDefault();
-    dialog.close();
-    if (method === 'alipay') submit(plan.id, mode, button);
-    else showManualPayment(plan, button);
-  };
-  dialog.showModal();
-}
-
-function showManualPayment(plan, button) {
-  if (busy) return;
   if (order?.planId === plan.id && order.payStatus === 'PENDING' && !order.expired) {
     restoreOrder(order.orderNo, true, pendingOrderMessage);
     return;
   }
-  const dialog = byId('manual-dialog');
-  const terms = plan.type === 'AI_CREDITS' ? pointAmount.format(plan.points) + ' 点 · ' + pointValidityLabel(plan, storefront.pointValidityDays) :
-    plan.type === 'PERMANENT_ACCESS' ? '永久有效' : membershipDuration(plan.durationMonths, plan.durationDays);
-  byId('manual-summary').textContent = [plan.name, catalogMoney(plan.priceCents), terms].filter(Boolean).join(' · ');
-  byId('manual-dialog-instructions').textContent = storefront.manualPaymentInstructions;
-  setSupportLink('manual-support');
+  const dialog = byId('payment-method-dialog');
+  const options = byId('payment-options');
+  const guide = byId('payment-guide');
+  const confirm = byId('payment-method-confirm');
+  const title = byId('payment-method-title');
+  const error = byId('payment-method-error');
+  function showGuide() {
+    options.hidden = true;
+    guide.hidden = false;
+    confirm.hidden = false;
+    title.textContent = '人工付款';
+    byId('manual-dialog-instructions').textContent = storefront.manualPaymentInstructions;
+    setSupportLink('manual-support');
+    if (dialog.open) confirm.focus();
+  }
+  error.hidden = true;
+  title.textContent = '选择付款方式';
+  options.hidden = !mode;
+  guide.hidden = true;
+  confirm.hidden = true;
+  byId('payment-method-summary').textContent = plan.name + ' · ' + catalogMoney(plan.priceCents);
+  if (!mode) showGuide();
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
   dialog.querySelector('form').onsubmit = event => {
-    if (event.submitter?.value !== 'confirm') return;
+    const method = event.submitter?.value;
+    if (method === 'cancel' && !busy) return;
     event.preventDefault();
-    dialog.close();
-    submit(plan.id, null, button);
+    if (busy) return;
+    if (method === 'manual') showGuide();
+    if (method === 'confirm' || method === 'alipay') {
+      error.hidden = true;
+      submit(plan.id, method === 'alipay' ? mode : null, button, event.submitter);
+    }
   };
   dialog.showModal();
 }
 
-function showSimulatedOrder(plan) {
-  if (busy) return;
-  const dialog = byId('simulation-dialog');
-  const result = byId('simulation-result');
-  const confirm = byId('simulation-confirm');
-  const close = byId('simulation-close');
-  byId('simulation-summary').textContent = plan.name + ' · 展示金额 ' + catalogMoney(plan.priceCents);
-  byId('simulation-note').textContent = '当前为购买预览，仅演示下单流程。';
-  result.hidden = true;
-  confirm.hidden = false;
-  close.textContent = '取消';
-  dialog.querySelector('form').onsubmit = event => {
-    if (event.submitter !== confirm) return;
-    event.preventDefault();
-    result.textContent = '模拟下单完成。实际支付 ¥0.00。';
-    result.hidden = false;
-    confirm.hidden = true;
-    close.textContent = '完成';
-    close.focus();
-  };
-  dialog.showModal();
+function showManualOrder(dialog) {
+  const panel = byId('order');
+  const view = byId('payment-order-view');
+  dialog.querySelector('form').hidden = true;
+  view.hidden = false;
+  view.prepend(panel);
+  dialog.setAttribute('aria-labelledby', 'order-title');
+  setOrderExpanded(true);
+  byId('order-title').focus({preventScroll: true});
+}
+
+function restoreOrderPanel() {
+  const view = byId('payment-order-view');
+  if (view.hidden) return;
+  const dialog = byId('payment-method-dialog');
+  byId('shop-history-jump').after(byId('order'));
+  view.hidden = true;
+  dialog.querySelector('form').hidden = false;
+  dialog.setAttribute('aria-labelledby', 'payment-method-title');
+  setOrderExpanded(false);
+}
+
+byId('payment-method-dialog').addEventListener('close', () => {
+  if (byId('payment-order-view').hidden) return;
+  restoreOrderPanel();
+  if (!byId('order').hidden) byId('order-toggle').focus({preventScroll: true});
+});
+byId('payment-order-view').addEventListener('click', event => {
+  if (!event.target.closest('a[href^="#"]')) return;
+  byId('payment-method-dialog').close();
+  restoreOrderPanel();
+});
+byId('payment-order-done').addEventListener('click', () => byId('payment-method-dialog').close());
+
+function previewRequest(path, body) {
+  const url = new URL('/preview' + path, location.origin);
+  const [, route, orderNo, action] = url.pathname.slice(1).split('/');
+  if (body && (path === '/orders' || path === '/checkout')) {
+    const plan = storefront.plans.find(item => item.id === body.planId && item.available);
+    if (!plan) throw new Error('当前方案不可购买。');
+    const manualShopOrder = path === '/orders';
+    const item = {
+      simulated: true, orderNo: 'SIM-' + (previewOrders.size + 1), type: plan.type,
+      planId: plan.id, shopPlanName: plan.name, amountCents: plan.priceCents,
+      originalPriceCents: plan.originalPriceCents, points: plan.points, durationMonths: plan.durationMonths,
+      membershipDurationDays: plan.durationDays, membershipType: plan.membershipType,
+      permanentMembership: plan.type === 'PERMANENT_ACCESS', pointValidityUnit: plan.pointValidityUnit,
+      pointValidityAmount: plan.pointValidityAmount, createdAt: new Date().toISOString(),
+      payStatus: 'PENDING', payChannel: manualShopOrder ? 'OTHER' : 'ALIPAY', manualShopOrder
+    };
+    previewOrders.set(item.orderNo, item);
+    return manualShopOrder ? item : {order: item};
+  }
+  if (route === 'orders' && !orderNo) {
+    const {searchParams} = url;
+    const type = searchParams.get('type');
+    const status = searchParams.get('status');
+    const content = [...previewOrders.values()].reverse().filter(item =>
+      (!type || item.type === type) && (!status || item.payStatus === status));
+    const page = Math.max(0, Number(searchParams.get('page')) || 0);
+    const totalPages = Math.ceil(content.length / 10);
+    return {content: content.slice(page * 10, (page + 1) * 10), number: page, totalPages, first: !page, last: page + 1 >= totalPages};
+  }
+  const item = previewOrders.get(orderNo);
+  if (!item) throw new Error('这笔模拟订单不存在。');
+  if (!action && !body) return item;
+  if (item.payStatus !== 'PENDING') throw new Error('这笔模拟订单已结束。');
+  const now = new Date().toISOString();
+  let change;
+  if (action === 'report-payment') change = {manualPaymentReportedAt: now};
+  else if (action === 'cancel') change = {payStatus: 'CANCELLED', closureStatus: 'CANCELLED'};
+  else if (action === 'simulate-paid') change = {payStatus: 'PAID', paidAt: now};
+  else throw new Error('该操作在预览中不可用。');
+  const updated = {...item, ...change};
+  previewOrders.set(orderNo, updated);
+  return updated;
 }
 
 function displayDate(value) {
@@ -482,12 +673,14 @@ function pointValidityLabel(data, appDays) {
 function orderState(data) {
   if (data.payStatus === 'PENDING' && data.manualPaymentReportedAt) return 'REVIEW';
   if (data.payStatus === 'PENDING' && data.expired) return 'EXPIRED';
+  if (data.payStatus === 'PENDING' && ((data.simulated && !data.manualShopOrder) ||
+      (pollUntil > 0 && savedSession.orderNo === data.orderNo))) return 'CONFIRMING';
   if (data.payStatus === 'CANCELLED') return data.closureStatus || 'CLOSED';
   return data.payStatus;
 }
 
 function orderStatus(state) {
-  const labels = {PENDING: '未支付', REVIEW: '待核对', CONFIRMING: '确认中', PAID: '已到账',
+  const labels = {PENDING: '待支付', REVIEW: '待核对', CONFIRMING: '支付确认中', PAID: '已到账',
     EXPIRED: '已过期', CANCELLED: '已取消', CLOSED: '已关闭',
     FAILED: '支付失败', REFUNDED: '已退款', PARTIAL_REFUNDED: '部分退款'};
   return labels[state] || state;
@@ -501,7 +694,7 @@ function orderEntitlement(data) {
   return [duration, membership].filter(Boolean).join(' · ');
 }
 
-function renderOrderDetails(data, details = byId('order-details')) {
+function renderOrderDetails(data, details, state, inHistory = false) {
   details.replaceChildren();
   function show(label, value) {
     if (value == null || value === '') return;
@@ -509,16 +702,16 @@ function renderOrderDetails(data, details = byId('order-details')) {
     field.append(node('dt', label), node('dd', value));
     details.append(field);
   }
-  show('套餐', data.shopPlanName);
-  show('购买权益', orderEntitlement(data));
-  if (data.points != null) show('点数有效期', pointValidityLabel(data));
-  show(data.paidAt ? '实付金额' : '订单金额', money(data.amountCents));
+  const validity = data.points != null ? pointValidityLabel(data) : '';
+  if (state !== 'PAID' || inHistory)
+    show('购买权益', [orderEntitlement(data), validity].filter(Boolean).join(' · '));
+  else if (validity) show('点数有效期', validity);
   show('付款方式', data.payChannel === 'ALIPAY' ? '支付宝' : data.payChannel === 'OTHER' ? '人工付款' : data.payChannel);
-  show('下单时间', displayDate(data.createdAt));
+  if (!inHistory) show('下单时间', displayDate(data.createdAt));
   show('支付时间', displayDate(data.paidAt));
-  if (data.payStatus === 'PENDING' && !data.manualPaymentReportedAt) show('付款截止', displayDate(data.expireAt));
-  if (data.manualPaymentReportedAt) show('提交付款时间', displayDate(data.manualPaymentReportedAt));
-  if (data.refundedAmountCents > 0) show('已退金额', money(data.refundedAmountCents));
+  if (state === 'PENDING') show('付款截止', displayDate(data.expireAt));
+  if (state === 'REVIEW') show('提交付款时间', displayDate(data.manualPaymentReportedAt));
+  if (data.refundedAmountCents > 0) show('已退金额', catalogMoney(data.refundedAmountCents));
   if (data.pointBatch) {
     show('本批次剩余', pointAmount.format(data.pointBatch.remainingPoints) + ' 点');
     const expiresAt = displayDate(data.pointBatch.expiresAt);
@@ -527,6 +720,7 @@ function renderOrderDetails(data, details = byId('order-details')) {
 }
 
 function showOrder(data) {
+  const previousOrder = order;
   if (order?.orderNo !== data.orderNo) {
     resetCopyFeedback();
     byId('pending-order-note').hidden = true;
@@ -539,15 +733,30 @@ function showOrder(data) {
   order = data;
   savedSession.orderNo = data.orderNo;
   saveSession();
-  byId('order').hidden = false;
-  const awaitingResult = data.payStatus === 'PENDING' && !data.expired && pollUntil > 0;
-  const confirmationTimedOut = awaitingResult && Date.now() >= pollUntil;
-  const state = awaitingResult ? 'CONFIRMING' : orderState(data);
-  byId('order-state').textContent = confirmationTimedOut ? '待确认' : orderStatus(state);
+  const state = orderState(data);
+  const confirmationTimedOut = state === 'CONFIRMING' && pollUntil > 0 && Date.now() >= pollUntil;
+  const panel = byId('order');
+  panel.hidden = dismissedOrder === data.orderNo;
+  panel.dataset.live = String(['PENDING', 'CONFIRMING', 'REVIEW'].includes(state));
+  byId('order-title').textContent = data.shopPlanName || '订单详情';
+  byId('order-preview-price').textContent = catalogMoney(data.amountCents);
+  const previewNote = byId('order-preview-note');
+  previewNote.textContent = confirmationTimedOut ? '可刷新状态确认结果' :
+    state === 'CONFIRMING' ? '无需重复支付' : state === 'REVIEW' ? '已收到付款通知' : '';
+  previewNote.hidden = !previewNote.textContent;
+  byId('order-dismiss').hidden = state !== 'PAID';
+  byId('order-state').textContent = orderStatus(state);
   byId('order-state').dataset.state = state;
-  renderOrderDetails(data);
+  byId('order-simulation').hidden = !data.simulated;
+  byId('preview-pay').hidden = !data.simulated || !['CONFIRMING', 'REVIEW'].includes(state);
+  if (previousOrder?.orderNo !== data.orderNo) setOrderExpanded(false);
+  if (state === 'PAID' && previousOrder?.orderNo === data.orderNo && previousOrder.payStatus !== 'PAID') {
+    panel.classList.add('order-arrived');
+    setTimeout(() => panel.classList.remove('order-arrived'), 800);
+  }
+  renderOrderDetails(data, byId('order-details'), state);
   byId('order-number').textContent = '订单号 ' + data.orderNo;
-  if (awaitingResult) byId('pay-link').hidden = true;
+  if (state === 'CONFIRMING') byId('pay-link').hidden = true;
   const repurchase = byId('order-repurchase');
   const closed = data.payStatus === 'CANCELLED' || (data.payStatus === 'PENDING' && data.expired && !data.manualPaymentReportedAt);
   const plan = closed ? byId('plan-' + data.planId) : null;
@@ -571,19 +780,21 @@ function showOrder(data) {
       message = duration ? '本次到账 ' + duration + '会员' : '会员权益已到账';
       if (member?.active && member.expireAt && !member.permanent) message += '。当前会员到期时间 ' + displayDate(member.expireAt);
     }
-  } else if (data.payStatus === 'PENDING' && data.manualPaymentReportedAt) {
-    message = '已提交付款通知，请等待核对。核对后权益将到账。';
   } else if (awaitingManualPayment) {
     message = '按付款指引完成付款后，点击「我已付款」。联系时请附上订单号。';
-  } else if (awaitingResult) {
-    message = confirmationTimedOut ? '若已付款，可刷新状态，或通过购买记录回查。' : '正在核实支付状态，无需重复支付。';
   } else if (data.payStatus === 'PENDING' && !data.expired && data.payMode && !['PAGE', 'WAP'].includes(data.payMode)) {
     message = '这笔订单从 APP 发起，请在 APP 内继续付款。';
-  } else if (data.expired || data.payStatus === 'CANCELLED') {
+  } else if (['EXPIRED', 'CANCELLED', 'CLOSED'].includes(state)) {
     message = '如果已经付款，请刷新状态或复制订单号联系客服。';
   }
   result.textContent = message;
   result.hidden = !message;
+  updateOrderAction();
+  if (!byId('payment-order-view').hidden && previousOrder?.orderNo === data.orderNo &&
+      orderState(previousOrder) !== state) {
+    byId('payment-method-dialog').scrollTop = 0;
+    byId('order-title').focus({preventScroll: true});
+  }
 }
 
 function showCheckout(checkout) {
@@ -592,11 +803,15 @@ function showCheckout(checkout) {
   link.hidden = true;
   link.removeAttribute('href');
   const paymentUrl = checkout.paymentParams?.browserUrl;
-  if (!paymentUrl) return;
+  if (!paymentUrl) {
+    updateOrderAction();
+    return;
+  }
   const url = new URL(paymentUrl);
   if (url.protocol !== 'https:') throw new Error('支付地址无效');
   link.href = url.href;
   link.hidden = byId('order-state').dataset.state === 'CONFIRMING';
+  updateOrderAction();
 }
 
 function orderPath(orderNo) {
@@ -622,7 +837,7 @@ async function restoreOrder(orderNo, reveal, message) {
         note.textContent = message;
         note.hidden = false;
       }
-      focusOrder();
+      if (message) focusOrder();
     }
   } catch (error) {
     const feedback = byId(reveal ? 'history-status' : 'status');
@@ -636,6 +851,7 @@ async function restoreOrder(orderNo, reveal, message) {
 
 function scheduleOrderCheck() {
   clearTimeout(pollTimer);
+  if (preview) return;
   if (!document.hidden && order?.payStatus === 'PENDING' && !order.expired) {
     pollTimer = setTimeout(() => refreshOrder(true), Date.now() < pollUntil ? 5000 : 20000);
   }
@@ -659,8 +875,8 @@ async function refreshOrder(automatic) {
   try {
     const status = await request(orderPath(orderNo));
     if (order?.orderNo !== orderNo) return;
-    showOrder(status);
     if (!status.canResume) byId('pay-link').hidden = true;
+    showOrder(status);
     if ((status.payStatus === 'PAID' && (!automatic || previousStatus !== 'PAID')) ||
         (status.payStatus === 'CANCELLED' && previousStatus !== 'CANCELLED') || (status.expired && !wasExpired)) {
       await load();
@@ -668,7 +884,11 @@ async function refreshOrder(automatic) {
     }
     if (!automatic || previousStatus !== status.payStatus || previousReport !== status.manualPaymentReportedAt) await loadHistory();
   } catch (error) {
-    if (!automatic) byId('status').textContent = error.message;
+    if (!automatic) {
+      const feedback = byId('order-result');
+      feedback.textContent = error.message;
+      feedback.hidden = false;
+    }
   } finally {
     refreshingOrder = false;
     setButtonLoading(button, false);
@@ -678,6 +898,7 @@ async function refreshOrder(automatic) {
 }
 
 async function loadHistory(page = historyPage) {
+  if (!preview && !token) return;
   const revision = ++historyRevision;
   historyPage = page;
   const type = byId('history-type').value;
@@ -696,6 +917,7 @@ async function loadHistory(page = historyPage) {
     if (revision !== historyRevision) return;
     const lastPage = Math.max(0, data.totalPages - 1);
     if (page > lastPage) return loadHistory(lastPage);
+    if (!filtered || data.content.length) byId('shop-history-jump').hidden = !data.content.length;
     historyPage = data.number;
     const expanded = new Set([...byId('history-list').querySelectorAll('[aria-expanded="true"]')]
       .map(button => button.dataset.orderNo));
@@ -708,7 +930,7 @@ async function loadHistory(page = historyPage) {
       button.dataset.orderNo = item.orderNo;
       button.setAttribute('aria-expanded', 'false');
       button.append(node('strong', item.shopPlanName || orderEntitlement(item)),
-        node('span', orderStatus(orderState(item)) + ' · ' + money(item.amountCents)),
+        node('span', [item.simulated && '模拟', orderStatus(orderState(item)), catalogMoney(item.amountCents)].filter(Boolean).join(' · ')),
         node('small', [displayDate(item.createdAt), item.orderNo].filter(Boolean).join(' · ')));
       const panel = node('div', '');
       panel.className = 'history-order-details';
@@ -734,7 +956,7 @@ async function loadHistory(page = historyPage) {
     byId('history-next').disabled = data.last;
     return data.content;
   } catch (error) {
-    if (revision !== historyRevision) return;
+    if (revision !== historyRevision || (!preview && !token)) return;
     byId('history-status').textContent = error.code ? error.message : '暂时无法读取购买记录，请重试。';
     byId('history-retry').hidden = error.code === 1501;
   }
@@ -751,7 +973,7 @@ async function openHistoryOrder(item, button, panel) {
   try {
     const detail = await request(orderPath(item.orderNo));
     const details = document.createElement('dl');
-    renderOrderDetails(detail, details);
+    renderOrderDetails(detail, details, orderState(detail), true);
     panel.replaceChildren(details);
     const actions = node('div', '');
     actions.className = 'order-actions';
@@ -840,9 +1062,11 @@ async function resumePayment(orderNo, button, reveal) {
   }
 }
 
-async function submit(planId, mode, button) {
+async function submit(planId, mode, button, modalButton) {
   if (busy) return;
+  const dialog = modalButton?.closest('dialog');
   if (order?.planId === planId && order.payStatus === 'PENDING' && !order.expired) {
+    dialog?.close();
     const note = byId('pending-order-note');
     note.textContent = pendingOrderMessage;
     note.hidden = false;
@@ -851,6 +1075,10 @@ async function submit(planId, mode, button) {
   }
   busy = true;
   setButtonLoading(button, true);
+  if (modalButton) {
+    setButtonLoading(modalButton, true);
+    byId('payment-method-cancel').disabled = true;
+  }
   try {
     const operation = (mode || 'manual') + ':' + planId;
     if (!pendingRequests.has(operation)) {
@@ -868,13 +1096,17 @@ async function submit(planId, mode, button) {
     }
     pendingRequests.delete(operation);
     savePendingRequests();
-    focusOrder();
+    if (!mode && dialog?.open) showManualOrder(dialog);
+    else {
+      dialog?.close();
+      focusOrder();
+    }
     const url = mode && beginPayment();
     if (url) {
       window.location.assign(url);
       return;
     }
-    if (!mode || order.payStatus === 'PAID') {
+    if (preview || !mode || order.payStatus === 'PAID') {
       await load();
       showOrder(order);
     }
@@ -886,6 +1118,7 @@ async function submit(planId, mode, button) {
         const data = await load();
         const existing = activeOrders(data).find(item => item.planId === planId && !item.expired);
         if (existing) {
+          dialog?.close();
           await restoreOrder(existing.orderNo, true, pendingOrderMessage);
           return;
         }
@@ -894,16 +1127,48 @@ async function submit(planId, mode, button) {
         return;
       }
     }
-    byId('status').textContent = error.message;
-    byId('status').scrollIntoView({block: 'nearest'});
+    const feedback = dialog?.open ? byId(byId('payment-order-view').hidden ? 'payment-method-error' : 'order-result') : byId('status');
+    feedback.textContent = error.message;
+    feedback.hidden = false;
+    feedback.scrollIntoView({block: 'nearest'});
   } finally {
     busy = false;
     setButtonLoading(button, false);
+    if (modalButton) {
+      setButtonLoading(modalButton, false);
+      byId('payment-method-cancel').disabled = false;
+    }
     scheduleOrderCheck();
   }
 }
 
+byId('order-toggle').addEventListener('click', event => {
+  const expanded = event.currentTarget.getAttribute('aria-expanded') === 'true';
+  setOrderExpanded(!expanded);
+});
+byId('order-continue').addEventListener('click', () => byId('pay-link').click());
+byId('order-dismiss').addEventListener('click', () => {
+  dismissedOrder = order?.orderNo;
+  byId('order').hidden = true;
+});
 byId('refresh').addEventListener('click', () => refreshOrder(false));
+byId('preview-pay').addEventListener('click', async event => {
+  if (!preview || !order?.simulated || busy) return;
+  const button = event.currentTarget;
+  busy = true;
+  setButtonLoading(button, true);
+  try {
+    showOrder(await request(orderPath(order.orderNo) + '/simulate-paid', {}));
+    await load();
+    await loadHistory();
+  } catch (error) {
+    byId('order-result').textContent = error.message;
+    byId('order-result').hidden = false;
+  } finally {
+    setButtonLoading(button, false);
+    busy = false;
+  }
+});
 byId('cancel-order').addEventListener('click', async event => {
   if (!order || busy || refreshingOrder || !window.confirm('确定取消这笔订单？')) return;
   const button = event.currentTarget;
@@ -1021,15 +1286,60 @@ function updateProductNavOverflow(links) {
   links.toggleAttribute('data-more', links.scrollWidth - links.scrollLeft - links.clientWidth > 1);
 }
 
+let navigationTarget = location.hash;
+let navigationDestination;
+let navigationRestingScroll;
+let navFrame;
+
+function queueShopNav() {
+  if (navFrame) return;
+  navFrame = requestAnimationFrame(() => {
+    navFrame = undefined;
+    updateShopNav();
+  });
+}
+
+function linkAtReadingPosition(links, navHeight) {
+  const readingLine = Math.max(navHeight + (
+    byId('order').matches('[data-live="true"]:not([hidden]):has(#order-panel[hidden])') ? byId('order').offsetHeight : 0
+  ) + 20, Math.min(innerHeight * .3, 180));
+  const visible = links.flatMap(link => {
+    const section = byId(link.hash.slice(1));
+    return section && !section.hidden ? [{link, bounds: section.getBoundingClientRect()}] : [];
+  });
+  const reached = visible.filter(({bounds}) => bounds.top <= readingLine);
+  const latest = reached[reached.length - 1];
+  const pageEnd = document.documentElement.scrollHeight - innerHeight;
+  if (pageEnd > 2 && scrollY >= pageEnd - 2) {
+    const lastProduct = visible.slice().reverse().find(({bounds}) =>
+      bounds.bottom > readingLine && bounds.top < innerHeight);
+    if (lastProduct) return lastProduct.link;
+  }
+  if (!latest) return visible[0]?.link || links[0];
+  // Standalone products can share a row. Keep the selected one until that row leaves the reading line.
+  const row = reached.filter(({bounds}) => Math.abs(bounds.top - latest.bounds.top) < 2);
+  return row.find(({link}) => link.hasAttribute('aria-current'))?.link || row[0].link;
+}
+
 function updateShopNav() {
   const nav = byId('shop-nav');
-  if (nav.hidden) return;
+  if (nav.hidden) {
+    document.documentElement.style.removeProperty('--shop-nav-height');
+    return;
+  }
+  const navHeight = nav.offsetHeight;
+  nav.toggleAttribute('data-stuck', nav.getBoundingClientRect().top <= 1);
+  document.documentElement.style.setProperty('--shop-nav-height', navHeight + 'px');
+  if (navigationRestingScroll != null && Math.abs(scrollY - navigationRestingScroll) > 2) releaseNavigationTarget();
+  if (navigationDestination != null && Math.abs(scrollY - navigationDestination) <= 2) navigationRestingScroll = scrollY;
   const productLinks = nav.querySelector('.shop-product-links');
   const links = [...nav.querySelectorAll('a')];
-  const current = links.find(link => link.hash === location.hash) || links[0];
+  const current = links.find(link => link.hash === navigationTarget) || linkAtReadingPosition(links, navHeight);
+  const selectionChanged = !current?.hasAttribute('aria-current');
   for (const link of links) {
-    if (link === current) link.setAttribute('aria-current', 'location');
-    else link.removeAttribute('aria-current');
+    if (link === current) {
+      if (selectionChanged) link.setAttribute('aria-current', 'location');
+    } else link.removeAttribute('aria-current');
   }
   if (!productLinks) return;
   const productSelected = current?.parentElement === productLinks;
@@ -1038,34 +1348,71 @@ function updateShopNav() {
     const left = current.offsetLeft;
     const right = left + current.offsetWidth;
     productLinks.style.setProperty('--nav-x', left + 'px');
-    if (left < productLinks.scrollLeft) productLinks.scrollLeft = left;
-    else if (right > productLinks.scrollLeft + productLinks.clientWidth) {
+    if (selectionChanged && left < productLinks.scrollLeft) productLinks.scrollLeft = left;
+    else if (selectionChanged && right > productLinks.scrollLeft + productLinks.clientWidth)
       productLinks.scrollLeft = right - productLinks.clientWidth;
-    }
   }
   updateProductNavOverflow(productLinks);
 }
 
-byId('shop-nav').addEventListener('click', event => {
+function followShopLink(event) {
   const link = event.target.closest('a');
   if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const section = byId(link.hash.slice(1));
   if (!section || section.hidden) return;
   event.preventDefault();
   if (link.hash !== location.hash) history.pushState(null, '', link.hash);
+  releaseNavigationTarget();
+  navigationTarget = link.hash;
   updateShopNav();
+  const intendedTop = scrollY + section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop);
+  navigationDestination = Math.max(0, Math.min(intendedTop, document.documentElement.scrollHeight - innerHeight));
+  if (Math.abs(scrollY - navigationDestination) <= 2) navigationRestingScroll = scrollY;
   const heading = section.querySelector('h2') || section;
   heading.tabIndex = -1;
   heading.focus({preventScroll: true});
   section.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-});
+}
 
-window.addEventListener('hashchange', updateShopNav);
-if ('ResizeObserver' in window) new ResizeObserver(updateShopNav).observe(byId('shop-nav'));
+byId('shop-nav').addEventListener('click', followShopLink);
+byId('shop-history-jump').addEventListener('click', followShopLink);
+
+window.addEventListener('hashchange', () => {
+  releaseNavigationTarget();
+  navigationTarget = location.hash;
+  queueShopNav();
+});
+window.addEventListener('scroll', queueShopNav, {passive: true});
+window.addEventListener('resize', queueShopNav, {passive: true});
+function releaseNavigationTarget() {
+  navigationTarget = null;
+  navigationDestination = undefined;
+  navigationRestingScroll = undefined;
+}
+window.addEventListener('wheel', releaseNavigationTarget, {passive: true});
+window.addEventListener('touchmove', releaseNavigationTarget, {passive: true});
+window.addEventListener('pointerdown', event => {
+  if (!byId('shop-nav').contains(event.target)) releaseNavigationTarget();
+}, {passive: true});
+window.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) releaseNavigationTarget();
+});
+if ('ResizeObserver' in window) {
+  const observeNav = new ResizeObserver(queueShopNav);
+  for (const id of ['shop-nav', 'plans', 'history']) observeNav.observe(byId(id));
+  const panel = byId('order');
+  new ResizeObserver(() => {
+    const stickyHeight = panel.dataset.live === 'true' && byId('order-panel').hidden ? panel.offsetHeight : 0;
+    document.documentElement.style.setProperty('--order-scroll-offset', stickyHeight + 'px');
+    queueShopNav();
+  }).observe(panel);
+}
 
 load().then(async data => {
-  if (preview || !data) return;
+  if (!data) return;
   const history = loadHistory();
+  if (preview) return history;
   const active = activeOrders(data).find(item => item.payStatus === 'PENDING' && !item.expired);
   const orderNo = (savedSession.pollUntil && savedSession.orderNo) || active?.orderNo || savedSession.orderNo;
   if (!order && orderNo) await restoreOrder(orderNo, !!savedSession.pollUntil);

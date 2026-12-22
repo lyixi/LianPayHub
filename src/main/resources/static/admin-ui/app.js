@@ -3156,7 +3156,9 @@ function openProductCreate(source) {
       input("productSort", "排序", String(product.sortOrder || 0), "number"));
     var description = formSection("对外展示",
       textarea("productDesc", "描述", product.description, { required: false }) +
-      textarea("productBenefits", "权益说明", product.benefitsText, { required: false }));
+      textarea("productBenefits", "权益说明", product.benefitsText, {
+        required: false, tooltip: "支持 Markdown，可用「# 标题」或「**粗体**」排版。"
+      }));
     openModal(source ? "复制商品" : "新建商品", '<div class="form-stack">' +
       basic + description + '<div id="productPointValidity">' + pointValidityFields("product", product, false) + '</div>' +
       productPointBenefits(product.pointBenefits) + '</div>',
@@ -3309,7 +3311,9 @@ function openProductDetail(id) {
       input("editProductSort", "排序", product.sortOrder || 0, "number"));
     var description = formSection("对外展示",
       textarea("editProductDesc", "描述", product.description || "", { required: false }) +
-      textarea("editProductBenefits", "权益说明", product.benefitsText || "", { required: false }));
+      textarea("editProductBenefits", "权益说明", product.benefitsText || "", {
+        required: false, tooltip: "支持 Markdown，可用「# 标题」或「**粗体**」排版。"
+      }));
     openModal("编辑商品", purchaseNotice + '<form id="editProductForm" class="form-stack">' +
       basic + description + '<div id="editProductPointValidity">' + pointValidityFields("editProduct", product, false) + '</div>' +
       productPointBenefits(product.pointBenefits) + '</form>' +
