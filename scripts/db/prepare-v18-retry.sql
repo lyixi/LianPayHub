@@ -73,8 +73,8 @@ BEGIN
   IF mobile_indexes > 1 OR username_indexes > 1
       OR EXISTS (
         SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'user_info'
-          AND ((index_name = 'uk_user_info_mobile' AND NOT (mobile_index <=> index_name))
-            OR (index_name = 'uk_user_info_username' AND NOT (username_index <=> index_name)))
+          AND ((index_name = 'uk_user_info_mobile' AND NOT (BINARY mobile_index <=> BINARY index_name))
+            OR (index_name = 'uk_user_info_username' AND NOT (BINARY username_index <=> BINARY index_name)))
       ) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unexpected legacy unique indexes. Inspect SHOW INDEX FROM user_info.';
   END IF;
