@@ -15,6 +15,7 @@ BEGIN
   DECLARE username_index VARCHAR(64);
   DECLARE mobile_ddl VARCHAR(180);
   DECLARE username_ddl VARCHAR(180);
+  DECLARE redundant_index VARCHAR(64);
 
   SELECT COUNT(*), MAX(installed_rank) INTO failed_count, failed_rank
   FROM flyway_schema_history
@@ -58,8 +59,12 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Duplicate global mobiles or usernames exist. Review account data before retrying.';
   END IF;
 
-  SELECT COALESCE(SUM(indexed_column = 'mobile'), 0), MAX(IF(indexed_column = 'mobile', index_name, NULL)),
-         COALESCE(SUM(indexed_column = 'username'), 0), MAX(IF(indexed_column = 'username', index_name, NULL))
+  SELECT COALESCE(SUM(indexed_column = 'mobile'), 0),
+         COALESCE(MAX(IF(indexed_column = 'mobile' AND index_name = 'uk_user_info_mobile', index_name, NULL)),
+                  MIN(IF(indexed_column = 'mobile', index_name, NULL))),
+         COALESCE(SUM(indexed_column = 'username'), 0),
+         COALESCE(MAX(IF(indexed_column = 'username' AND index_name = 'uk_user_info_username', index_name, NULL)),
+                  MIN(IF(indexed_column = 'username', index_name, NULL)))
     INTO mobile_indexes, mobile_index, username_indexes, username_index
   FROM (
     SELECT index_name, MAX(column_name) AS indexed_column
@@ -70,14 +75,53 @@ BEGIN
       AND MAX(column_name) IN ('mobile', 'username')
   ) AS global_unique_indexes;
 
-  IF mobile_indexes > 1 OR username_indexes > 1
-      OR EXISTS (
+  IF EXISTS (
         SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'user_info'
           AND ((index_name = 'uk_user_info_mobile' AND NOT (BINARY mobile_index <=> BINARY index_name))
             OR (index_name = 'uk_user_info_username' AND NOT (BINARY username_index <=> BINARY index_name)))
       ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unexpected legacy unique indexes. Inspect SHOW INDEX FROM user_info.';
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A V18 legacy index name is used by an incompatible index. Inspect SHOW INDEX FROM user_info.';
   END IF;
+
+  WHILE mobile_indexes > 1 DO
+    SELECT index_name INTO redundant_index
+    FROM (
+      SELECT index_name, MAX(column_name) AS indexed_column
+      FROM information_schema.statistics
+      WHERE table_schema = DATABASE() AND table_name = 'user_info'
+      GROUP BY index_name
+      HAVING COUNT(*) = 1 AND MAX(non_unique) = 0 AND MAX(sub_part) IS NULL
+        AND MAX(column_name) = 'mobile'
+    ) AS duplicate_mobile_indexes
+    WHERE BINARY index_name <> BINARY mobile_index
+    ORDER BY index_name
+    LIMIT 1;
+    SET @lyixi_v18_ddl = CONCAT('ALTER TABLE user_info DROP INDEX `', REPLACE(redundant_index, '`', '``'), '`');
+    PREPARE lyixi_v18_statement FROM @lyixi_v18_ddl;
+    EXECUTE lyixi_v18_statement;
+    DEALLOCATE PREPARE lyixi_v18_statement;
+    SET mobile_indexes = mobile_indexes - 1;
+  END WHILE;
+
+  WHILE username_indexes > 1 DO
+    SELECT index_name INTO redundant_index
+    FROM (
+      SELECT index_name, MAX(column_name) AS indexed_column
+      FROM information_schema.statistics
+      WHERE table_schema = DATABASE() AND table_name = 'user_info'
+      GROUP BY index_name
+      HAVING COUNT(*) = 1 AND MAX(non_unique) = 0 AND MAX(sub_part) IS NULL
+        AND MAX(column_name) = 'username'
+    ) AS duplicate_username_indexes
+    WHERE BINARY index_name <> BINARY username_index
+    ORDER BY index_name
+    LIMIT 1;
+    SET @lyixi_v18_ddl = CONCAT('ALTER TABLE user_info DROP INDEX `', REPLACE(redundant_index, '`', '``'), '`');
+    PREPARE lyixi_v18_statement FROM @lyixi_v18_ddl;
+    EXECUTE lyixi_v18_statement;
+    DEALLOCATE PREPARE lyixi_v18_statement;
+    SET username_indexes = username_indexes - 1;
+  END WHILE;
 
   SET mobile_ddl = CASE
     WHEN mobile_index IS NULL THEN ', ADD UNIQUE KEY uk_user_info_mobile (mobile)'
