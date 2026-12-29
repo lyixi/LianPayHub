@@ -306,7 +306,7 @@ body:has(:is(.product-page,.article-page,.news-page,.content-page)) .ambient{dis
 .product-story .rich-text-content h2{margin:48px 0 16px}
 .product-story .rich-text-content h3{margin:32px 0 12px}
 .product-story .rich-text-content p{margin:0 0 20px}
-.product-story .rich-text-content :is(img,video){margin:32px auto}
+.product-story .rich-text-content :is(img:not(.rich-inline-image),video){margin:32px auto}
 .product-story>.rich-text-content>:first-child,.product-story .rich-text-content>.markdown-body>:first-child{margin-top:0}
 .product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}
 .product-story>header{grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:40px}
@@ -348,7 +348,7 @@ html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page
 html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page,.admin-shell,.admin-login)) ::-webkit-scrollbar-thumb:hover{background:#315847;background-clip:padding-box}
 html:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page,.admin-shell,.admin-login)) ::selection{background:#b95b49;color:#fff}
 @media(max-width:900px){.product-page,.article-page,.news-page{width:calc(100% - 40px)}}
-@media(max-width:620px){.product-page,.article-page,.news-page,.content-page{width:calc(100% - 32px);padding-top:125px}.product-page{padding-top:84px}.product-hero{padding:8px 0 32px}:is(.product-page,.article-page,.news-page,.content-page) h1{font-size:clamp(42px,12vw,58px)}.product-story>header{display:block}.detail-visual{padding-bottom:24px}.product-story{padding:24px 0 56px}.product-story .rich-text-content h2{margin-top:36px}.product-story .rich-text-content p{margin-bottom:16px}.product-story .rich-text-content :is(img,video){margin:24px auto}.product-story>.rich-text-content>:first-child,.product-story .rich-text-content>.markdown-body>:first-child{margin-top:0}.product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}}
+@media(max-width:620px){.product-page,.article-page,.news-page,.content-page{width:calc(100% - 32px);padding-top:125px}.product-page{padding-top:84px}.product-hero{padding:8px 0 32px}:is(.product-page,.article-page,.news-page,.content-page) h1{font-size:clamp(42px,12vw,58px)}.product-story>header{display:block}.detail-visual{padding-bottom:24px}.product-story{padding:24px 0 56px}.product-story .rich-text-content h2{margin-top:36px}.product-story .rich-text-content p{margin-bottom:16px}.product-story .rich-text-content :is(img:not(.rich-inline-image),video){margin:24px auto}.product-story>.rich-text-content>:first-child,.product-story .rich-text-content>.markdown-body>:first-child{margin-top:0}.product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}}
 @media(max-width:620px){.news-page.is-single>div>a{min-height:0}}
 
 html[data-site-theme="graphite"]{--theme-paper:#f7f8f6;--theme-ink:#202725;--theme-muted:#68736f;--theme-line:#dce2de;--theme-accent:#b94f43;--theme-footer:#202725;--theme-footer-text:#f4f5f2;--theme-scroll:#8a9690;scrollbar-color:var(--theme-scroll) #e9ece9;scrollbar-width:thin}
@@ -1172,5 +1172,78 @@ body:has(.landing-home) .footer-lead h2 { text-wrap: balance; }
     & :is(.brand,.nav-glass nav a,.nav-actions,.mobile-nav-toggle,.mobile-site-nav a) {color:var(--theme-ink)}
     & :is(.mobile-nav-toggle,.mobile-site-nav a:hover) {background:rgb(255 255 255 / .09)}
     & .nav-glass nav a:hover {color:var(--theme-accent)}
+  }
+}
+
+/* Use the page's actual color scheme. Reading pages can be dark while the
+   landing page stays light. Keep most of the pigment in the outline. */
+@supports (color: oklch(95% .02 160)) {
+  .landing-home .product-catalog > a[data-logo-tint] {
+    --h: var(--logo-hue, 155);
+    --card-fill: oklch(96.8% .011 var(--h) / var(--glass-alpha, .88));
+    --card-edge: oklch(84% .036 var(--h));
+    --card-hover: oklch(95% .025 var(--h) / var(--glass-alpha, .92));
+    --card-press: oklch(93% .034 var(--h) / var(--glass-alpha, .95));
+    --card-muted: #47534f;
+    --card-ink: var(--atelier-ink);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    .landing-home .product-catalog > a[data-logo-tint] {
+      --card-fill: light-dark(oklch(96.8% .011 var(--h) / var(--glass-alpha, .88)), oklch(25% .023 var(--h) / var(--glass-alpha, .95)));
+      --card-edge: light-dark(oklch(84% .036 var(--h)), oklch(43% .055 var(--h)));
+      --card-hover: light-dark(oklch(95% .025 var(--h) / var(--glass-alpha, .92)), oklch(29% .038 var(--h)));
+      --card-press: light-dark(oklch(93% .034 var(--h) / var(--glass-alpha, .95)), oklch(32% .048 var(--h)));
+      --card-muted: light-dark(#47534f, #cbd6d1);
+      --card-ink: light-dark(var(--atelier-ink), #f4f6f5);
+    }
+  }
+
+  @media (hover: hover) {
+    .landing-home .product-catalog > a[data-logo-tint]:hover {
+      --card-fill: var(--card-hover);
+      --card-edge: oklch(68% .105 var(--h));
+    }
+  }
+
+  .landing-home .product-catalog > a[data-logo-tint]:focus-visible {
+    --card-fill: var(--card-hover);
+    --card-edge: oklch(68% .105 var(--h));
+    outline: 2px solid oklch(55% .11 var(--h));
+    outline-offset: 4px;
+    border-radius: var(--home-radius);
+  }
+
+  .landing-home .product-catalog > a[data-logo-tint]:active {
+    --card-fill: var(--card-press);
+    --card-edge: oklch(59% .12 var(--h));
+  }
+
+  html[data-site-theme] .official-home.landing-home .product-catalog > a[data-logo-tint] > .glass {
+    background-color: var(--card-fill) !important;
+    border-color: var(--card-edge);
+    transition: background-color 350ms var(--motion-out), border-color 280ms var(--motion-out);
+  }
+
+  html[data-site-theme] .official-home.landing-home .product-catalog > a[data-logo-tint]:active > .glass {
+    transition-duration: 90ms;
+  }
+
+  .official-home.landing-home .product-catalog > a[data-logo-tint] :is(.product-description p, .product-item-copy > span, .product-copy > span) {
+    color: var(--card-muted);
+  }
+
+  .official-home.landing-home .product-catalog > a[data-logo-tint] :is(.product-name, .product-copy > b, .product-item-copy > b) {
+    color: var(--card-ink);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .landing-home .product-catalog > a[data-logo-tint] { --glass-alpha: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-site-theme] .official-home.landing-home .product-catalog > a[data-logo-tint] > .glass {
+      transition: none;
+    }
   }
 }

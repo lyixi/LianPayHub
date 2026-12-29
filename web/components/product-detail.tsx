@@ -6,7 +6,7 @@ import { Glass } from "./glass";
 import { getProductCoverUrl, safeProductActionUrl, hasText, hasRichContent, type Product, type ProductAction, type ProductAsset, type SiteContent } from "@/lib/site-api";
 import { SiteFooter } from "./home-sections";
 import { RichTextContent } from "./rich-text-content";
-import { ProductIcon } from "./product-icon";
+import { ProductIcon, useProductTint } from "./product-icon";
 import { KineticArrow } from "./kinetic-arrow";
 
 function ProductActionLink({ action }: { action: ProductAction }) {
@@ -39,6 +39,7 @@ function ProductActionLink({ action }: { action: ProductAction }) {
 }
 
 export function ProductDetail({ product, site, products }: { product: Product; site: SiteContent; products: Product[] }) {
+  const tint = useProductTint(product);
   const cover = getProductCoverUrl(product);
   const slides = useMemo<ProductAsset[]>(() => {
     let assets: ProductAsset[] = [];
@@ -114,9 +115,9 @@ export function ProductDetail({ product, site, products }: { product: Product; s
 
   return (
     <>
-      <main className="product-page">
+      <main className="product-page" {...tint.surface}>
         <section className="product-hero">
-          <h1 className="product-name" data-page-title><ProductIcon url={product.iconUrl} /><span>{product.name}</span></h1>
+          <h1 className="product-name" data-page-title><ProductIcon url={tint.url} onReady={tint.onReady} /><span>{product.name}</span></h1>
           {hasText(product.tagline) && <p>{product.tagline}</p>}
         </section>
         <section className="detail-visual">

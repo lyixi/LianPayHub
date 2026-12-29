@@ -633,7 +633,27 @@ html[data-markdown-theme="editorial"] .markdown-body h1,html[data-markdown-theme
 .rich-editor-content blockquote{margin:1.4em 0;padding:10px 0 10px 20px;border-left:3px solid var(--accent);color:var(--text-secondary);font-size:18px}
 .rich-editor-content pre,.rich-text-content pre{margin:1.5em 0;padding:18px 20px;overflow-x:auto;border:1px solid var(--border-subtle);border-radius:12px;background:color-mix(in srgb,var(--bg-base) 72%,transparent);font:13px/1.7 var(--font-mono)}
 .rich-editor-content a{color:var(--accent-secondary);text-decoration:underline;text-underline-offset:4px}
-.rich-editor-content img{display:block;max-width:100%;height:auto;margin:24px auto;border-radius:14px;box-shadow:var(--glass-shadow)}
+.rich-editor-content img,.rich-text-content img{
+  display:block;
+  width:auto;
+  height:auto;
+  max-width:100%;
+  max-height:min(75vh,860px);
+  max-height:min(75svh,860px);
+  object-fit:contain;
+  margin:24px auto;
+  border-radius:min(4%,14px);
+  box-shadow:var(--glass-shadow);
+}
+.rich-text-content img.rich-inline-image{
+  display:inline-block;
+  vertical-align:middle;
+  max-height:1.45em;
+  max-width:min(100%,12em);
+  margin:0;
+  border-radius:0;
+  box-shadow:none;
+}
 .rich-editor-content hr{height:1px;margin:30px 0;border:0;background:var(--border-strong)}
 .rich-editor-content .tableWrapper{margin:24px 0;overflow-x:auto}
 .rich-editor-content table{width:100%;border-collapse:collapse}
@@ -656,7 +676,7 @@ html[data-markdown-theme="editorial"] .markdown-body h1,html[data-markdown-theme
 .rich-text-content li{margin:.5em 0;padding-left:.35em}
 .rich-text-content blockquote{margin:2em 0;padding:18px 0 18px 28px;border-left:3px solid var(--accent);color:var(--text-primary);font-size:23px;line-height:1.65}
 .rich-text-content a{color:var(--accent-secondary);text-decoration:underline;text-underline-offset:5px}
-.rich-text-content img{display:block;width:auto;max-width:100%;height:auto;margin:42px auto;border-radius:18px;box-shadow:var(--glass-shadow)}
+.rich-text-content img{margin:42px auto}
 .rich-text-content video{display:block;width:100%;max-height:min(72vh,720px);height:auto;margin:42px auto;border:1px solid var(--border-subtle);border-radius:12px;background:#080b18;object-fit:contain}
 .rich-text-content hr{height:1px;margin:48px 0;border:0;background:var(--border-strong)}
 .rich-text-content table{width:100%;margin:32px 0;border-collapse:collapse;font-size:15px}
@@ -680,7 +700,7 @@ html[data-markdown-theme="editorial"] .rich-text-content .markdown-body h3{font-
   .rich-editor-content{min-height:360px;padding:22px 18px;font-size:15px}.rich-editor-content h2{font-size:26px}.rich-editor-content h3{font-size:21px}.product-editor-drawer .rich-editor-content,.product-editor-drawer .rich-source-editor{min-height:max(440px,60dvh)}.rich-document-import{align-items:flex-start;flex-wrap:wrap}.rich-document-import button{margin-left:0}.markdown-theme-setting{align-items:flex-start;flex-direction:column}.markdown-theme-setting select{width:100%}
   .asset-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-media-stage{min-height:300px}.detail-gallery-thumbs button{height:50px}.detail-gallery-thumbs img{height:42px}
   .product-story{padding-bottom:88px}.product-story>header{display:block;padding:64px 0 38px}.product-story>header h2{margin:18px 0 14px}.product-story>header p{font-size:16px}
-  .rich-text-content{font-size:16px;line-height:1.82}.rich-text-content h2{font-size:34px}.rich-text-content h3{font-size:24px}.rich-text-content blockquote{padding-left:18px;font-size:19px}.rich-text-content img{margin:28px auto;border-radius:14px}.rich-text-content video{margin:28px auto;border-radius:8px}.rich-text-content table{display:block;overflow-x:auto}
+  .rich-text-content{font-size:16px;line-height:1.82}.rich-text-content h2{font-size:34px}.rich-text-content h3{font-size:24px}.rich-text-content blockquote{padding-left:18px;font-size:19px}.rich-text-content img{margin:28px auto}.rich-text-content video{margin:28px auto;border-radius:8px}.rich-text-content table{display:block;overflow-x:auto}
 }
 
 /* Compact admin workspace for tablets and phones. */

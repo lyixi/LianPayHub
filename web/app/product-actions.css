@@ -176,3 +176,49 @@
   .product-action-picker{grid-column:2/-1}
   .product-action-grip{min-width:28px;padding:4px}
 }
+
+/* Brand accents stay local to the product, never the surrounding site chrome. */
+@supports (color: oklch(45% .1 160)) {
+  .product-page[data-logo-tint] {
+    --product-link: oklch(43% .112 var(--logo-hue));
+    --product-emphasis: oklch(36% .105 var(--logo-hue));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .product-page[data-logo-tint] {
+      --product-link: oklch(82% .105 var(--logo-hue));
+      --product-emphasis: oklch(90% .075 var(--logo-hue));
+    }
+  }
+
+  .product-page[data-logo-tint] .detail-image-gallery {
+    --accent: var(--product-link);
+  }
+
+  .product-page[data-logo-tint] .detail-actions .glass {
+    background: color-mix(in oklab, var(--product-link) 8%, var(--glass-fill));
+    border-color: color-mix(in oklab, var(--product-link) 35%, transparent);
+  }
+
+  .product-page[data-logo-tint] :is(.detail-actions, .rich-text-content) a {
+    color: var(--product-link);
+  }
+
+  .product-page[data-logo-tint] :is(.detail-actions, .rich-text-content) a:focus-visible {
+    outline: 2px solid var(--product-link);
+    outline-offset: 3px;
+  }
+
+  .product-page[data-logo-tint] .detail-actions .glass:is(:hover, :focus-within) {
+    border-color: var(--product-link);
+    background: color-mix(in oklab, var(--product-link) 14%, var(--glass-fill));
+  }
+
+  .product-page[data-logo-tint] .detail-actions .glass:active {
+    background: color-mix(in oklab, var(--product-link) 21%, var(--glass-fill));
+  }
+
+  .product-page[data-logo-tint] :is(.detail-actions, .rich-text-content) a:is(:hover, :active, :focus-visible) {
+    color: var(--product-emphasis);
+  }
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { KineticArrow } from "./kinetic-arrow";
-import { ProductIcon } from "./product-icon";
+import { ProductIcon, productIconUrl } from "./product-icon";
 import { getProductCoverUrl, hasText, type Product, type SiteContent } from "@/lib/site-api";
 
 export type HeroContent = SiteContent;
@@ -101,7 +101,7 @@ export function HeroSection({ content, slides = [], products = [], onOpen }: { c
           {previousSlide?.imageUrl && <img className="showcase-feature-image is-outgoing" src={previousSlide.imageUrl} alt="" aria-hidden="true" />}
           {image ? <img key={activeSlide} ref={coverImage} fetchPriority={activeSlide === 0 ? "high" : "auto"} className={outgoingSlide !== null ? "showcase-feature-image is-incoming" : "showcase-feature-image"} src={image} alt={`${title} 产品展示`} /> : <div key={activeSlide} className={`showcase-slide-poster${outgoingSlide !== null ? " is-incoming" : ""}`}>{hasText(slide?.eyebrow) && <span>{slide?.eyebrow}</span>}</div>}
         </div>
-        <div className={`showcase-feature-copy${outgoingSlide !== null ? " is-transitioning" : ""}`}><h2 className="product-name" key={`title-${activeSlide}`}><ProductIcon url={featuredProduct?.iconUrl}/><span>{title}</span></h2>{hasText(description) && <p key={`description-${activeSlide}`}>{description}</p>}{hasText(content.heroActionLabel) && <a href={href} onClick={event => { if (featuredProduct && href === `/product/${featuredProduct.slug}`) onOpen?.(event, featuredProduct); }}>{content.heroActionLabel} <KineticArrow direction="up-right" size={19} /></a>}</div>
+        <div className={`showcase-feature-copy${outgoingSlide !== null ? " is-transitioning" : ""}`}><h2 className="product-name" key={`title-${activeSlide}`}><ProductIcon url={productIconUrl(featuredProduct)}/><span>{title}</span></h2>{hasText(description) && <p key={`description-${activeSlide}`}>{description}</p>}{hasText(content.heroActionLabel) && <a href={href} onClick={event => { if (featuredProduct && href === `/product/${featuredProduct.slug}`) onOpen?.(event, featuredProduct); }}>{content.heroActionLabel} <KineticArrow direction="up-right" size={19} /></a>}</div>
         <div className={`showcase-feature-index${slides.length > 1 ? " is-carousel" : ""}`}><span>{String(slides.length > 1 ? activeSlide + 1 : 1).padStart(2, "0")} / {String(slides.length > 1 ? slides.length : 1).padStart(2, "0")}</span>{slides.length > 1 ? <button type="button" title="下一张" aria-label="下一张" onClick={showNextSlide}><KineticArrow size={20} /></button> : <a href="#products" aria-label="浏览全部产品"><KineticArrow size={20} /></a>}</div>
       </div>}
     </div>

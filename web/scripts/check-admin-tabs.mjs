@@ -49,6 +49,23 @@ try {
   await page.getByRole("button", { name: "新建产品" }).click();
   await check("products");
   await page.locator("#product-editor-form").waitFor();
+  const form = page.locator("#product-editor-form");
+  const appId = form.locator('[name="appId"]');
+  const order = form.locator('[name="sortOrder"]');
+  await appId.fill("writerfly");
+  await order.fill("12");
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    await form.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const [left, right] = await Promise.all([appId.boundingBox(), order.boundingBox()]);
+    assert.ok(left && right && Math.abs(left.y - right.y) < 1, "APP ID and sort order must align at " + width);
+    assert.ok(left.x >= 0 && left.x + left.width < right.x && right.x + right.width <= width, "Fields must fit at " + width);
+  }
+  assert.deepEqual(await form.evaluate(node => {
+    const data = new FormData(node);
+    return [data.getAll("appId"), data.getAll("sortOrder")];
+  }), [["writerfly"], ["12"]]);
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page.goBack();
   await check("dashboard");
   await page.locator("#product-editor-form").waitFor({ state: "hidden" });

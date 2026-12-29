@@ -13,23 +13,55 @@ function normalizeContent(content: string) {
   return content.split(/\n{2,}/).filter(Boolean).map(paragraph => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`).join("");
 }
 
-function enforceSafeLinks(html: string) {
-  return html.replace(/<a\b([^>]*)>/gi, (_match, attributes: string) => {
-    const cleaned = attributes.replace(/\s(?:target|rel)=(?:"[^"]*"|'[^']*')/gi, "");
-    return `<a${cleaned} target="_blank" rel="noopener noreferrer">`;
-  });
+// CommonMark can put linked images, text and soft breaks in one paragraph.
+// CSS :only-child cannot distinguish text siblings from a standalone image.
+function markInlineImages(root: HTMLElement) {
+  const blocks = "p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,div,figure,figcaption,br";
+  let images: HTMLImageElement[] = [];
+  let hasText = false;
+  function finishLine() {
+    if (hasText) images.forEach(image => image.classList.add("rich-inline-image"));
+    images = [];
+    hasText = false;
+  }
+  function visit(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      (node.textContent || "").split("\n").forEach((line, index) => {
+        if (index) finishLine();
+        if (line.trim()) hasText = true;
+      });
+    } else if (node instanceof HTMLImageElement) {
+      node.classList.remove("rich-inline-image");
+      images.push(node);
+    } else if (node instanceof HTMLElement) {
+      const boundary = node.matches(blocks);
+      if (boundary) finishLine();
+      node.childNodes.forEach(visit);
+      if (boundary) finishLine();
+    }
+  }
+  root.childNodes.forEach(visit);
+  finishLine();
 }
 
 export function RichTextContent({ content, className = "" }: { content?: string; className?: string }) {
-  const safeHtml = useMemo(() => DOMPurify.sanitize(normalizeContent(content || ""), {
-    USE_PROFILES: { html: true },
-    ADD_TAGS: ["video", "source"],
-    ADD_ATTR: ["target", "rel", "controls", "preload", "playsinline", "poster", "src", "type"],
-    FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form"],
-    FORBID_ATTR: ["style"],
-  }), [content]);
-
-  const linkedHtml = useMemo(() => enforceSafeLinks(safeHtml), [safeHtml]);
+  const linkedHtml = useMemo(() => {
+    const root = DOMPurify.sanitize(normalizeContent(content || ""), {
+      RETURN_DOM: true,
+      USE_PROFILES: { html: true },
+      ADD_TAGS: ["video", "source"],
+      ADD_ATTR: ["target", "rel", "controls", "preload", "playsinline", "poster", "src", "type"],
+      FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form"],
+      FORBID_ATTR: ["style"],
+    });
+    if (!(root instanceof HTMLElement)) return "";
+    root.querySelectorAll("a").forEach(link => {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    });
+    if (root.querySelector("img")) markInlineImages(root);
+    return root.innerHTML;
+  }, [content]);
 
   if (!hasRichContent(linkedHtml)) return null;
   return <div className={`rich-text-content ${className}`} dangerouslySetInnerHTML={{ __html: linkedHtml }}/>;

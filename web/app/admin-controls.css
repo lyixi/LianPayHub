@@ -99,3 +99,18 @@
  .admin-shell .admin-save-actions{gap:0}
 }
 @media(prefers-reduced-motion:reduce){:is(.admin-shell,.admin-drawer) :is(button,a){transition:none!important}}
+
+.product-field-grid .product-id-order {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px;
+  min-width: 0;
+}
+.product-id-order label { min-width: 0; }
+@media (max-width: 620px) {
+  .product-field-grid .product-id-order {
+    grid-template-columns: minmax(0, 1fr) clamp(88px, 28vw, 132px);
+    gap: 12px;
+  }
+}

@@ -2,7 +2,7 @@
 
 import type { MouseEvent } from "react";
 import { Glass } from "./glass";
-import { ProductIcon } from "./product-icon";
+import { ProductIcon, useProductTint } from "./product-icon";
 import { KineticArrow } from "./kinetic-arrow";
 import { getProductCoverUrl, hasText, parseSiteLinks, type Article, type Product, type SiteContent } from "@/lib/site-api";
 
@@ -13,7 +13,30 @@ function ProductVisual({ product, compact = false }: { product: Product; compact
   </div>;
 }
 
-export function ProductBento({ products, site, onOpen }: { products: Product[]; site: SiteContent; onOpen?: (event: MouseEvent<HTMLAnchorElement>, product: Product) => void }) {
+type CatalogProps = { site: SiteContent; onOpen?: (event: MouseEvent<HTMLAnchorElement>, product: Product) => void };
+
+function ProductCard({ product, featured, site, onOpen }: CatalogProps & { product: Product; featured: boolean }) {
+  const tint = useProductTint(product);
+  return (
+    <a href={`/product/${product.slug}`} data-product-slug={product.slug} {...tint.surface}
+      onClick={event => onOpen?.(event, product)}
+      className={featured ? "product-feature" : "product-item"}>
+      <Glass variant={featured ? "hero" : "card"} interactive className={featured ? "product-glass" : "product-item-glass"}>
+        <div className={featured ? "product-copy" : "product-item-copy"}>
+          {hasText(product.tagline) && <span>{product.tagline}</span>}
+          <div className="product-description">
+            <h3 className="product-name"><ProductIcon url={tint.url} onReady={tint.onReady} /><span>{product.name}</span></h3>
+            {hasText(product.summary) && <p>{product.summary}</p>}
+          </div>
+          {hasText(site.productActionLabel) && <b>{site.productActionLabel} <KineticArrow size={17} /></b>}
+        </div>
+        <ProductVisual product={product} compact={!featured} />
+      </Glass>
+    </a>
+  );
+}
+
+export function ProductBento({ products, site, onOpen }: CatalogProps & { products: Product[] }) {
   return (
     <section className="products-section" id="products">
       {(hasText(site.productsHeading) || hasText(site.productsIntro)) && <header>
@@ -21,26 +44,9 @@ export function ProductBento({ products, site, onOpen }: { products: Product[]; 
         {hasText(site.productsIntro) && <p>{site.productsIntro}</p>}
       </header>}
       <div className={`product-catalog${products.length === 2 ? " has-two" : ""}`}>
-        {products.map((product, index) => {
-          const featured = index === 0;
-          return (
-            <a href={`/product/${product.slug}`} data-product-slug={product.slug}
-              onClick={event => onOpen?.(event, product)}
-              className={featured ? "product-feature" : "product-item"} key={product.id}>
-              <Glass variant={featured ? "hero" : "card"} interactive className={featured ? "product-glass" : "product-item-glass"}>
-                <div className={featured ? "product-copy" : "product-item-copy"}>
-                  {hasText(product.tagline) && <span>{product.tagline}</span>}
-                  <div className="product-description">
-                    <h3 className="product-name"><ProductIcon url={product.iconUrl} /><span>{product.name}</span></h3>
-                    {hasText(product.summary) && <p>{product.summary}</p>}
-                  </div>
-                  {hasText(site.productActionLabel) && <b>{site.productActionLabel} <KineticArrow size={17} /></b>}
-                </div>
-                <ProductVisual product={product} compact={!featured} />
-              </Glass>
-            </a>
-          );
-        })}
+        {products.map((product, index) => (
+          <ProductCard key={product.id} product={product} featured={index === 0} site={site} onOpen={onOpen} />
+        ))}
       </div>
       {products.length === 0 && hasText(site.productsEmptyTitle) && <div className="product-empty"><p>{site.productsEmptyTitle}</p></div>}
     </section>
