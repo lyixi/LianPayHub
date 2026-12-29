@@ -26,10 +26,10 @@ ZIP 同时包含媒体库的实际资源文件：产品封面、轮播图、文�
 
 ## API
 
-- `GET /admin/configuration-transfer/export`：下载版本 1 JSON 配置包。
-- `GET /admin/configuration-transfer/backup`：下载包含配置和实际资源文件的 ZIP 备份。
-- `POST /admin/configuration-transfer/restore?preview=true&strategy=KEEP_LOCAL`：multipart/form-data 的 file 字段上传 ZIP，预览；preview=false 执行恢复。
-- `POST /admin/configuration-transfer/import?preview=true&strategy=KEEP_LOCAL`：预览，正文为配置包。
-- `POST /admin/configuration-transfer/import?preview=false&strategy=OVERWRITE`：执行导入。
+- `GET /admin/api/configuration-transfer/export`：下载版本 1 JSON 配置包。
+- `GET /admin/api/configuration-transfer/backup`：下载包含配置和实际资源文件的 ZIP 备份。
+- `POST /admin/api/configuration-transfer/restore?preview=true&strategy=KEEP_LOCAL`：multipart/form-data 的 file 字段上传 ZIP，预览；preview=false 执行恢复。
+- `POST /admin/api/configuration-transfer/import?preview=true&strategy=KEEP_LOCAL`：预览，正文为配置包。
+- `POST /admin/api/configuration-transfer/import?preview=false&strategy=OVERWRITE`：执行导入。
 
 所有接口需要管理员 Bearer token。导入默认只预览、默认保留本机。可以省略不需要导入的 section；导入规格时需要同时提供对应商品和非空旧套餐关联的套餐 section。配置值严格按实体字段校验，单个 section 最多 10,000 条。审计仅记录配置导入动作，不记录配置包正文。

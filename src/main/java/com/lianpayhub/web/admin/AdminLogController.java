@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.launch.LaunchRecord;
 import com.lianpayhub.domain.log.AdminOperationLog;
@@ -8,11 +9,10 @@ import com.lianpayhub.domain.log.PaymentEventLog;
 import com.lianpayhub.repository.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/admin/logs")
+@RequestMapping("/admin/api/logs")
 public class AdminLogController {
 
     private final AdminOperationLogRepository adminOperationLogRepository;
@@ -30,17 +30,19 @@ public class AdminLogController {
         this.paymentEventLogRepository = paymentEventLogRepository;
     }
 
+    @AdminAccess("logs.read")
     @GetMapping("/admin-operations")
     public ApiResponse<Page<AdminOperationLog>> adminOperations(@RequestParam(required = false) Long adminId,
                                                                 @RequestParam(defaultValue = "0") int page,
                                                                 @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        PageRequest pageRequest = AdminPagination.page(page, size);
         Page<AdminOperationLog> result = adminId == null
                 ? adminOperationLogRepository.findAll(pageRequest)
                 : adminOperationLogRepository.findByAdminId(adminId, pageRequest);
         return ApiResponse.ok(result);
     }
 
+    @AdminAccess("logs.read")
     @GetMapping("/app-logins")
     public ApiResponse<Page<AppLoginLog>> appLogins(@RequestParam(required = false) String appId,
                                                     @RequestParam(required = false) String keyword,
@@ -48,7 +50,7 @@ public class AdminLogController {
                                                     @RequestParam(required = false) String mobile,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        PageRequest pageRequest = AdminPagination.page(page, size);
         if (keyword != null && !keyword.trim().isEmpty()) {
             String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
             return ApiResponse.ok(appLoginLogRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
@@ -68,12 +70,13 @@ public class AdminLogController {
         return ApiResponse.ok(result);
     }
 
+    @AdminAccess("logs.read")
     @GetMapping("/launches")
     public ApiResponse<Page<LaunchRecord>> launches(@RequestParam(required = false) String appId,
                                                     @RequestParam(required = false) String keyword,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        PageRequest pageRequest = AdminPagination.page(page, size);
         if (keyword != null && !keyword.trim().isEmpty()) {
             String scope = appId == null || appId.trim().isEmpty() ? null : appId.trim();
             return ApiResponse.ok(launchRecordRepository.searchByIdentifier(scope, keyword.trim(), pageRequest));
@@ -84,12 +87,13 @@ public class AdminLogController {
         return ApiResponse.ok(result);
     }
 
+    @AdminAccess("logs.read")
     @GetMapping("/payment-events")
     public ApiResponse<Page<PaymentEventLog>> paymentEvents(@RequestParam(required = false) String appId,
                                                             @RequestParam(required = false) Long orderId,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        PageRequest pageRequest = AdminPagination.page(page, size);
         Page<PaymentEventLog> result;
         if (orderId != null) {
             result = paymentEventLogRepository.findByOrderId(orderId, pageRequest);
@@ -101,9 +105,4 @@ public class AdminLogController {
         return ApiResponse.ok(result);
     }
 
-    private PageRequest pageRequest(int page, int size) {
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        return PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
-    }
 }

@@ -39,7 +39,7 @@ public class ClientIpResolverTest {
         SecurityProperties properties = new SecurityProperties();
         properties.setAdminIpWhitelist(Arrays.asList("203.0.113.7"));
         AdminIpWhitelistFilter filter = new AdminIpWhitelistFilter(properties, new ClientIpResolver(properties));
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/admin/users");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/admin/api/users");
         request.setRemoteAddr("198.51.100.5");
         request.addHeader("X-Forwarded-For", "203.0.113.7");
         MockHttpServletResponse response = new MockHttpServletResponse();

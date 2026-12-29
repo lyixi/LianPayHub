@@ -33,8 +33,8 @@ public class AppAuthService {
     private final UserRefreshTokenService refreshTokenService;
     private final PasswordFailureRecorder passwordFailureRecorder;
     private final com.lianpayhub.service.ai.PointBenefitService pointBenefits;
-    @javax.persistence.PersistenceContext
-    private javax.persistence.EntityManager entityManager;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     public AppAuthService(AppService appService, UserInfoRepository userInfoRepository,
                           UserAppBindingRepository bindingRepository, AppLoginLogRepository loginLogRepository,
@@ -72,7 +72,7 @@ public class AppAuthService {
             Optional<UserInfo> existing = findForApp(appInfo, command.mobile(), false);
             UserInfo userInfo = existing.orElseGet(() -> userInfoRepository.save(new UserInfo(command.mobile(), scope)));
             if (existing.isPresent()) {
-                entityManager.refresh(userInfo, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+                entityManager.refresh(userInfo, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
                 if (!command.mobile().equals(userInfo.getMobile()))
                     throw new BusinessException(ErrorCode.CONFLICT, "账号资料已变化，请重新登录");
             }
@@ -123,7 +123,7 @@ public class AppAuthService {
                 passwordFailureRecorder.record(userInfo.getId(), userInfo.getTokenVersion());
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "账号或密码错误");
             }
-            entityManager.refresh(userInfo, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(userInfo, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             requireLoginAvailable(userInfo);
             if (!verifiedHash.equals(userInfo.getPasswordHash()) || !(account.equals(userInfo.getMobile())
                     || account.equalsIgnoreCase(userInfo.getUsername()))) {
@@ -161,7 +161,7 @@ public class AppAuthService {
         smsCodeService.verifyAndConsume(appId, mobile, code);
         UserInfo userInfo = findForApp(appInfo, mobile, false)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "账号不存在或验证码无效"));
-        entityManager.refresh(userInfo, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(userInfo, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (!mobile.equals(userInfo.getMobile()) || !bindingRepository.existsByUserIdAndAppId(userInfo.getId(), appId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "账号不存在或验证码无效");
         }

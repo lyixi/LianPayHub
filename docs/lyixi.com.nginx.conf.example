@@ -1,0 +1,35 @@
+# Include inside http {}. Direct Internet -> Nginx -> local Spring Boot.
+# Set lianpayhub.security.trusted-proxy-ips to [127.0.0.1] in Spring.
+# Set LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS=https://lyixi.com
+server {
+    listen 80;
+    server_name lyixi.com;
+    return 308 https://lyixi.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name lyixi.com;
+    if ($host != lyixi.com) { return 404; }
+
+    ssl_certificate     D:/Application/phpstudy_pro/Extensions/Nginx1.15.11/conf/ssl/lyixi.com.pem;
+    ssl_certificate_key D:/Application/phpstudy_pro/Extensions/Nginx1.15.11/conf/ssl/lyixi.com.key;
+    ssl_session_timeout 5m;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers 'ECDHE+AESGCM:ECDHE+CHACHA20';
+    server_tokens off;
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Host lyixi.com;
+        proxy_set_header X-Forwarded-Host lyixi.com;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Port 443;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_set_header Connection "";
+    }
+}

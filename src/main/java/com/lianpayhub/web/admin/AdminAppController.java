@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.app.AppInfo;
 import com.lianpayhub.repository.AppInfoRepository;
@@ -11,7 +12,7 @@ import com.lianpayhub.service.app.ResetAppSecretResult;
 import com.lianpayhub.service.app.UpdateAppCommand;
 import com.lianpayhub.service.admin.AdminAggregateService;
 import com.lianpayhub.service.admin.IntegrationPackageService;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/admin/apps")
+@RequestMapping("/admin/api/apps")
 public class AdminAppController {
 
     private final AppService appService;
@@ -42,6 +43,7 @@ public class AdminAppController {
         this.appAccountScopeService = appAccountScopeService;
     }
 
+    @AdminAccess("apps.create")
     @PostMapping
     @Transactional
     public ApiResponse<CreateAppResult> create(@Valid @RequestBody CreateAppRequest request) {
@@ -66,16 +68,19 @@ public class AdminAppController {
         return ApiResponse.ok(created);
     }
 
+    @AdminAccess("apps.read")
     @GetMapping
     public ApiResponse<List<AppInfo>> list() {
         return ApiResponse.ok(appInfoRepository.findAll());
     }
 
+    @AdminAccess({"apps.read", "devices.read", "members.read", "commerce.read", "users.read", "logs.read", "launches.read", "bindings.read"})
     @GetMapping("/{id}/aggregate")
     public ApiResponse<AppAggregateResult> aggregate(@PathVariable Long id) {
         return ApiResponse.ok(adminAggregateService.appAggregate(id));
     }
 
+    @AdminAccess("apps.read")
     @GetMapping("/{id}/integration-package")
     public ResponseEntity<String> integrationPackage(@PathVariable Long id) {
         String markdown = integrationPackageService.buildMarkdown(id);
@@ -88,6 +93,7 @@ public class AdminAppController {
                 .body(markdown);
     }
 
+    @AdminAccess("apps.update")
     @PutMapping("/{id}")
     @Transactional
     public ApiResponse<AppInfo> update(@PathVariable Long id, @Valid @RequestBody UpdateAppRequest request) {
@@ -111,28 +117,33 @@ public class AdminAppController {
         return ApiResponse.ok(updated);
     }
 
+    @AdminAccess("apps.read")
     @GetMapping("/{id}/account-scope/preview")
     public ApiResponse<java.util.Map<String, Object>> accountScopePreview(@PathVariable Long id) {
         return ApiResponse.ok(appAccountScopeService.preview(id));
     }
 
+    @AdminAccess("apps.update")
     @PostMapping("/{id}/account-scope/merge")
     public ApiResponse<java.util.Map<String, Object>> mergeAndDisableSingleAccounts(
             @PathVariable Long id, @RequestBody java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> choices) {
         return ApiResponse.ok(appAccountScopeService.mergeAndDisable(id, choices));
     }
 
+    @AdminAccess("apps.update")
     @PatchMapping("/{id}/status")
     public ApiResponse<AppInfo> changeStatus(@PathVariable Long id, @Valid @RequestBody ChangeAppStatusRequest request) {
         return ApiResponse.ok(appService.changeStatus(id, new ChangeAppStatusCommand(request.status())));
     }
 
+    @AdminAccess("apps.delete")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         appService.deleteApp(id);
         return ApiResponse.ok();
     }
 
+    @AdminAccess("apps.update")
     @PostMapping("/{id}/reset-secret")
     public ApiResponse<ResetAppSecretResult> resetSecret(@PathVariable Long id) {
         return ApiResponse.ok(appService.resetSecret(id));

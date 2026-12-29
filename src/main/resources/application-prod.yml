@@ -8,14 +8,17 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: false
-    ignore-ignored-migrations: true
+    ignore-migration-patterns: ["*:ignored", "*:future"]
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
 
 lianpayhub:
+  admin:
+    password-complexity-required: true
   security:
+    cors-allowed-origin-patterns: "${LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS:}"
     api-auth-enabled: true
     api-auth-mode: signature
     sms-code-required: true
@@ -24,3 +27,18 @@ lianpayhub:
   payment:
     dev-tools-enabled: false
     order-auto-close-enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

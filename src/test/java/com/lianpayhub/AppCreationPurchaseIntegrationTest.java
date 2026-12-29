@@ -7,7 +7,7 @@ import com.lianpayhub.repository.AppInfoRepository;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,14 +27,14 @@ class AppCreationPurchaseIntegrationTest {
 
     @Test
     void createsAppAndPurchaseSettingsInOneRequest() throws Exception {
-        String token = mapper.readTree(mvc.perform(post("/admin/auth/login")
+        String token = mapper.readTree(mvc.perform(post("/admin/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
                 .path("data").path("token").asText();
         String authorization = "Bearer " + token;
 
-        JsonNode created = mapper.readTree(mvc.perform(post("/admin/apps")
+        JsonNode created = mapper.readTree(mvc.perform(post("/admin/api/apps")
                         .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"created-with-purchase\",\"appName\":\"Purchase App\","
@@ -47,7 +47,7 @@ class AppCreationPurchaseIntegrationTest {
         assertEquals(0, created.path("code").asInt(), created.path("message").asText());
         assertFalse(created.path("data").path("appSecret").asText().isBlank());
 
-        JsonNode options = mapper.readTree(mvc.perform(get("/admin/account-purchase")
+        JsonNode options = mapper.readTree(mvc.perform(get("/admin/api/account-purchase")
                         .param("appId", "created-with-purchase").header("Authorization", authorization))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
         assertTrue(options.path("vip").asBoolean());
@@ -60,7 +60,7 @@ class AppCreationPurchaseIntegrationTest {
         assertEquals("Contact support", options.path("manualPaymentInstructions").asText());
         assertEquals("https://example.com/support", options.path("supportUrl").asText());
 
-        JsonNode invalid = mapper.readTree(mvc.perform(post("/admin/apps")
+        JsonNode invalid = mapper.readTree(mvc.perform(post("/admin/api/apps")
                         .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"invalid-purchase-app\",\"appName\":\"Invalid App\","

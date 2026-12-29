@@ -2,7 +2,7 @@ package com.lianpayhub.domain.ai;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ai_point_benefit_claim", uniqueConstraints = @UniqueConstraint(

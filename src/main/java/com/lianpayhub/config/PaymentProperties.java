@@ -7,13 +7,19 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "lianpayhub.payment")
 public class PaymentProperties {
 
-    private Boolean devToolsEnabled = true;
+    private Boolean devToolsEnabled = false;
+    private boolean production;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureProfile(org.springframework.core.env.Environment environment) {
+        production = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"));
+    }
     private Integer orderExpireMinutes = 30;
     private Boolean orderAutoCloseEnabled = true;
     private Long orderCloseScanFixedDelayMs = 60000L;
 
     public Boolean getDevToolsEnabled() {
-        return devToolsEnabled;
+        return !production && Boolean.TRUE.equals(devToolsEnabled);
     }
 
     public void setDevToolsEnabled(Boolean devToolsEnabled) {

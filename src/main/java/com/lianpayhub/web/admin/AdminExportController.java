@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.config.DefaultAdminProperties;
@@ -56,7 +57,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/admin/exports")
+@RequestMapping("/admin/api/exports")
 public class AdminExportController {
 
     private final AppInfoRepository appInfoRepository;
@@ -116,6 +117,7 @@ public class AdminExportController {
         this.defaultAdminProperties = defaultAdminProperties;
     }
 
+    @AdminAccess("channels.read")
     @GetMapping(value = "/notification-configs", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> notificationConfigs(@RequestParam(required = false) String channelType,
                                                       @RequestParam(required = false) String providerCode,
@@ -142,6 +144,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("apps.read")
     @GetMapping(value = "/apps", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> apps(@RequestParam(defaultValue = "1000") int limit) {
         List<AppInfo> rows = appInfoRepository.findAll(exportPage(limit)).getContent();
@@ -159,6 +162,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("channels.read")
     @GetMapping(value = "/payment-configs", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> paymentConfigs(@RequestParam(required = false) String appId,
                                                  @RequestParam(required = false) String payChannel,
@@ -184,6 +188,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("commerce.read")
     @GetMapping(value = "/packages", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> packages(@RequestParam(required = false) String appId,
                                            @RequestParam(defaultValue = "1000") int limit) {
@@ -204,6 +209,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("users.read")
     @GetMapping(value = "/users", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> users(@RequestParam(required = false) String mobile,
                                         @RequestParam(required = false) String appId,
@@ -231,6 +237,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("bindings.read")
     @GetMapping(value = "/user-bindings", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> userBindings(@RequestParam(required = false) String appId,
                                                @RequestParam(required = false) Long userId,
@@ -250,6 +257,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("devices.read")
     @GetMapping(value = "/devices", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> devices(@RequestParam(required = false) String appId,
                                           @RequestParam(required = false) String keyword,
@@ -289,6 +297,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("members.read")
     @GetMapping(value = "/members", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> members(@RequestParam(required = false) String appId,
                                           @RequestParam(defaultValue = "1000") int limit) {
@@ -310,6 +319,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("commerce.read")
     @GetMapping(value = "/orders", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> orders(@RequestParam(required = false) String appId,
                                          @RequestParam(required = false) String keyword,
@@ -338,6 +348,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("callbacks.read")
     @GetMapping(value = "/payment-callbacks", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> paymentCallbacks(@RequestParam(required = false) String appId,
                                                    @RequestParam(required = false) Long orderId,
@@ -363,6 +374,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("commerce.read")
     @GetMapping(value = "/payment-refunds", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> paymentRefunds(@RequestParam(required = false) String appId,
                                                  @RequestParam(required = false) Long orderId,
@@ -388,6 +400,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("launches.read")
     @GetMapping(value = "/launch-records", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> launchRecords(@RequestParam(required = false) String appId,
                                                 @RequestParam(required = false) String keyword,
@@ -412,6 +425,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("adapter.read")
     @GetMapping(value = "/adapter-reports", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> adapterReports(@RequestParam(required = false) String appId,
                                                  @RequestParam(required = false) String sourceId,
@@ -439,6 +453,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("logs.read")
     @GetMapping(value = "/logs/admin-operations", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> adminOperationLogs(@RequestParam(required = false) Long adminId,
                                                      @RequestParam(defaultValue = "1000") int limit) {
@@ -462,6 +477,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("logs.read")
     @GetMapping(value = "/logs/app-logins", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> appLoginLogs(@RequestParam(required = false) String appId,
                                                @RequestParam(required = false) String keyword,
@@ -498,6 +514,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess("logs.read")
     @GetMapping(value = "/logs/launches", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> launchLogs(@RequestParam(required = false) String appId,
                                              @RequestParam(required = false) String keyword,
@@ -507,6 +524,7 @@ public class AdminExportController {
         return launchRecords(appId, keyword, deviceId, userId, limit);
     }
 
+    @AdminAccess("logs.read")
     @GetMapping(value = "/logs/payment-events", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> paymentEventLogs(@RequestParam(required = false) String appId,
                                                    @RequestParam(required = false) Long orderId,
@@ -532,6 +550,7 @@ public class AdminExportController {
                 });
     }
 
+    @AdminAccess(scope = AdminAccess.Scope.SUPER_ADMIN)
     @GetMapping(value = "/admin-users", produces = "text/csv;charset=UTF-8")
     public ResponseEntity<String> adminUsers(@RequestParam(required = false) String username,
                                              @RequestParam(defaultValue = "1000") int limit) {
@@ -539,12 +558,12 @@ public class AdminExportController {
                 ? adminUserRepository.findAll(exportPage(limit)).getContent()
                 : adminUserRepository.findByUsernameContaining(username, exportPage(limit)).getContent();
         return csv("admin-users.csv",
-                Arrays.asList("id", "username", "displayName", "status", "lastLoginAt", "createdAt", "updatedAt"),
+                Arrays.asList("id", "username", "displayName", "role", "status", "lastLoginAt", "createdAt", "updatedAt"),
                 rows,
                 new RowMapper<AdminUser>() {
                     @Override
                     public List<Object> map(AdminUser item) {
-                        return Arrays.asList(item.getId(), item.getUsername(), item.getDisplayName(),
+                        return Arrays.asList(item.getId(), item.getUsername(), item.getDisplayName(), item.getRole(),
                                 item.getStatus(), item.getLastLoginAt(), item.getCreatedAt(), item.getUpdatedAt());
                     }
                 });

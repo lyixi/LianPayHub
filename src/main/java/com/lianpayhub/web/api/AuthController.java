@@ -9,8 +9,8 @@ import com.lianpayhub.service.auth.SendSmsCodeResult;
 import com.lianpayhub.service.auth.SmsCodeService;
 import com.lianpayhub.security.AppUserPrincipal;
 import com.lianpayhub.security.ClientIpResolver;
-import javax.validation.Valid;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 

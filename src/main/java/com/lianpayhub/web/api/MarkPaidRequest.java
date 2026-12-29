@@ -1,6 +1,6 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 public class MarkPaidRequest {
     @NotBlank

@@ -1,13 +1,13 @@
 package com.lianpayhub.domain.website;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "website_site_settings")
 public class WebsiteSiteSettings extends BaseEntity {
     @Id private Long id;
-    @javax.validation.constraints.NotBlank @javax.validation.constraints.Size(max=80)
+    @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=80)
     @Column(nullable=false,length=80) private String name;
     @Column(name="english_name",length=120) private String englishName;
     @Column(name="hero_eyebrow",length=120) private String heroEyebrow;
@@ -82,6 +82,21 @@ public class WebsiteSiteSettings extends BaseEntity {
     protected WebsiteSiteSettings() {}
 
     public WebsiteSiteSettings(Long id) { this.id = id; }
+
+    public java.util.Map<String,Object> homeContent() {
+        var values = new java.util.LinkedHashMap<String,Object>();
+        values.put("heroTitle", heroTitle);
+        values.put("heroDescription", heroDescription);
+        values.put("featuredProductSlug", featuredProductSlug);
+        values.put("productsHeading", productsHeading);
+        values.put("productsIntro", productsIntro);
+        values.put("journalHeading", journalHeading);
+        values.put("companyHeading", companyHeading);
+        values.put("companyDescription", companyDescription);
+        values.put("heroCarouselJson", heroCarouselJson);
+        values.put("companyPrinciplesJson", companyPrinciplesJson);
+        return values;
+    }
 
     public void applyAutomationPatch(java.util.Map<String,Object> patch) {
         for (java.util.Map.Entry<String,Object> entry : patch.entrySet()) {

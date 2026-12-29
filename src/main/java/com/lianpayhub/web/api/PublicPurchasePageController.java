@@ -4,6 +4,13 @@ import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.app.AppInfo;
+import com.lianpayhub.domain.app.AppType;
+import com.lianpayhub.domain.payment.PaymentOrder;
+import com.lianpayhub.domain.purchase.PurchasePageStatus;
+import com.lianpayhub.service.security.JwtService;
+import com.lianpayhub.service.security.PurchaseSessionService;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.ResponseCookie;
 import com.lianpayhub.domain.device.DeviceInfo;
 import com.lianpayhub.domain.payment.PayChannel;
 import com.lianpayhub.domain.product.ProductInfo;
@@ -34,12 +41,19 @@ public class PublicPurchasePageController {
     private final AppService appService;
     private final PaymentService paymentService;
     private final DeviceService deviceService;
+    private final PurchaseSessionService sessions;
+    private final JwtService jwt;
+    private final boolean secureCookie;
 
     public PublicPurchasePageController(PurchasePageConfigRepository purchasePageConfigRepository,
                                         ProductInfoRepository productInfoRepository,
                                         ProductPlanRepository productPlanRepository,
                                         AppService appService, PaymentService paymentService,
-                                        DeviceService deviceService) {
+                                        DeviceService deviceService, PurchaseSessionService sessions, JwtService jwt,
+                                        org.springframework.core.env.Environment environment) {
+        this.sessions = sessions;
+        this.jwt = jwt;
+        this.secureCookie = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"));
         this.purchasePageConfigRepository = purchasePageConfigRepository;
         this.productInfoRepository = productInfoRepository;
         this.productPlanRepository = productPlanRepository;
@@ -57,6 +71,7 @@ public class PublicPurchasePageController {
     @ResponseBody
     public ApiResponse<PublicPurchasePageResult> detail(@PathVariable String slug) {
         PurchasePageConfig page = purchasePageConfigRepository.findByPageSlug(slug)
+                .filter(item -> item.getStatus() == PurchasePageStatus.PUBLISHED)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "购买页不存在"));
         AppInfo app = appService.requireEnabledApp(page.getAppId());
         List<ProductInfo> products = productInfoRepository.findByAppIdOrderBySortOrderAscIdAsc(page.getAppId())
@@ -71,15 +86,29 @@ public class PublicPurchasePageController {
 
     @PostMapping("/public/purchase-orders")
     @ResponseBody
-    public ApiResponse<CreateOrderResult> createOrder(@RequestBody CreatePublicPurchaseOrderRequest request) {
+    public ApiResponse<CreateOrderResult> createOrder(@RequestBody CreatePublicPurchaseOrderRequest request,
+            @RequestHeader(value = "X-Purchase-Session", required = false) String token, HttpServletResponse response) {
         PurchasePageConfig page = purchasePageConfigRepository.findByPageSlug(request.pageSlug())
+                .filter(item -> item.getStatus() == PurchasePageStatus.PUBLISHED)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "购买页不存在"));
+        AppInfo app = appService.requireEnabledApp(page.getAppId());
+        Long userId = null;
+        if (app.getAppType() == AppType.DEVICE_ONLY) {
+            if (request.userId() != null || request.deviceCode() == null || request.deviceCode().trim().isEmpty())
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "设备购买须提供设备码");
+        } else {
+            PurchaseSessionService.Session session = sessions.session(token);
+            if (!session.appId.equals(page.getAppId())
+                    || (request.userId() != null && !session.userId.equals(request.userId())))
+                throw new BusinessException(ErrorCode.FORBIDDEN, "购买会话与当前账号或应用不匹配");
+            userId = session.userId;
+        }
         ProductInfo product = resolveProduct(page.getAppId(), request);
         if (!available(product)) throw new BusinessException(ErrorCode.NOT_FOUND, "商品不可在此购买页购买");
         ProductPlan plan = resolvePlan(product, request);
         if (plan.getStatus() != ProductPlanStatus.ENABLED) throw new BusinessException(ErrorCode.NOT_FOUND, "方案不可购买");
-        Long deviceId = request.deviceId();
-        if (deviceId == null && request.deviceCode() != null && !request.deviceCode().trim().isEmpty()) {
+        Long deviceId = null;
+        if (app.getAppType() == AppType.DEVICE_ONLY) {
             DeviceInfo device = deviceService.registerOrGet(new com.lianpayhub.service.device.RegisterDeviceCommand(
                     page.getAppId(), request.deviceCode().trim(), null, null, null
             ));
@@ -91,12 +120,40 @@ public class PublicPurchasePageController {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "当前方案尚未绑定旧套餐，暂不能真实下单");
         }
         Integer aiCredits = product.getProductType() == ProductType.AI_CREDITS ? plan.getCreditAmount() : null;
-        if (aiCredits != null && request.userId() == null) {
+        if (aiCredits != null && userId == null) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "购买算力点数必须提供用户账号");
         }
-        return ApiResponse.ok(paymentService.createOrder(new CreateOrderCommand(
-                page.getAppId(), request.userId(), deviceId, packageId, payChannel
-        ), aiCredits, plan));
+        CreateOrderResult result = paymentService.createOrder(new CreateOrderCommand(
+                page.getAppId(), userId, deviceId, packageId, payChannel
+        ), aiCredits, plan);
+        response.setHeader("Cache-Control", "no-store");
+        response.addHeader("Set-Cookie", ResponseCookie.from("order_receipt", jwt.issueOrderReceipt(result.getOrderNo()))
+                .path("/public/purchase-orders/" + result.getOrderNo()).httpOnly(true).secure(secureCookie)
+                .sameSite("Lax").maxAge(1800).build().toString());
+        return ApiResponse.ok(result);
+    }
+
+    @GetMapping("/public/purchase-orders/{orderNo}")
+    @ResponseBody
+    public ApiResponse<ReceiptStatus> status(@PathVariable String orderNo,
+            @CookieValue(value = "order_receipt", required = false) String receipt, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        if (!jwt.permitsOrderStatus(receipt, orderNo)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        return ApiResponse.ok(new ReceiptStatus(paymentService.publicOrder(orderNo)));
+    }
+
+    public static final class ReceiptStatus {
+        public final String orderNo;
+        public final Integer amountCents;
+        public final com.lianpayhub.domain.payment.PayStatus payStatus;
+
+        ReceiptStatus(PaymentOrder order) {
+            orderNo = order.getOrderNo();
+            amountCents = order.getAmountCents();
+            payStatus = order.getPayStatus();
+        }
     }
 
     private ProductInfo resolveProduct(String appId, CreatePublicPurchaseOrderRequest request) {

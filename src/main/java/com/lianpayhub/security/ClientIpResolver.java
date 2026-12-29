@@ -1,7 +1,7 @@
 package com.lianpayhub.security;
 
 import com.lianpayhub.config.SecurityProperties;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 
 @Component

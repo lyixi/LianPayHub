@@ -1,11 +1,12 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.security.AppScopedRequest;
 import com.lianpayhub.domain.payment.PayChannel;
 import com.lianpayhub.domain.payment.PayMode;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
-public class CreateOrderRequest {
+public class CreateOrderRequest implements AppScopedRequest {
     @NotBlank
     private String appId;
     private Long userId;

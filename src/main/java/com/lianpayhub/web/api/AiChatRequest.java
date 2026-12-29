@@ -1,11 +1,12 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "后台托管 AI 聊天请求。使用管理员配置的平台凭据；用户自带 Key 应由客户端直连供应商")
-public class AiChatRequest {
+public class AiChatRequest implements AppScopedRequest {
     @Schema(description = "当前登录会话所属 APP", example = "1003", required = true)
     @NotBlank
     @Size(max = 64)
@@ -22,25 +23,25 @@ public class AiChatRequest {
     private String model;
     @Schema(description = "单条用户消息，与 messages 二选一")
     private String message;
-    @javax.validation.Valid
+    @jakarta.validation.Valid
     @Size(min = 1, max = 128)
     private java.util.List<Message> messages;
     @com.fasterxml.jackson.annotation.JsonProperty("max_completion_tokens")
     @com.fasterxml.jackson.annotation.JsonAlias({"max_tokens", "max_output_tokens"})
-    @javax.validation.constraints.Min(1)
+    @jakarta.validation.constraints.Min(1)
     @Schema(description = "最大输出 token 数。DeepSeek 转发时使用 max_tokens", example = "8192")
     private Integer maxCompletionTokens;
 
     public static class Message {
         @NotBlank
-        @javax.validation.constraints.Pattern(regexp = "system|developer|user|assistant")
+        @jakarta.validation.constraints.Pattern(regexp = "system|developer|user|assistant")
         public String role;
         @NotBlank
         @Size(max = 128000)
         public String content;
     }
 
-    @javax.validation.constraints.AssertTrue(message = "请提供 message 或 messages，且 imageUrl 仅可与 message 一起使用")
+    @jakarta.validation.constraints.AssertTrue(message = "请提供 message 或 messages，且 imageUrl 仅可与 message 一起使用")
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isMessageInputValid() {
         return messages == null ? message != null && !message.trim().isEmpty()
@@ -51,22 +52,22 @@ public class AiChatRequest {
     @Schema(description = "可选图片 URL", format = "uri")
     private String imageUrl;
     @com.fasterxml.jackson.annotation.JsonProperty("response_format")
-    @javax.validation.Valid
+    @jakarta.validation.Valid
     private ResponseFormat responseFormat;
 
     public static class ResponseFormat {
         @NotBlank
-        @javax.validation.constraints.Pattern(regexp = "json_object|json_schema")
+        @jakarta.validation.constraints.Pattern(regexp = "json_object|json_schema")
         @Schema(description = "DeepSeek 与 MoaCode GPT 支持 json_object。json_schema 由 MoaCode GPT 支持", allowableValues = {"json_object", "json_schema"}, example = "json_object")
         public String type;
 
         @com.fasterxml.jackson.annotation.JsonProperty("json_schema")
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        @javax.validation.Valid
+        @jakarta.validation.Valid
         @Schema(description = "type 为 json_schema 时必填")
         public StructuredOutput jsonSchema;
 
-        @javax.validation.constraints.AssertTrue(message = "仅 json_schema 模式需要 json_schema 配置")
+        @jakarta.validation.constraints.AssertTrue(message = "仅 json_schema 模式需要 json_schema 配置")
         @com.fasterxml.jackson.annotation.JsonIgnore
         public boolean isSchemaConfigurationValid() {
             return "json_schema".equals(type) == (jsonSchema != null);
@@ -75,7 +76,7 @@ public class AiChatRequest {
 
     public static class StructuredOutput {
         @NotBlank
-        @javax.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
+        @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
         @Schema(example = "diary_result")
         public String name;
         @Size(max = 1024)
@@ -86,7 +87,7 @@ public class AiChatRequest {
         @Schema(description = "由上游启用严格结构约束", defaultValue = "true")
         public Boolean strict = true;
 
-        @javax.validation.constraints.AssertTrue(message = "json_schema.schema 必须是根类型为 object 的 JSON Schema")
+        @jakarta.validation.constraints.AssertTrue(message = "json_schema.schema 必须是根类型为 object 的 JSON Schema")
         @com.fasterxml.jackson.annotation.JsonIgnore
         public boolean isObjectSchema() {
             return schema != null && schema.isObject() && "object".equals(schema.path("type").asText());

@@ -2,7 +2,7 @@ package com.lianpayhub.domain.auth;
 
 import com.lianpayhub.domain.BaseEntity;
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "user_refresh_token", indexes = {

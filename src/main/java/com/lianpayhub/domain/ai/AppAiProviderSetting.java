@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.ai;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "app_ai_provider_setting", indexes = {

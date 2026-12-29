@@ -24,7 +24,7 @@ async function openEditor(){
   await page.locator(".product-actions-editor").waitFor();
 }
 async function save(){
-  const pending=page.waitForResponse(response=>response.url().endsWith(`/admin/website/products/${product.id}`)&&response.request().method()==="PUT");
+  const pending=page.waitForResponse(response=>response.url().endsWith(`/admin/api/website/products/${product.id}`)&&response.request().method()==="PUT");
   await page.locator(".product-editor-header").getByRole("button",{name:"发布",exact:true}).click();
   const body=await(await pending).json();assert.equal(body.code,0,body.message);
   await page.locator(".product-editor-drawer").waitFor({state:"hidden"});return body.data;
@@ -34,8 +34,8 @@ try{
   await page.getByRole("button",{name:"验证并进入"}).click();
   await page.locator(".admin-shell").waitFor();
   token=await page.evaluate(()=>localStorage.getItem("websiteAdminToken"));
-  product=await admin("/admin/website/products","POST",{slug,name:"产品按钮验收",tagline:"下载与网站入口独立",sortOrder:-999});
-  await page.route("**/admin/website/media",async route => {
+  product=await admin("/admin/api/website/products","POST",{slug,name:"产品按钮验收",tagline:"下载与网站入口独立",sortOrder:-999});
+  await page.route("**/admin/api/website/media",async route => {
     if(route.request().method()!=="GET")return route.continue();
     const response=await route.fetch();const body=await response.json();body.data=body.data.filter(file=>file.contentType?.startsWith("image/")||file.contentType?.startsWith("video/"));
     await route.fulfill({response,json:body});
@@ -51,7 +51,7 @@ try{
   await page.locator(".product-action-picker").screenshot({path:"/tmp/product-files-empty-390.png"});
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole("button",{name:"收起文件选择",exact:true}).click();
-  await page.unroute("**/admin/website/media");
+  await page.unroute("**/admin/api/website/media");
   let rows=page.locator(".product-action-row");assert.equal(await rows.count(),2);
   assert.equal(await rows.nth(0).locator(".product-action-title").inputValue(),"下载安装包");
   assert.equal(await rows.nth(1).locator(".product-action-title").inputValue(),"前往官网");
@@ -60,7 +60,7 @@ try{
   await rows.nth(1).locator(".product-action-link input").fill("https://example.com/official");
   const zip=execFileSync("python3",["-c","import io,zipfile,sys; b=io.BytesIO(); z=zipfile.ZipFile(b,'w'); z.writestr('readme.txt','Product action upload check'); z.close(); sys.stdout.buffer.write(b.getvalue())"]);
   let uploadRequests=0;
-  page.on("request",request=>{if(request.url().endsWith("/admin/website/media")&&request.method()==="POST")uploadRequests++;});
+  page.on("request",request=>{if(request.url().endsWith("/admin/api/website/media")&&request.method()==="POST")uploadRequests++;});
   await rows.nth(0).getByRole("button",{name:"选择按钮 1 的文件",exact:true}).click();
   const picker=page.locator(".product-action-picker");
   const invalid=await page.evaluateHandle(()=>{const data=new DataTransfer();data.items.add(new File(["invalid"],"bad.txt",{type:"text/plain"}));return data;});
@@ -71,7 +71,7 @@ try{
   assert.equal(uploadRequests,0);await multiple.dispose();
   const dataTransfer=await page.evaluateHandle(bytes=>{const data=new DataTransfer();data.items.add(new File([new Uint8Array(bytes)],"drop-installer.zip",{type:"application/zip"}));return data;},Array.from(zip));
   await picker.dispatchEvent("dragenter",{dataTransfer});assert.ok((await picker.getAttribute("class")).includes("is-file-dragging"));
-  const uploadResponse=page.waitForResponse(response=>response.url().endsWith("/admin/website/media")&&response.request().method()==="POST");
+  const uploadResponse=page.waitForResponse(response=>response.url().endsWith("/admin/api/website/media")&&response.request().method()==="POST");
   await picker.dispatchEvent("drop",{dataTransfer});await picker.dispatchEvent("drop",{dataTransfer});await dataTransfer.dispose();
   const uploadedBody=await(await uploadResponse).json();assert.equal(uploadedBody.code,0,uploadedBody.message);uploaded=uploadedBody.data;
   await page.waitForFunction(url=>document.querySelector(".product-action-link input")?.value===url,uploaded.url);
@@ -106,7 +106,7 @@ try{
   await openEditor();
   await page.getByLabel("产品摘要",{exact:true}).fill("只修改摘要，按钮不受影响");
   saved=await save();assert.equal(saved.actions[0].url,"https://example.com/official");assert.equal(saved.actions[1].url,uploaded.url);
-  const createdKey=await admin("/admin/website/automation-keys","POST",{name:slug,permissions:["products.read","products.update","products.publish","media.read"]});
+  const createdKey=await admin("/admin/api/website/automation-keys","POST",{name:slug,permissions:["products.read","products.update","products.publish","media.read"]});
   keyInfo=createdKey.keyInfo;secret=createdKey.key;
   let current=await tool("products_get",{slug});assert.equal(current.actions.length,3);
   assert.ok((await tool("media_references",{id:uploaded.id})).some(item=>item.slug===slug));
@@ -136,8 +136,8 @@ try{
   console.log(JSON.stringify({defaultRows:true,customLabels:true,installerUpload:true,dropUpload:true,invalidAndMultipleDropsRejected:true,duplicateDropGuard:true,emptyLibraryFeedback:true,uploadedFileImmediatelySelectable:true,pointerDrag:true,keyboardSort:true,deleteRow:true,compactColumns:true,blankHidden:true,newWindow:true,unrelatedSavePreservesButtons:true,mcpReadUpdateClear:true,responsive:[1440,390]}));
 }finally{
   try{
-    if(product)await admin(`/admin/website/products/${product.id}`,"DELETE");
-    if(uploaded)await admin(`/admin/website/media/${uploaded.id}`,"DELETE");
-    if(keyInfo){await admin(`/admin/website/automation-keys/${keyInfo.id}/status`,"PATCH",{enabled:false});await admin(`/admin/website/automation-keys/${keyInfo.id}`,"DELETE");}
+    if(product)await admin(`/admin/api/website/products/${product.id}`,"DELETE");
+    if(uploaded)await admin(`/admin/api/website/media/${uploaded.id}`,"DELETE");
+    if(keyInfo){await admin(`/admin/api/website/automation-keys/${keyInfo.id}/status`,"PATCH",{enabled:false});await admin(`/admin/api/website/automation-keys/${keyInfo.id}`,"DELETE");}
   }finally{await browser.close();}
 }

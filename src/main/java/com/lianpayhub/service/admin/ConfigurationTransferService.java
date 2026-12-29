@@ -21,9 +21,9 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.*;
-import javax.persistence.Column;
-import javax.persistence.EntityManager;
-import javax.validation.Validator;
+import jakarta.persistence.Column;
+import jakarta.persistence.EntityManager;
+import jakarta.validation.Validator;
 import org.springframework.stereotype.Service;
 import com.lianpayhub.config.DefaultAdminProperties;
 import com.lianpayhub.service.product.ProductAdminService;
@@ -269,7 +269,7 @@ public class ConfigurationTransferService {
                 if (!value.isTextual()) fail("Invalid string: " + name);
                 if (!column.nullable() && value.asText().trim().isEmpty()) fail("Empty field: " + name);
                 String columnType = column.columnDefinition();
-                if (!field.isAnnotationPresent(javax.persistence.Lob.class)
+                if (!field.isAnnotationPresent(jakarta.persistence.Lob.class)
                         && !"TEXT".equalsIgnoreCase(columnType) && !"MEDIUMTEXT".equalsIgnoreCase(columnType)
                         && value.asText().length() > column.length()) fail("Field too long: " + name);
             } else if (type == boolean.class || type == Boolean.class) {

@@ -8,7 +8,7 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -123,14 +123,14 @@ public class SmsCodeIntegrationTest {
     }
 
     private String adminToken() throws Exception {
-        JsonNode response = postOk("/admin/auth/login",
+        JsonNode response = postOk("/admin/api/auth/login",
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}");
         return text(response, "/data/token");
     }
 
     private void createApp(String token, String appId, String appType, boolean needMobileLogin,
                            boolean needDeviceVip) throws Exception {
-        postOk(post("/admin/apps")
+        postOk(post("/admin/api/apps")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"appName\":\"" + appId + "\",\"appType\":\"" + appType

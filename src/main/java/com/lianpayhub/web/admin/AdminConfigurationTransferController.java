@@ -1,18 +1,19 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.service.admin.ConfigurationTransferService;
 import com.lianpayhub.service.admin.ConfigurationBackupService;
 import java.io.*;
 import java.nio.file.*;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/admin/configuration-transfer")
+@RequestMapping("/admin/api/configuration-transfer")
 public class AdminConfigurationTransferController {
     private final ConfigurationTransferService service;
     private final ConfigurationBackupService backups;
@@ -21,6 +22,7 @@ public class AdminConfigurationTransferController {
         this.service = service; this.backups = backups;
     }
 
+    @AdminAccess(scope = AdminAccess.Scope.SUPER_ADMIN)
     @GetMapping("/backup")
     public void exportBackup(HttpServletResponse response) throws IOException {
         Path archive = backups.exportBackup();
@@ -33,6 +35,7 @@ public class AdminConfigurationTransferController {
         } finally { Files.deleteIfExists(archive); }
     }
 
+    @AdminAccess(scope = AdminAccess.Scope.SUPER_ADMIN)
     @PostMapping(value = "/restore", consumes = "multipart/form-data")
     public ApiResponse<JsonNode> restoreBackup(@RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "KEEP_LOCAL") String strategy,
@@ -42,6 +45,7 @@ public class AdminConfigurationTransferController {
         }
     }
 
+    @AdminAccess(scope = AdminAccess.Scope.SUPER_ADMIN)
     @GetMapping("/export")
     public ResponseEntity<JsonNode> exportConfiguration() {
         return ResponseEntity.ok()
@@ -50,6 +54,7 @@ public class AdminConfigurationTransferController {
                 .body(service.exportConfiguration());
     }
 
+    @AdminAccess(scope = AdminAccess.Scope.SUPER_ADMIN)
     @PostMapping("/import")
     public ApiResponse<JsonNode> importConfiguration(@RequestBody JsonNode configuration,
             @RequestParam(defaultValue = "KEEP_LOCAL") String strategy,

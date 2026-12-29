@@ -30,7 +30,7 @@ async function openEditor() {
   await page.locator(".product-icon-field").waitFor();
 }
 async function saveEditor() {
-  const pending = page.waitForResponse(response => response.url().endsWith(`/admin/website/products/${product.id}`) && response.request().method() === "PUT");
+  const pending = page.waitForResponse(response => response.url().endsWith(`/admin/api/website/products/${product.id}`) && response.request().method() === "PUT");
   await page.locator(".product-editor-header").getByRole("button", { name: "发布", exact: true }).click();
   const body = await (await pending).json();
   if (body.code !== 0) throw new Error(`Product save: ${body.message}`);
@@ -42,10 +42,10 @@ try {
   await page.getByRole("button", { name: "验证并进入" }).click();
   await page.locator(".admin-shell").waitFor();
   token = await page.evaluate(() => localStorage.getItem("websiteAdminToken"));
-  product = await admin("/admin/website/products", "POST", { slug, name: "产品图标验收", tagline: "可选图标上传与展示", sortOrder: -999 });
+  product = await admin("/admin/api/website/products", "POST", { slug, name: "产品图标验收", tagline: "可选图标上传与展示", sortOrder: -999 });
   if (product.iconUrl) throw new Error("Optional icon must start empty");
   await openEditor();
-  const uploadPending = page.waitForResponse(response => response.url().endsWith("/admin/website/media") && response.request().method() === "POST");
+  const uploadPending = page.waitForResponse(response => response.url().endsWith("/admin/api/website/media") && response.request().method() === "POST");
   const buffer = await readFile(new URL("../public/brand/favicon.png", import.meta.url));
   await page.getByLabel("上传产品图标（可选）", { exact: true }).setInputFiles({ name: `${slug}.png`, mimeType: "image/png", buffer });
   const uploadBody = await (await uploadPending).json();
@@ -55,7 +55,7 @@ try {
   await page.locator(".product-icon-field").screenshot({ path: "/tmp/product-icon-admin.png" });
   const saved = await saveEditor();
   if (saved.iconUrl !== uploaded.url || saved.coverUrl) throw new Error("Icon must be saved separately from cover");
-  const createdKey = await admin("/admin/website/automation-keys", "POST", {
+  const createdKey = await admin("/admin/api/website/automation-keys", "POST", {
     name: `Icon check ${slug}`, permissions: ["products.read", "products.update", "products.publish", "media.read"],
   });
   keyInfo = createdKey.keyInfo; secret = createdKey.key;
@@ -89,11 +89,11 @@ try {
   console.log(JSON.stringify({ adminUpload: true, adminRemoval: true, mcpReadUpdateClear: true, publicIcon: true, mediaReference: true, responsive: [1440, 390] }));
 } finally {
   try {
-    if (product) await admin(`/admin/website/products/${product.id}`, "DELETE");
-    if (uploaded) await admin(`/admin/website/media/${uploaded.id}`, "DELETE");
+    if (product) await admin(`/admin/api/website/products/${product.id}`, "DELETE");
+    if (uploaded) await admin(`/admin/api/website/media/${uploaded.id}`, "DELETE");
     if (keyInfo) {
-      await admin(`/admin/website/automation-keys/${keyInfo.id}/status`, "PATCH", { enabled: false });
-      await admin(`/admin/website/automation-keys/${keyInfo.id}`, "DELETE");
+      await admin(`/admin/api/website/automation-keys/${keyInfo.id}/status`, "PATCH", { enabled: false });
+      await admin(`/admin/api/website/automation-keys/${keyInfo.id}`, "DELETE");
     }
   } finally { await browser.close(); }
 }

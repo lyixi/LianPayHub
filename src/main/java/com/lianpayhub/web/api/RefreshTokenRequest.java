@@ -1,6 +1,6 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Refresh Token 请求")

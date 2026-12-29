@@ -3,7 +3,7 @@ package com.lianpayhub.domain.storage;
 import com.lianpayhub.domain.BaseEntity;
 import com.lianpayhub.service.storage.FileCategory;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;

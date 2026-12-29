@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.purchase;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "purchase_page_config", indexes = {
@@ -31,11 +31,11 @@ public class PurchasePageConfig extends BaseEntity {
     private PurchaseLayoutType layoutType = PurchaseLayoutType.CARD_GRID;
 
     @Lob
-    @Column(name = "theme_json")
+    @Column(name = "theme_json", columnDefinition = "LONGTEXT")
     private String themeJson;
 
     @Lob
-    @Column(name = "content_json")
+    @Column(name = "content_json", columnDefinition = "LONGTEXT")
     private String contentJson;
 
     @Column(name = "default_product_code", length = 64)

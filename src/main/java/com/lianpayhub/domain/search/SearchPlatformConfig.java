@@ -2,14 +2,14 @@ package com.lianpayhub.domain.search;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.Column;
-import javax.persistence.Entity;
-import javax.persistence.GeneratedValue;
-import javax.persistence.GenerationType;
-import javax.persistence.Id;
-import javax.persistence.Index;
-import javax.persistence.Lob;
-import javax.persistence.Table;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Lob;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "search_platform_config", indexes = {
@@ -34,12 +34,12 @@ public class SearchPlatformConfig extends BaseEntity {
     private String consoleBaseUrl;
 
     @Lob
-    @Column(name = "config_json")
+    @Column(name = "config_json", columnDefinition = "LONGTEXT")
     private String configJson;
 
     @JsonIgnore
     @Lob
-    @Column(name = "credential_json")
+    @Column(name = "credential_json", columnDefinition = "LONGTEXT")
     private String credentialJson;
 
     @Column(name = "enabled", nullable = false)

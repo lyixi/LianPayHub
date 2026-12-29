@@ -3,7 +3,7 @@ package com.lianpayhub;
 import com.fasterxml.jackson.databind.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.*;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.*;
@@ -22,9 +22,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class WebsiteContentIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper mapper;
  @Test void websiteRedirectsMatchLegacyQueryAndKeepTheHomepage() throws Exception {
-  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+  String token=mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
       .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
-  String authorization="Bearer "+token, endpoint="/admin/website/redirects";
+  String authorization="Bearer "+token, endpoint="/admin/api/website/redirects";
   mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
   String rule="{\"sourceUrl\":\"https://legacy.example/?type=productinfo&S_id=100\",\"targetUrl\":\"product/writing-world\"}";
   String response=mvc.perform(post(endpoint).header("Authorization",authorization).contentType(MediaType.APPLICATION_JSON).content(rule))
@@ -57,18 +57,18 @@ class WebsiteContentIntegrationTest {
   }
  }
  @Test void adminCanPublishProductWithoutDescriptions() throws Exception {
-  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  String token=mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
   String payload="{\"slug\":\"optional-description\",\"name\":\"仅有名称的产品\",\"summary\":\"\",\"content\":\"\",\"publish\":true}";
-  JsonNode saved=mapper.readTree(mvc.perform(post("/admin/website/products").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.tagline").value("")).andReturn().getResponse().getContentAsByteArray());
+  JsonNode saved=mapper.readTree(mvc.perform(post("/admin/api/website/products").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.tagline").value("")).andReturn().getResponse().getContentAsByteArray());
   mvc.perform(get("/api/site/v1/products/optional-description")).andExpect(jsonPath("$.data.tagline").value(""));
   String html=mvc.perform(get("/product/optional-description")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
   assertEquals("仅有名称的产品",Jsoup.parse(html).title());
   assertEquals(0,Jsoup.parse(html).select("#seo-product-fallback p").size());
-  mvc.perform(delete("/admin/website/products/"+saved.at("/data/id").asLong()).header("Authorization","Bearer "+token)).andExpect(jsonPath("$.code").value(0));
+  mvc.perform(delete("/admin/api/website/products/"+saved.at("/data/id").asLong()).header("Authorization","Bearer "+token)).andExpect(jsonPath("$.code").value(0));
  }
  @Test void siteDisplaySettingsShouldDrivePublicMetadataAndValidateLinks() throws Exception {
-  String token=mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
-  com.fasterxml.jackson.databind.node.ObjectNode original=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(mvc.perform(get("/admin/website/site").header("Authorization","Bearer "+token)).andReturn().getResponse().getContentAsByteArray()).path("data");
+  String token=mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  com.fasterxml.jackson.databind.node.ObjectNode original=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(mvc.perform(get("/admin/api/website/site").header("Authorization","Bearer "+token)).andReturn().getResponse().getContentAsByteArray()).path("data");
   com.fasterxml.jackson.databind.node.ObjectNode changed=original.deepCopy();
   changed.put("brandName","可配置品牌").put("logoUrl","/brand/favicon.png").put("faviconUrl","/brand/favicon.png")
     .put("seoTitle","后台配置的搜索标题").put("seoDescription","后台配置的搜索说明").put("seoKeywords","关键词一,关键词二")
@@ -76,7 +76,7 @@ class WebsiteContentIntegrationTest {
     .put("footerSignature","").put("newsHeading","动态目录标题").put("newsIntro","动态目录说明")
     .put("navigationJson","[{\"label\":\"帮助\",\"url\":\"/page/help\"}]").put("footerLinksJson","[]").put("socialImageUrl","/brand/favicon.png");
   try {
-   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed)))
+   mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed)))
     .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.footerSignature").value(""));
    mvc.perform(get("/api/site/v1/site")).andExpect(jsonPath("$.data.brandName").value("可配置品牌")).andExpect(jsonPath("$.data.footerLinksJson").value("[]"));
    Document home=Jsoup.parse(mvc.perform(get("/")).andReturn().getResponse().getContentAsString());
@@ -98,31 +98,31 @@ class WebsiteContentIntegrationTest {
    assertTrue(news.title().startsWith("动态目录标题"));assertEquals("动态目录说明",news.selectFirst("meta[name=description]").attr("content"));
    for(String invalid:new String[]{"javascript:alert(1)","//evil.example/logo.png","data:image/svg+xml,xxx"}) {
     changed.put("logoUrl",invalid);
-    mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
+    mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
    }
    changed.put("logoUrl","").put("faviconUrl","").put("socialImageUrl","").put("seoTitle","").put("seoDescription","").put("seoKeywords","").put("navigationJson","[]");
-   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(0));
+   mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(0));
    Document cleared=Jsoup.parse(mvc.perform(get("/")).andReturn().getResponse().getContentAsString());
    assertEquals(original.path("name").asText(),cleared.title());assertEquals("",cleared.selectFirst("meta[name=description]").attr("content"));
    assertTrue(cleared.select("link[rel=icon],meta[name=keywords],meta[property=og:image]").isEmpty());
    changed.put("navigationJson","[{\"label\":\"危险\",\"url\":\"javascript:alert(1)\"}]");
-   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
+   mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(changed))).andExpect(jsonPath("$.code").value(400));
    mvc.perform(get("/api/site/v1/site")).andExpect(jsonPath("$.data.navigationJson").value("[]"));
   } finally {
-   mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(original))).andExpect(jsonPath("$.code").value(0));
+   mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(original))).andExpect(jsonPath("$.code").value(0));
   }
  }
  @Test void websiteContentLifecycleShouldProtectDrafts() throws Exception {
   mvc.perform(get("/")).andExpect(status().isOk()); mvc.perform(get("/official-ui/app.js")).andExpect(status().isOk()); mvc.perform(get("/admin/")).andExpect(status().isOk()); mvc.perform(get("/console/")).andExpect(status().isOk());
   mvc.perform(get("/api/site/v1/pages")).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].slug").value("about"));
   mvc.perform(get("/about")).andExpect(status().isOk()).andExpect(content().string(containsString("关于我们｜杭州懒一夕智能科技有限公司"))).andExpect(content().string(containsString("seo-page-fallback")));
-  MvcResult login=mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0)).andReturn(); String token=mapper.readTree(login.getResponse().getContentAsString()).path("data").path("token").asText();
-  mvc.perform(get("/admin/website/pages").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data[1].slug").value("culture"));
+  MvcResult login=mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0)).andReturn(); String token=mapper.readTree(login.getResponse().getContentAsString()).path("data").path("token").asText();
+  mvc.perform(get("/admin/api/website/pages").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data[1].slug").value("culture"));
   for (String kind : new String[]{"products", "articles", "pages"}) {
    String slug="one-click-"+kind;
    com.fasterxml.jackson.databind.node.ObjectNode payload=mapper.createObjectNode().put("slug",slug).put("name","直接发布产品").put("tagline","发布验证").put("title","直接发布内容").put("category","动态").put("content","直接发布正文").put("publish",true);
    if (kind.equals("products")) payload.put("downloadUrl","/downloads/test.zip").put("downloadJson","[{\"url\":\"https://example.com/app.zip\",\"title\":\"安全下载\"},{\"url\":\"javascript:alert(1)\",\"title\":\"危险下载\"}]");
-   JsonNode saved=mapper.readTree(mvc.perform(post("/admin/website/"+kind).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
+   JsonNode saved=mapper.readTree(mvc.perform(post("/admin/api/website/"+kind).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED")).andReturn().getResponse().getContentAsString()).path("data");
    String publicPath=kind.equals("products")?"/product/":kind.equals("articles")?"/news/":"/page/";
    mvc.perform(get(publicPath+slug)).andExpect(status().isOk()).andExpect(content().string(containsString("直接发布正文")));
@@ -132,32 +132,32 @@ class WebsiteContentIntegrationTest {
     assertEquals(1,downloadPage.select("#seo-content a[href='https://example.com/app.zip']").size());
     assertFalse(downloadPage.selectFirst("#seo-content").html().contains("javascript:"));
    }
-   mvc.perform(patch("/admin/website/"+kind+"/"+saved.path("id").asLong()+"/status").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DRAFT\"}"));
+   mvc.perform(patch("/admin/api/website/"+kind+"/"+saved.path("id").asLong()+"/status").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DRAFT\"}"));
    payload.put("content","重新发布的正文");
-   mvc.perform(put("/admin/website/"+kind+"/"+saved.path("id").asLong()).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
+   mvc.perform(put("/admin/api/website/"+kind+"/"+saved.path("id").asLong()).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
    mvc.perform(get(publicPath+slug)).andExpect(status().isOk()).andExpect(content().string(containsString("重新发布的正文")));
    for(String invalid:new String[]{"bad/path","bad?query","Bad Slug",new String(new char[81]).replace('\0','a')}) {
     payload.put("slug",invalid);
-    mvc.perform(post("/admin/website/"+kind).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
+    mvc.perform(post("/admin/api/website/"+kind).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(payload)))
      .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.not(0)));
    }
   }
-  MvcResult created=mvc.perform(post("/admin/website/articles").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"slug\":\"website-test\",\"category\":\"动态\",\"title\":\"官网测试\",\"content\":\"内容\"}" )).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DRAFT")).andReturn(); long id=mapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
+  MvcResult created=mvc.perform(post("/admin/api/website/articles").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"slug\":\"website-test\",\"category\":\"动态\",\"title\":\"官网测试\",\"content\":\"内容\"}" )).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DRAFT")).andReturn(); long id=mapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
   mvc.perform(get("/api/site/v1/articles/website-test")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(404));
   mvc.perform(get("/news/website-test")).andExpect(status().isNotFound()).andExpect(header().string("X-Robots-Tag","noindex"));
-  mvc.perform(patch("/admin/website/articles/{id}/status",id).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PUBLISHED\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+  mvc.perform(patch("/admin/api/website/articles/{id}/status",id).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PUBLISHED\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
   mvc.perform(get("/api/site/v1/articles/website-test")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.title").value("官网测试"));
   mvc.perform(get("/news/website-test")).andExpect(status().isOk())
     .andExpect(content().string(containsString("<title>官网测试</title>")))
     .andExpect(content().string(containsString("https://lyixi.com/news/website-test")))
     .andExpect(content().string(containsString("\"@type\":\"Article\"")));
  mvc.perform(post("/api/site/v1/leads").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"访客\",\"contact\":\"test@example.com\",\"message\":\"合作咨询\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
-  mvc.perform(get("/admin/website/leads").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].name").value("访客"));
+  mvc.perform(get("/admin/api/website/leads").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].name").value("访客"));
 
-  JsonNode currentSite=mapper.readTree(mvc.perform(get("/admin/website/site").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+  JsonNode currentSite=mapper.readTree(mvc.perform(get("/admin/api/website/site").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
   ((com.fasterxml.jackson.databind.node.ObjectNode)currentSite).put("heroTitle","由后台驱动的企业官网").put("systemCoreTitle","统一能力测试").put("principleOneTitle","持续演进");
-  mvc.perform(put("/admin/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(currentSite)))
+  mvc.perform(put("/admin/api/website/site").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(currentSite)))
     .andExpect(status().isOk()).andExpect(jsonPath("$.data.heroTitle").value("由后台驱动的企业官网"));
   mvc.perform(get("/api/site/v1/site")).andExpect(status().isOk()).andExpect(jsonPath("$.data.systemCoreTitle").value("统一能力测试")).andExpect(jsonPath("$.data.principleOneTitle").value("持续演进"));
 
@@ -167,11 +167,11 @@ class WebsiteContentIntegrationTest {
   for(int i=0;i<400;i++)longContent.append("<p>完整产品说明文本。</p>");
   longContent.append("<h2>正文末尾标记</h2><table><tr><td>平台信息</td></tr></table><a href='/product'>产品目录</a><script>window.unsafeSeo=true</script><img src='/brand/favicon.png' onerror='alert(1)'><a href='javascript:alert(1)'>危险链接</a>");
   productPayload.put("content",longContent.toString());
-  MvcResult product=mvc.perform(post("/admin/website/products").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(productPayload))).andExpect(status().isOk()).andExpect(jsonPath("$.data.appId").value("internal-app-secret")).andExpect(jsonPath("$.data.previewChapterTwo").value("第二幕")).andReturn();
+  MvcResult product=mvc.perform(post("/admin/api/website/products").header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(productPayload))).andExpect(status().isOk()).andExpect(jsonPath("$.data.appId").value("internal-app-secret")).andExpect(jsonPath("$.data.previewChapterTwo").value("第二幕")).andReturn();
   long productId=mapper.readTree(product.getResponse().getContentAsString()).path("data").path("id").asLong();
   mvc.perform(get("/product/cms-preview-test")).andExpect(status().isNotFound()).andExpect(header().string("X-Robots-Tag","noindex"));
   mvc.perform(get("/sitemap.xml")).andExpect(content().string(org.hamcrest.Matchers.not(containsString("/product/cms-preview-test"))));
-  mvc.perform(patch("/admin/website/products/{id}/status",productId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PUBLISHED\"}")).andExpect(status().isOk());
+  mvc.perform(patch("/admin/api/website/products/{id}/status",productId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PUBLISHED\"}")).andExpect(status().isOk());
   mvc.perform(get("/api/site/v1/products/cms-preview-test")).andExpect(status().isOk()).andExpect(jsonPath("$.data.appId").doesNotExist()).andExpect(jsonPath("$.data.previewExcerptThree").value("第三幕正文")).andExpect(jsonPath("$.data.previewInsight").value("后台维护的智能提示"));
   mvc.perform(get("/product/cms-preview-test")).andExpect(status().isOk())
     .andExpect(content().string(containsString("<title>内容驱动产品｜验证产品示例</title>")))
@@ -205,18 +205,18 @@ class WebsiteContentIntegrationTest {
     mvc.perform(get(missing)).andExpect(status().isNotFound()).andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
       .andExpect(header().string("X-Robots-Tag","noindex"));
   }
-  mvc.perform(patch("/admin/website/products/{id}/status",productId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ARCHIVED\"}")).andExpect(status().isOk());
+  mvc.perform(patch("/admin/api/website/products/{id}/status",productId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ARCHIVED\"}")).andExpect(status().isOk());
   mvc.perform(get("/product/cms-preview-test")).andExpect(status().isNotFound());
   mvc.perform(get("/sitemap.xml")).andExpect(content().string(org.hamcrest.Matchers.not(containsString("/product/cms-preview-test"))));
 
   byte[] png=Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
   MockMultipartFile image=new MockMultipartFile("file","website-test.png","image/png",png);
-  MvcResult uploaded=mvc.perform(multipart("/admin/website/media").file(image).param("title","官网测试图片").param("altText","一像素测试图").header("Authorization","Bearer "+token))
+  MvcResult uploaded=mvc.perform(multipart("/admin/api/website/media").file(image).param("title","官网测试图片").param("altText","一像素测试图").header("Authorization","Bearer "+token))
     .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.title").value("官网测试图片")).andReturn();
   JsonNode media=mapper.readTree(uploaded.getResponse().getContentAsString()).path("data");long mediaId=media.path("id").asLong();String mediaUrl=media.path("url").asText();
   mvc.perform(get(mediaUrl)).andExpect(status().isOk());
-  mvc.perform(put("/admin/website/media/{id}",mediaId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"已编辑图片\",\"altText\":\"替代文本\",\"description\":\"媒体说明\"}"))
+  mvc.perform(put("/admin/api/website/media/{id}",mediaId).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"已编辑图片\",\"altText\":\"替代文本\",\"description\":\"媒体说明\"}"))
     .andExpect(status().isOk()).andExpect(jsonPath("$.data.altText").value("替代文本"));
-  mvc.perform(delete("/admin/website/media/{id}",mediaId).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
+  mvc.perform(delete("/admin/api/website/media/{id}",mediaId).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
  }
 }

@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.ai;
 
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 /** One atomic, last-known-good model/price catalog per configured platform. */
 @Entity

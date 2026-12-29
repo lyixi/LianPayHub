@@ -1,7 +1,7 @@
 package com.lianpayhub.web.admin;
 
 import com.lianpayhub.domain.app.AppStatus;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotNull;
 
 public class ChangeAppStatusRequest {
     @NotNull

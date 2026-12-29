@@ -2,7 +2,7 @@ package com.lianpayhub.domain.ai;
 
 import com.lianpayhub.domain.BaseEntity;
 import java.math.BigDecimal;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ace_credit_rate", indexes = {

@@ -26,7 +26,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -57,15 +57,15 @@ class PointBenefitIntegrationTest {
         CreateAppResult shared = app("benefits-shared", false);
         CreateAppResult other = app("benefits-other", false);
         CreateAppResult local = app("benefits-local", true);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/ai-points/benefit-defaults"),
+        ok(put("/admin/api/ai-points/benefit-defaults"),
                 "{\"welcome\":1.25,\"daily\":0.25,\"weekly\":2,\"monthly\":3,"
                         + "\"terms\":{\"weekly\":{\"name\":\"每周补给\",\"validityAmount\":14,\"validityUnit\":\"DAY\"}}}", admin);
-        ok(put("/admin/apps/" + shared.getId()), "{\"appName\":\"Benefits Shared\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + shared.getId()), "{\"appName\":\"Benefits Shared\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"pointBenefits\":{\"terms\":{\"monthly\":{\"name\":\"APP 月度补给\","
                 + "\"validityAmount\":2,\"validityUnit\":\"MONTH\"}}}}}", admin);
-        ok(put("/admin/apps/" + local.getId()), "{\"appName\":\"Benefits Local\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + local.getId()), "{\"appName\":\"Benefits Local\",\"needMobileLogin\":true,"
                 + "\"singleAppAccount\":true,\"purchase\":{\"pointBenefits\":{\"welcome\":5,\"daily\":6}}}", admin);
 
         LocalDateTime beforeSignup = LocalDateTime.now();
@@ -92,7 +92,7 @@ class PointBenefitIntegrationTest {
         JsonNode crossApp = request(get("/api/ai/points/benefits").param("appId", other.getAppId()), null, token);
         assertNotEquals(0, crossApp.path("code").asInt());
 
-        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"benefits-shared\",\"productCode\":\"vip\","
+        JsonNode product = ok(post("/admin/api/products"), "{\"appId\":\"benefits-shared\",\"productCode\":\"vip\","
                 + "\"productName\":\"VIP\",\"productType\":\"VIP\",\"fulfillmentType\":\"MEMBERSHIP_DURATION\","
                 + "\"pointBenefits\":{\"daily\":4.125,\"weekly\":0,\"terms\":{\"daily\":{\"name\":\"会员每日补给\"}}}}", admin);
         long productId = product.path("id").asLong();
@@ -166,14 +166,14 @@ class PointBenefitIntegrationTest {
     @Test
     void shopPlansUseProductMembershipLevelAndSortByCreationTimeForTies() throws Exception {
         CreateAppResult app = app("member-terms", false);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"Shop\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + app.getId()), "{\"appName\":\"Shop\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"vip\":true,\"manualPaymentInstructions\":\"测试付款\"}}", admin);
         String user = login(app, "13800000077").path("accessToken").asText();
-        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"member-terms\",\"productName\":\"会员\","
+        JsonNode product = ok(post("/admin/api/products"), "{\"appId\":\"member-terms\",\"productName\":\"会员\","
                 + "\"productType\":\"VIP\",\"membershipLevel\":2}", admin);
-        String path = "/admin/products/" + product.path("id").asLong();
+        String path = "/admin/api/products/" + product.path("id").asLong();
         String planBody = "{\"planCode\":\"days\",\"planName\":\"按天\",\"priceCents\":100,\"durationMonths\":0,\"durationDays\":30}";
         JsonNode days = ok(post(path + "/plans"), planBody, admin);
         assertEquals(0, days.path("sortOrder").asInt());
@@ -233,21 +233,21 @@ class PointBenefitIntegrationTest {
     @Test
     void automaticPlanPricesFollowMonthlyBaseAndManualPricesStayFixed() throws Exception {
         CreateAppResult app = app("automatic-plan-prices", false);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"" + app.getAppId() + "\","
+        JsonNode product = ok(post("/admin/api/products"), "{\"appId\":\"" + app.getAppId() + "\","
                 + "\"productName\":\"会员\",\"productType\":\"VIP\"}", admin);
-        String path = "/admin/products/" + product.path("id").asLong();
+        String path = "/admin/api/products/" + product.path("id").asLong();
         String automatic = "{\"planCode\":\"quarter\",\"planName\":\"季付\",\"priceCents\":1,"
                 + "\"durationMonths\":3,\"autoPrice\":true,\"autoOriginalPrice\":true}";
         assertNotEquals(0, request(post(path + "/plans"), automatic, admin).path("code").asInt());
         JsonNode base = ok(post(path + "/plans"), "{\"planCode\":\"month\",\"planName\":\"月付\","
                 + "\"priceCents\":100,\"originalPriceCents\":150,\"durationMonths\":1}", admin);
-        String basePath = "/admin/products/plans/" + base.path("id").asLong();
+        String basePath = "/admin/api/products/plans/" + base.path("id").asLong();
         JsonNode quarter = ok(post(path + "/plans"), automatic, admin);
         assertEquals(300, quarter.path("priceCents").asInt());
         assertEquals(450, quarter.path("originalPriceCents").asInt());
-        String quarterPath = "/admin/products/plans/" + quarter.path("id").asLong();
+        String quarterPath = "/admin/api/products/plans/" + quarter.path("id").asLong();
         ok(put(basePath), "{\"planName\":\"月付\",\"priceCents\":199,\"originalPriceCents\":299,\"durationMonths\":1}", admin);
         quarter = ok(get(path), null, admin).path("plans").get(1);
         assertEquals(597, quarter.path("priceCents").asInt());
@@ -268,22 +268,22 @@ class PointBenefitIntegrationTest {
     @Test
     void storefrontPreviewListsTheSameProductsAsAppCatalog() throws Exception {
         CreateAppResult app = app("storefront-preview", true);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"购买页预览\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + app.getId()), "{\"appName\":\"购买页预览\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"vip\":true,\"points\":true}}", admin);
         for (String name : new String[] {"VIP", "SVIP", "未上架会员"}) {
             ObjectNode product = mapper.createObjectNode().put("appId", app.getAppId())
                     .put("productType", "VIP").put("productName", name).put("displayGroup", "会员");
-            JsonNode created = ok(post("/admin/products"), product.toString(), admin);
-            String productPath = "/admin/products/" + created.path("id").asLong();
+            JsonNode created = ok(post("/admin/api/products"), product.toString(), admin);
+            String productPath = "/admin/api/products/" + created.path("id").asLong();
             ok(post(productPath + "/plans"),
                     "{\"planName\":\"月付\",\"planCode\":\"month\",\"priceCents\":1000,\"durationMonths\":1}", admin);
             if ("未上架会员".equals(name)) ok(patch(productPath + "/status").param("status", "DISABLED"), null, admin);
         }
         String token = login(app, "13800000091").path("accessToken").asText();
         JsonNode catalog = ok(get("/api/purchase/catalog").param("appId", app.getAppId()), null, token);
-        JsonNode preview = ok(get("/admin/account-purchase/preview").param("appId", app.getAppId())
+        JsonNode preview = ok(get("/admin/api/account-purchase/preview").param("appId", app.getAppId())
                 .param("storefront", "true").param("productId", catalog.path("plans").get(0).path("productId").asText()), null, admin);
         assertEquals(2, preview.path("plans").size());
         assertEquals(catalog.path("plans"), preview.path("plans"));
@@ -292,16 +292,16 @@ class PointBenefitIntegrationTest {
     @Test
     void purchaseLimitsReserveUntilPaidCancelledOrExpired() throws Exception {
         CreateAppResult app = app("purchase-limits", true);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"限购测试\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + app.getId()), "{\"appName\":\"限购测试\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\"}}", admin);
         JsonNode buyer = login(app, "13800000089");
         String token = buyer.path("accessToken").asText();
         long userId = buyer.path("userId").asLong();
-        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"purchase-limits\",\"productName\":\"点数包\","
+        JsonNode product = ok(post("/admin/api/products"), "{\"appId\":\"purchase-limits\",\"productName\":\"点数包\","
                 + "\"productType\":\"AI_CREDITS\",\"purchaseLimit\":2}", admin);
-        String productPath = "/admin/products/" + product.path("id").asLong();
+        String productPath = "/admin/api/products/" + product.path("id").asLong();
         for (int i = 0; i < 3; i++) {
             ObjectNode plan = mapper.createObjectNode().put("planCode", "points_" + i)
                     .put("planName", "方案 " + i).put("priceCents", 100).put("creditAmount", 100);
@@ -364,19 +364,19 @@ class PointBenefitIntegrationTest {
     @Test
     void pointValidityResolvesAtPurchaseAndKeepsPermanentBatchesSpendable() throws Exception {
         CreateAppResult app = app("points-validity", true);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"点数商城\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + app.getId()), "{\"appName\":\"点数商城\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"points\":true,\"manualPaymentInstructions\":\"测试付款\",\"pointValidityDays\":60,"
                 + "\"pointBenefits\":{\"welcome\":0}}}", admin);
         JsonNode buyer = login(app, "13800000086");
         long userId = buyer.path("userId").asLong();
         String token = buyer.path("accessToken").asText();
 
-        JsonNode product = ok(post("/admin/products"), "{\"appId\":\"points-validity\",\"productName\":\"创作点数\","
+        JsonNode product = ok(post("/admin/api/products"), "{\"appId\":\"points-validity\",\"productName\":\"创作点数\","
                 + "\"productType\":\"AI_CREDITS\",\"displayGroup\":\"创作补给\","
                 + "\"pointValidityUnit\":\"MONTH\",\"pointValidityAmount\":30}", admin);
-        String productPath = "/admin/products/" + product.path("id").asLong();
+        String productPath = "/admin/api/products/" + product.path("id").asLong();
         String[] modes = {"PRODUCT", "APP", "PERMANENT", "HOUR"};
         int[] amounts = {1000, 2000, 3000, 4000};
         for (int i = 0; i < modes.length; i++) {
@@ -459,31 +459,31 @@ class PointBenefitIntegrationTest {
     @Test
     void productAndPlanTogglesControlCheckoutAndPermanentAccessIsFulfilled() throws Exception {
         CreateAppResult app = app("permanent-shop", false);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        ok(put("/admin/apps/" + app.getId()), "{\"appName\":\"Shop\",\"needMobileLogin\":true,"
+        ok(put("/admin/api/apps/" + app.getId()), "{\"appName\":\"Shop\",\"needMobileLogin\":true,"
                 + "\"purchase\":{\"vip\":true,\"manualPaymentInstructions\":\"测试付款\"}}", admin);
         JsonNode user = login(app, "13800000075");
         String token = user.path("accessToken").asText();
         String create = "{\"appId\":\"permanent-shop\",\"productName\":\"永久授权\",\"productType\":\"PERMANENT_ACCESS\"}";
-        JsonNode product = ok(post("/admin/products"), create, admin);
+        JsonNode product = ok(post("/admin/api/products"), create, admin);
         assertEquals(0, product.path("subtypeId").intValue());
-        assertEquals(1, ok(post("/admin/products"), create, admin).path("subtypeId").intValue());
-        assertEquals(0, ok(post("/admin/products"), create.replace("PERMANENT_ACCESS", "VIP"), admin)
+        assertEquals(1, ok(post("/admin/api/products"), create, admin).path("subtypeId").intValue());
+        assertEquals(0, ok(post("/admin/api/products"), create.replace("PERMANENT_ACCESS", "VIP"), admin)
                 .path("subtypeId").intValue());
 
-        String productPath = "/admin/products/" + product.path("id").asLong();
+        String productPath = "/admin/api/products/" + product.path("id").asLong();
         JsonNode saved = ok(put(productPath), "{\"productName\":\"桌面版永久授权\"}", admin);
         assertEquals("桌面版永久授权", saved.path("productName").asText());
         assertEquals(product.path("productCode").asText(), saved.path("productCode").asText());
         JsonNode plan = ok(post(productPath + "/plans"),
                 "{\"planCode\":\"lifetime\",\"planName\":\"永久授权\",\"priceCents\":1900}", admin);
         long planId = plan.path("id").asLong();
-        String planPath = "/admin/products/plans/" + planId;
+        String planPath = "/admin/api/products/plans/" + planId;
         String orderBody = "{\"planId\":" + planId + "}";
 
         ok(patch(planPath + "/status").param("status", "DISABLED"), null, admin);
-        JsonNode productList = ok(get("/admin/products").param("appId", app.getAppId()), null, admin);
+        JsonNode productList = ok(get("/admin/api/products").param("appId", app.getAppId()), null, admin);
         assertEquals(3, productList.size());
         assertEquals(product.path("id").asLong(), productList.get(0).path("id").asLong());
         assertEquals("Shop", productList.get(0).path("appName").asText());
@@ -493,15 +493,15 @@ class PointBenefitIntegrationTest {
         app("permanent-target", false);
         ObjectNode copyBody = mapper.createObjectNode().put("productCode", "copy")
                 .put("productName", "永久授权副本").put("productType", "PERMANENT_ACCESS").put("subtypeId", 2);
-        ok(post("/admin/products"), copyBody.put("appId", "permanent-target").toString(), admin);
-        JsonNode copy = ok(post("/admin/products"), copyBody.put("appId", app.getAppId()).toString(), admin);
-        String copyPath = "/admin/products/" + copy.path("id").asLong();
+        ok(post("/admin/api/products"), copyBody.put("appId", "permanent-target").toString(), admin);
+        JsonNode copy = ok(post("/admin/api/products"), copyBody.put("appId", app.getAppId()).toString(), admin);
+        String copyPath = "/admin/api/products/" + copy.path("id").asLong();
         assertTrue(ok(get(copyPath), null, admin).path("appTransferAllowed").asBoolean());
         String transfer = "{\"appId\":\"permanent-target\",\"productName\":\"永久授权副本\"}";
         JsonNode moved = ok(put(copyPath), transfer, admin);
         assertEquals("permanent-target", moved.path("appId").asText());
         assertNotEquals("copy", moved.path("productCode").asText());
-        JsonNode targetProducts = ok(get("/admin/products").param("appId", "permanent-target"), null, admin);
+        JsonNode targetProducts = ok(get("/admin/api/products").param("appId", "permanent-target"), null, admin);
         assertEquals(2, targetProducts.size());
         assertEquals(0, targetProducts.get(1).path("planCount").asInt(-1));
         assertEquals(3, targetProducts.get(1).path("subtypeId").asInt(-1));
@@ -536,7 +536,7 @@ class PointBenefitIntegrationTest {
                 .path("productName").asText());
         long draftPlanId = ok(post(productPath + "/plans"),
                 "{\"planName\":\"草稿\",\"planCode\":\"draft\",\"priceCents\":2500}", admin).path("id").asLong();
-        String draftPlanPath = "/admin/products/plans/" + draftPlanId;
+        String draftPlanPath = "/admin/api/products/plans/" + draftPlanId;
         assertEquals("renamed-draft", ok(put(draftPlanPath),
                 "{\"planName\":\"草稿\",\"planCode\":\"renamed-draft\",\"priceCents\":2500}", admin).path("planCode").asText());
         assertTrue(order.path("permanentMembership").asBoolean());
@@ -592,26 +592,35 @@ class PointBenefitIntegrationTest {
     void draftCatalogIdentityCanChangeWithCompatiblePlans() throws Exception {
         app("draft-catalog", false);
         app("draft-target", false);
-        String admin = ok(post("/admin/auth/login"),
+        String admin = ok(post("/admin/api/auth/login"),
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", null).path("token").asText();
-        long productId = ok(post("/admin/products"),
+        long productId = ok(post("/admin/api/products"),
                 "{\"appId\":\"draft-catalog\",\"productCode\":\"old-code\",\"productName\":\"草稿商品\",\"productType\":\"OTHER\"}",
                 admin).path("id").asLong();
-        String productPath = "/admin/products/" + productId;
+        String productPath = "/admin/api/products/" + productId;
         long planId = ok(post(productPath + "/plans"),
                 "{\"planCode\":\"old-plan\",\"planName\":\"草稿方案\",\"priceCents\":1900}", admin).path("id").asLong();
-        String planPath = "/admin/products/plans/" + planId;
+        String planPath = "/admin/api/products/plans/" + planId;
         ObjectNode page = mapper.createObjectNode().put("appId", "draft-catalog").put("pageSlug", "draft")
                 .put("title", "测试").put("layoutType", "CARD_GRID")
                 .put("defaultProductCode", "old-code").put("defaultPlanCode", "old-plan");
-        long pageId = ok(post("/admin/purchase-pages"), page.toString(), admin).path("id").asLong();
-        String pagePath = "/admin/purchase-pages/" + pageId;
-        long meteredId = ok(post("/admin/products"),
+        long pageId = ok(post("/admin/api/purchase-pages"), page.toString(), admin).path("id").asLong();
+        String pagePath = "/admin/api/purchase-pages/" + pageId;
+        long meteredId = ok(post("/admin/api/products"),
                 "{\"appId\":\"draft-catalog\",\"productName\":\"空间容量\",\"productType\":\"METERED_RECHARGE\"}",
                 admin).path("id").asLong();
-        ok(post("/admin/products/" + meteredId + "/plans"),
+        ok(post("/admin/api/products/" + meteredId + "/plans"),
                 "{\"planCode\":\"storage\",\"planName\":\"容量方案\",\"priceCents\":1900}", admin);
-        assertEquals(1, ok(get("/public/purchase-pages/draft"), null, null).path("products").size());
+        assertEquals(404, request(get("/public/purchase-pages/draft"), null, null).path("code").asInt());
+        ok(patch(pagePath + "/status"), "{\"status\":\"PUBLISHED\"}", admin);
+        JsonNode published = ok(get("/public/purchase-pages/draft"), null, null);
+        assertEquals(1, published.path("products").size());
+        assertTrue(published.path("app").has("appName"));
+        assertFalse(published.path("app").has("appSecretHash"));
+        assertFalse(published.path("app").has("defaultAiProviderCode"));
+        assertNotEquals(0, request(post("/public/purchase-orders"),
+                "{\"pageSlug\":\"draft\",\"userId\":123}", null).path("code").asInt());
+        ok(patch(pagePath + "/status"), "{\"status\":\"DRAFT\"}", admin);
         JsonNode draft = ok(get(productPath), null, admin);
         assertFalse(draft.path("identityLocked").asBoolean());
         assertFalse(draft.path("appTransferAllowed").asBoolean());

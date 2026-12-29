@@ -16,7 +16,7 @@
 | `/api/site/v1/site` | 已实现 | 官网品牌、首页区块、能力节点、公司原则与页脚配置 |
 | `/api/site/v1/products`、`/articles` | 已实现 | 已发布产品、产品演示内容和文章 |
 | `POST /api/site/v1/leads` | 已实现 | 官网联系线索提交 |
-| `/admin/website/media` | 已实现 | 受保护的官网图片上传、元数据维护与删除；文件由 `/files/**` 提供 |
+| `/admin/api/website/media` | 已实现 | 受保护的官网图片上传、元数据维护与删除；文件由 `/files/**` 提供 |
 | 下载版本 API | 后续 | 产品版本与多平台下载管理 |
 
 `/public/**` 是交易型 Web 入口；`/api/site/v1/**` 是官网页面专用内容入口。两者不能混用，也不可通过官网接口读取后台内部数据。`/api/site/v1/**` 虽由匿名官网访问，但不作为第三方开放平台发布。
@@ -37,7 +37,7 @@
 
 ## 后台驱动渲染
 
-官网 HTML 只定义布局、组件和交互，不承载可运营内容。首页通过 `/api/site/v1/site` 获取站点级内容，通过 `/api/site/v1/products` 获取产品矩阵和首屏主视觉产品，通过 `/api/site/v1/articles` 获取动态；后台分别从 `/admin/website/site`、`/products`、`/articles` 和 `/media` 管理。
+官网 HTML 只定义布局、组件和交互，不承载可运营内容。首页通过 `/api/site/v1/site` 获取站点级内容，通过 `/api/site/v1/products` 获取产品矩阵和首屏主视觉产品，通过 `/api/site/v1/articles` 获取动态；后台分别从 `/admin/api/website/site`、`/products`、`/articles` 和 `/media` 管理。
 
 媒体上传仅接受通过 MIME、扩展名、文件头、大小和图片尺寸校验的 JPEG、PNG、GIF、WebP。文件使用服务端 UUID 存储在 `website/` 前缀下，数据库保存标题、替代文本和说明；删除媒体会同时删除物理文件。multipart 请求不缓存请求体，但仍写入管理员操作审计。
 

@@ -1,20 +1,6 @@
 package com.lianpayhub.web.admin;
 
-public class AdminProfileResult {
+import com.lianpayhub.domain.admin.AdminRole;
 
-    private final Long adminId;
-    private final String username;
-
-    public AdminProfileResult(Long adminId, String username) {
-        this.adminId = adminId;
-        this.username = username;
-    }
-
-    public Long getAdminId() {
-        return adminId;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-}
+public record AdminProfileResult(Long adminId, String username, String displayName, AdminRole role,
+                                 boolean defaultPasswordWarning, java.util.Set<String> permissions) {}

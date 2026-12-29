@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.payment;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity

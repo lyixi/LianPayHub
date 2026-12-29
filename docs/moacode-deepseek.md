@@ -31,8 +31,8 @@ DeepSeek 使用 Chat Completions API，通过 `{baseUrl}/models` 查询账户可
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/admin/ai-platforms/{id}/model-catalog` | 查看快照、价格、成功/失败时间与错误 |
-| POST | `/admin/ai-platforms/{id}/model-catalog/refresh` | 主动刷新，失败返回原快照及 `lastError` |
+| GET | `/admin/api/ai-platforms/{id}/model-catalog` | 查看快照、价格、成功/失败时间与错误 |
+| POST | `/admin/api/ai-platforms/{id}/model-catalog/refresh` | 主动刷新，失败返回原快照及 `lastError` |
 
 `usingPreviousCatalog=true` 表示本次同步失败、继续使用以前的目录。后台保存平台后主动同步一次。定时器每分钟扫描，成功目录默认每 6 小时更新，失败默认 5 分钟后重试，可配置：
 
@@ -59,7 +59,7 @@ MoaCode 和 DeepSeek 的模型价格均以人民币计。扣点按模型成本�
 
 扣除点数 = 单次成本 × 每货币单位折算点数 × 倍率，按现有 6 位小数点数机制结算。输入 token 含缓存部分，缓存读写从普通输入中扣除，避免重复计费。缺少缓存价时按输入价处理，缺少输入/输出价时拒绝调用。切换 GPT 协议后，旧协议的快照不能用于新协议扣费，需先成功同步对应目录；Claude 和 Gemini 不受该开关影响。
 
-调用前预估并检查余额；成功后根据上游实际 token 用量结算，响应和流水都保留本地 `requestId`。响应 `billing` 记录原币成本、币种、折算值、倍率与本次价格快照，并随聊天结果保存，历史流水可通过 `requestId` 对账。失败、未完成回复、缺少/无效用量不扣点；不会根据字符数为这两个平台估算最终扣点。实际消耗超过预估时按现有钱包规则记录全部真实消耗。已有聊天幂等流程继续生效。
+调用前预估并检查余额；成功后根据上游实际 token 用量结算，响应和流水都保留本地 `requestId`。响应 `billing` 记录原币成本、币种、折算值、倍率与本次价格快照，并随聊天结果保存，历史流水可通过 `requestId` 对账。失败、未完成回复、缺少/无效用量不扣点；不会根据字符数为这两个平台估算最终扣点。实际消耗超过预估时按现有点数结算规则记录全部真实消耗。已有聊天幂等流程继续生效。
 
 ## 客户端调用
 
@@ -94,10 +94,10 @@ AI 平台和 APP 平台设置的默认模型均可从下拉框选择，保留手
 
 | 方法 | 路径 | 内容 |
 |---|---|---|
-| GET | `/admin/ai-platforms/{id}/models?type=chat` | 指定平台的模型与价格；无需 APP 绑定 |
-| GET | `/admin/ai-platforms/models?providerCode=moacode&type=chat` | 已添加同类平台的目录，供新建平台选择 |
-| GET | `/admin/ai-usage?query=&platformId=&appId=&page=0&size=20` | 已扣费使用记录，搜索、平台和 APP 筛选、服务端分页及当前筛选消耗合计 |
-| GET | `/admin/ai-usage/{id}` | 用户、平台、模型、点数及可关联的 token 用量和历史计费快照 |
+| GET | `/admin/api/ai-platforms/{id}/models?type=chat` | 指定平台的模型与价格；无需 APP 绑定 |
+| GET | `/admin/api/ai-platforms/models?providerCode=moacode&type=chat` | 已添加同类平台的目录，供新建平台选择 |
+| GET | `/admin/api/ai-usage?query=&platformId=&appId=&page=0&size=20` | 已扣费使用记录，搜索、平台和 APP 筛选、服务端分页及当前筛选消耗合计 |
+| GET | `/admin/api/ai-usage/{id}` | 用户、平台、模型、点数及可关联的 token 用量和历史计费快照 |
 
 模型条目包含 `id`、`type`、`owned_by`、`provider`、`platformId` 和 `pricing`。价格保留 `unit`、`priceType`、币种、原始单价与点数单价；无可靠价格时 `available=false`，不能当成免费。
 

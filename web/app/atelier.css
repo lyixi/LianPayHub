@@ -190,7 +190,7 @@ body:has(.admin-login) .ambient{display:none}
   background: rgb(255 255 255 / .46);
 }
 
-.site-header .mobile-nav-toggle:is(:hover, [aria-expanded="true"]) {
+.site-header .mobile-nav-toggle:is([data-preview], [aria-expanded="true"]) {
   background: rgb(188 77 61 / .12);
 }
 
@@ -298,11 +298,10 @@ body:has(:is(.product-page,.article-page,.news-page,.content-page)) .ambient{dis
 .product-hero{padding:12px 0 40px}
 .product-hero h1{margin:24px 0 12px}
 .product-hero>p{margin:0}
-.product-hero>p,.article-page header p{color:#50615c}
+.product-hero>p,.article-page header p,.content-page>header p{color:var(--text-primary)}
 .detail-visual{padding-bottom:32px}
 .detail-visual-glass{border:1px solid #d4ddd7;border-radius:8px;background:rgba(255,255,255,.7);box-shadow:0 18px 50px rgba(30,50,39,.08)}
 .detail-media-stage{background:#e9eee9;border-radius:5px}
-.detail-media-stage>img{filter:none}
 .product-story{padding:32px 0 80px;border-color:#d4ddd7}
 .product-story .rich-text-content h2{margin:48px 0 16px}
 .product-story .rich-text-content h3{margin:32px 0 12px}
@@ -312,7 +311,7 @@ body:has(:is(.product-page,.article-page,.news-page,.content-page)) .ambient{dis
 .product-story>.rich-text-content>:last-child,.product-story .rich-text-content>.markdown-body>:last-child{margin-bottom:0}
 .product-story>header{grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:40px}
 .product-story .section-label{color:#386b57;font-family:inherit;font-size:14px;letter-spacing:0}
-.product-story .rich-text-content,.article-page .rich-text-content,.content-page .rich-text-content{color:#3f5049}
+:is(.product-page,.article-page,.content-page) .rich-text-content{color:var(--text-primary);--accent-secondary:#256454}
 .rich-text-content blockquote{border-color:#a64034}
 .news-page header{padding-bottom:54px}
 .news-page header>span,.article-page header>span,.content-page>header>span{color:#386b57;font-family:inherit;font-size:13px;letter-spacing:0}
@@ -356,7 +355,8 @@ html[data-site-theme="graphite"]{--theme-paper:#f7f8f6;--theme-ink:#202725;--the
 html[data-site-theme="graphite"] body:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)),html[data-site-theme="graphite"] .glass-root:has(:is(.official-home,.product-page,.article-page,.news-page,.content-page)){background:var(--theme-paper);color:var(--theme-ink)}
 html[data-site-theme="graphite"] :is(.official-home,.product-page,.article-page,.news-page,.content-page){--atelier-ink:var(--theme-ink);--atelier-muted:var(--theme-muted);--atelier-paper:var(--theme-paper);--atelier-red:var(--theme-accent);--atelier-line:var(--theme-line);--text-primary:var(--theme-ink);--text-secondary:var(--theme-muted);--text-tertiary:var(--theme-muted);--accent:var(--theme-accent);--accent-secondary:#557b78;--border-subtle:var(--theme-line);--border-strong:#b9c4be;--bg-base:var(--theme-paper);--bg-surface:#fff;--glass-fill:#fff;color:var(--theme-ink)}
 html[data-site-theme="graphite"] :is(.product-page,.article-page,.news-page,.content-page) :is(h1,h2,h3){color:var(--theme-ink)}
-html[data-site-theme="graphite"] :is(.product-page,.article-page,.news-page,.content-page) :is(p,.back-link,header small){color:var(--theme-muted)}
+html[data-site-theme="graphite"] :is(.product-page,.article-page,.news-page,.content-page) :is(.back-link,header small),
+html[data-site-theme="graphite"] .news-page p{color:var(--theme-muted)}
 html[data-site-theme="graphite"] :is(.product-story,.news-page>div,.news-page>div>a,.article-page>article,.content-page>header){border-color:var(--theme-line)}
 html[data-site-theme="graphite"] :is(.product-story .section-label,.news-page header>span,.article-page header>span,.content-page>header>span){color:#557b78}
 html[data-site-theme="graphite"] .content-failure-actions :is(button,a){color:var(--theme-ink)}
@@ -1120,4 +1120,57 @@ body:has(.landing-home) .footer-lead h2 { text-wrap: balance; }
   }
 
   .journal-cover { grid-column: 1 / -1; }
+}
+
+/* Reading pages use system contrast independently of the site's brand palette. */
+@media (prefers-color-scheme: dark) {
+  html:has(:is(.product-page,.article-page,.content-page)) {
+    color-scheme:dark;
+    --theme-paper:#151a19;
+    --theme-ink:#edf2ef;
+    --theme-muted:#b6c3bd;
+    --theme-line:#3c4a45;
+    --theme-accent:#ff9d90;
+    --reading-surface:#212a27;
+    scrollbar-color:#80988a var(--theme-paper);
+  }
+  html:has(:is(.product-page,.article-page,.content-page)) :is(body,.glass-root) {
+    background:var(--theme-paper);
+    color:var(--theme-ink);
+  }
+  html[data-site-theme] :is(.product-page,.article-page,.content-page) {
+    --text-primary:var(--theme-ink);
+    --text-secondary:var(--theme-muted);
+    --text-tertiary:var(--theme-muted);
+    --bg-base:var(--theme-paper);
+    --bg-surface:var(--reading-surface);
+    --bg-elevated:var(--reading-surface);
+    --glass-fill:var(--reading-surface);
+    --border-subtle:var(--theme-line);
+    --border-strong:#657970;
+    --accent:var(--theme-accent);
+    --accent-secondary:#8adabe;
+    --glass-shadow:0 12px 32px rgb(0 0 0 / .18);
+    color:var(--text-primary);
+  }
+  html[data-site-theme] :is(.product-page,.article-page,.content-page) .rich-text-content {
+    --accent-secondary:#8adabe;
+  }
+  html[data-site-theme] :is(.product-page,.article-page,.content-page) :is(.section-label,header>span,.back-link,header small,.content-failure-actions a,.content-failure-actions button) {
+    color:var(--theme-muted);
+  }
+  html[data-site-theme] :is(.product-page,.article-page,.content-page) :is(.detail-media-stage,.detail-visual-glass,.rich-text-content pre,.rich-text-content th) {
+    background:var(--reading-surface);
+    border-color:var(--theme-line);
+  }
+  :is(.product-story,.article-page>article,.content-page>header){border-color:var(--theme-line)}
+  body:has(:is(.product-page,.article-page,.content-page)) .site-header {
+    & :is(.nav-glass,.mobile-site-nav) {
+      background:rgb(27 35 32 / .92)!important;
+      border-color:var(--theme-line);
+    }
+    & :is(.brand,.nav-glass nav a,.nav-actions,.mobile-nav-toggle,.mobile-site-nav a) {color:var(--theme-ink)}
+    & :is(.mobile-nav-toggle,.mobile-site-nav a:hover) {background:rgb(255 255 255 / .09)}
+    & .nav-glass nav a:hover {color:var(--theme-accent)}
+  }
 }

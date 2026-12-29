@@ -2,7 +2,7 @@ package com.lianpayhub.domain.config;
 
 import com.lianpayhub.domain.BaseEntity;
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "user_config", indexes = {
@@ -30,7 +30,7 @@ public class UserConfig extends BaseEntity {
     private String contentType = "text/plain";
 
     @Lob
-    @Column(name = "content_text", nullable = false)
+    @Column(name = "content_text", nullable = false, columnDefinition = "LONGTEXT")
     private String contentText;
 
     @Column(name = "content_hash", nullable = false, length = 64)

@@ -6,7 +6,7 @@ var aceRequestPending = false;
 var aceEditorMode = 'form';
 
 function openAceDataWorkbench(platformId) {
-  api('/admin/ai-platforms/acedata/operations').then(function (operations) {
+  api('/admin/api/ai-platforms/acedata/operations').then(function (operations) {
     aceOperations = operations;
     aceDrafts = {};
     aceActiveOperation = '';
@@ -82,7 +82,7 @@ function acePricingModelTable(models) {
 }
 
 function loadAcePricingIntoDetail(block, platformId) {
-  return api('/admin/ai-platforms/acedata/prices').then(function (catalog) {
+  return api('/admin/api/ai-platforms/acedata/prices').then(function (catalog) {
     if (!block.isConnected) return;
     var models = catalog.models || [];
     if (!models.length) {
@@ -97,7 +97,7 @@ function loadAcePricingIntoDetail(block, platformId) {
 }
 
 function openAcePricingCatalog(platformId) {
-  api('/admin/ai-platforms/acedata/prices').then(function (catalog) {
+  api('/admin/api/ai-platforms/acedata/prices').then(function (catalog) {
     var models = catalog.models || [];
     var rates = catalog.rates || [];
     var body = '<div class="ace-pricing-catalog"><div class="ace-pricing-meta">' +
@@ -115,7 +115,7 @@ function openAcePricingCatalog(platformId) {
 }
 
 function refreshAcePricingCatalog(platformId) {
-  api('/admin/ai-platforms/acedata/prices/refresh', { method: 'POST' }).then(function (result) {
+  api('/admin/api/ai-platforms/acedata/prices/refresh', { method: 'POST' }).then(function (result) {
     toast('已同步 ' + result.modelCount + ' 个 ACE 模型价格');
     openAcePricingCatalog(platformId);
   }).catch(function (error) { toast(error.message); });
@@ -288,7 +288,7 @@ function runAceData(platformId) {
   aceRequestPending = true;
   runButton.disabled = true;
   resultElement.textContent = '请求处理中，请勿重复提交…';
-  api('/admin/ai-platforms/' + platformId + '/acedata/invoke', { method: 'POST', body: { operation: operation, parameters: parameters } })
+  api('/admin/api/ai-platforms/' + platformId + '/acedata/invoke', { method: 'POST', body: { operation: operation, parameters: parameters } })
     .then(function (result) {
       // Keep results attached to their original workbench when a modal is closed.
       resultElement.innerHTML = '<h3>' + escapeHtml(operation) + ' · 返回结果</h3><pre class="ace-json ace-result">' + escapeHtml(JSON.stringify(result, null, 2)) + '</pre>';

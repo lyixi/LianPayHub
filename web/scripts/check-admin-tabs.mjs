@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const base = process.env.CHECK_BASE_URL || "http://127.0.0.1:8888";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let permissions = ["products", "articles", "media", "pages", "leads", "content", "site", "redirects", "automation"]
+    .map(name => name + ".read").concat("products.create");
+  await page.route("**/admin/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path.startsWith("/admin/api/auth/")) data = { role: "WEBSITE_ADMIN", token: "mock", permissions };
+    if (path.endsWith("/formats")) data = { downloadExtensions: [], imageExtensions: [], videoExtensions: [] };
+    if (path.endsWith("/site") || path.endsWith("/content")) data = { name: "测试站点" };
+    return route.fulfill({ json: { code: 0, data } });
+  });
+
+  const nav = page.locator(".admin-sidebar nav");
+  async function check(tab) {
+    await nav.locator('button[aria-current="page"]').waitFor();
+    await page.waitForURL(url => url.pathname === "/admin/" + tab && !url.hash);
+    const labels = { dashboard: "工作台", content: "首页内容", products: "产品管理", posts: "文章管理",
+      pages: "独立页面", media: "媒体库", leads: "咨询线索", redirects: "链接跳转", automation: "API Key", settings: "站点设置" };
+    await page.locator(".admin-topbar h1").filter({ hasText: labels[tab] }).waitFor();
+    assert.equal(await nav.locator('button[aria-current="page"]').innerText(), labels[tab]);
+  }
+  await page.goto(base + "/admin#media");
+  await page.locator(".admin-login [name=password]").fill("mock");
+  await page.locator(".admin-login button[type=submit]").click();
+  await check("media");
+  await nav.getByText("产品管理").click();
+  await check("products");
+  await page.reload();
+  await check("products");
+  await nav.getByText("产品管理").click();
+  await nav.getByText("链接跳转").click();
+  await check("redirects");
+  await page.goBack();
+  await check("products");
+  await page.goBack();
+  await check("media");
+  await page.goForward();
+  await check("products");
+  await nav.getByText("工作台").click();
+  await check("dashboard");
+  await page.getByRole("button", { name: "新建产品" }).click();
+  await check("products");
+  await page.locator("#product-editor-form").waitFor();
+  await page.goBack();
+  await check("dashboard");
+  await page.locator("#product-editor-form").waitFor({ state: "hidden" });
+  for (const key of ["content", "posts", "pages", "settings", "leads", "automation"]) {
+    await page.goto(base + "/admin/" + key);
+    await check(key);
+  }
+  await page.goto(base + "/admin#missing");
+  await check("dashboard");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".mobile-menu").click();
+  await nav.getByText("媒体库").click();
+  await check("media");
+  assert.equal(await page.locator(".mobile-menu").getAttribute("aria-expanded"), "false");
+  await page.reload();
+  await check("media");
+  await page.goBack();
+  await check("dashboard");
+  permissions = ["media.read"];
+  await page.reload();
+  await check("media");
+  await page.goto(base + "/admin/products");
+  await check("media");
+  assert.equal(await nav.locator("button").count(), 1);
+  assert.deepEqual(errors, []);
+  console.log("Admin tab navigation passed");
+} finally {
+  await browser.close();
+}

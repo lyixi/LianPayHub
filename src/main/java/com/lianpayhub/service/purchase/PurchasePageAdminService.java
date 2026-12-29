@@ -44,6 +44,13 @@ public class PurchasePageAdminService {
     }
 
     @Transactional
+    public PurchasePageConfig changeStatus(Long id, com.lianpayhub.domain.purchase.PurchasePageStatus status) {
+        PurchasePageConfig page = detail(id);
+        page.changeStatus(status);
+        return repository.save(page);
+    }
+
+    @Transactional
     public PurchasePageConfig update(Long id, String title, String subtitle, PurchaseLayoutType layoutType,
                                      String themeJson, String contentJson,
                                      String defaultProductCode, String defaultPlanCode,

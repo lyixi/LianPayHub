@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -75,51 +75,51 @@ public class FullWorkflowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/console/"));
 
-        JsonNode unauthenticated = requestJson(get("/admin/auth/me"), null, null, 401);
+        JsonNode unauthenticated = requestJson(get("/admin/api/auth/me"), null, null, 401);
         assertCode(unauthenticated, 401);
-        JsonNode expiredAdminToken = requestJson(get("/admin/auth/me"), "expired-or-invalid-token", null, 401);
+        JsonNode expiredAdminToken = requestJson(get("/admin/api/auth/me"), "expired-or-invalid-token", null, 401);
         assertCode(expiredAdminToken, 401);
 
-        JsonNode login = postOk("/admin/auth/login", null,
+        JsonNode login = postOk("/admin/api/auth/login", null,
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}");
         String token = text(login, "/data/token");
         Long adminId = longValue(login, "/data/adminId");
 
-        JsonNode profile = getOk("/admin/auth/me", token);
+        JsonNode profile = getOk("/admin/api/auth/me", token);
         assertEquals(adminId.longValue(), longValue(profile, "/data/adminId").longValue());
 
-        JsonNode operator = postOk("/admin/admin-users", token,
+        JsonNode operator = postOk("/admin/api/admin-users", token,
                 "{\"username\":\"flow_operator\",\"password\":\"operator123456\",\"displayName\":\"Flow Operator\"}");
         Long operatorId = longValue(operator, "/data/id");
         assertFalse(operator.toString().contains("operator123456"));
 
-        getOk("/admin/admin-users", token, "username", "flow_operator", "size", "20");
-        JsonNode operatorDetail = getOk("/admin/admin-users/" + operatorId, token);
+        getOk("/admin/api/admin-users", token, "username", "flow_operator", "size", "20");
+        JsonNode operatorDetail = getOk("/admin/api/admin-users/" + operatorId, token);
         assertEquals("flow_operator", text(operatorDetail, "/data/username"));
 
-        JsonNode updatedOperator = putOk("/admin/admin-users/" + operatorId, token,
+        JsonNode updatedOperator = putOk("/admin/api/admin-users/" + operatorId, token,
                 "{\"displayName\":\"Flow Operator Updated\"}");
         assertEquals("Flow Operator Updated", text(updatedOperator, "/data/displayName"));
 
-        postOk("/admin/admin-users/" + operatorId + "/reset-password", token,
+        postOk("/admin/api/admin-users/" + operatorId + "/reset-password", token,
                 "{\"newPassword\":\"operatorReset123\"}");
-        postOk("/admin/auth/login", null,
+        postOk("/admin/api/auth/login", null,
                 "{\"username\":\"flow_operator\",\"password\":\"operatorReset123\"}");
 
-        patchOk("/admin/admin-users/" + operatorId + "/status", token,
+        patchOk("/admin/api/admin-users/" + operatorId + "/status", token,
                 "{\"status\":\"DISABLED\"}");
-        postCode("/admin/auth/login", null,
+        postCode("/admin/api/auth/login", null,
                 "{\"username\":\"flow_operator\",\"password\":\"operatorReset123\"}", 400);
-        patchOk("/admin/admin-users/" + operatorId + "/status", token,
+        patchOk("/admin/api/admin-users/" + operatorId + "/status", token,
                 "{\"status\":\"ENABLED\"}");
 
-        patchCode("/admin/admin-users/" + adminId + "/status", token,
+        patchCode("/admin/api/admin-users/" + adminId + "/status", token,
                 "{\"status\":\"DISABLED\"}", 409);
-        postOk("/admin/admin-users/me/change-password", token,
+        postOk("/admin/api/admin-users/me/change-password", token,
                 "{\"oldPassword\":\"admin123456\",\"newPassword\":\"adminFlow123456\"}");
-        postCode("/admin/auth/login", null,
+        postCode("/admin/api/auth/login", null,
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}", 400);
-        JsonNode relogin = postOk("/admin/auth/login", null,
+        JsonNode relogin = postOk("/admin/api/auth/login", null,
                 "{\"username\":\"admin\",\"password\":\"adminFlow123456\"}");
         token = text(relogin, "/data/token");
 
@@ -130,28 +130,28 @@ public class FullWorkflowIntegrationTest {
         assertTrue(secondAppId > 0L);
         assertTrue(manualBindAppId > 0L);
 
-        JsonNode appList = getOk("/admin/apps", token);
+        JsonNode appList = getOk("/admin/api/apps", token);
         assertEquals(deviceAppId.longValue(), findArrayItem(appList.path("data"), "appId", DEVICE_APP).path("id").asLong());
-        JsonNode updatedApp = putOk("/admin/apps/" + standardAppId, token,
+        JsonNode updatedApp = putOk("/admin/api/apps/" + standardAppId, token,
                 "{\"appName\":\"Flow Standard App Updated\",\"needMobileLogin\":true,\"needDeviceVip\":true}");
         assertEquals("Flow Standard App Updated", text(updatedApp, "/data/appName"));
-        patchOk("/admin/apps/" + standardAppId + "/status", token, "{\"status\":\"DISABLED\"}");
-        patchOk("/admin/apps/" + standardAppId + "/status", token, "{\"status\":\"ENABLED\"}");
-        JsonNode resetSecret = postOk("/admin/apps/" + standardAppId + "/reset-secret", token, null);
+        patchOk("/admin/api/apps/" + standardAppId + "/status", token, "{\"status\":\"DISABLED\"}");
+        patchOk("/admin/api/apps/" + standardAppId + "/status", token, "{\"status\":\"ENABLED\"}");
+        JsonNode resetSecret = postOk("/admin/api/apps/" + standardAppId + "/reset-secret", token, null);
         assertEquals(2, intValue(resetSecret, "/data/appSecretVersion"));
         assertTrue(text(resetSecret, "/data/appSecret").length() > 10);
-        postCode("/admin/apps", token,
+        postCode("/admin/api/apps", token,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"appName\":\"Duplicate\",\"appType\":\"STANDARD\",\"needMobileLogin\":true,\"needDeviceVip\":false}",
                 409);
 
         Long standardPackageId = createPackage(token, STANDARD_APP, "Flow Account Month", 1299, 31);
         Long devicePackageId = createPackage(token, DEVICE_APP, "Flow Device Month", 990, 30);
-        JsonNode packageList = getOk("/admin/packages", token, "appId", DEVICE_APP);
+        JsonNode packageList = getOk("/admin/api/packages", token, "appId", DEVICE_APP);
         assertEquals(devicePackageId.longValue(), packageList.path("data").get(0).path("id").asLong());
-        JsonNode updatedPackage = putOk("/admin/packages/" + devicePackageId, token,
+        JsonNode updatedPackage = putOk("/admin/api/packages/" + devicePackageId, token,
                 "{\"packageName\":\"Flow Device Month Updated\",\"priceCents\":1090,\"durationDays\":30,\"benefitsText\":\"device vip updated\"}");
         assertEquals(1090, intValue(updatedPackage, "/data/priceCents"));
-        patchOk("/admin/packages/" + devicePackageId + "/status", token, "{\"status\":\"DISABLED\"}");
+        patchOk("/admin/api/packages/" + devicePackageId + "/status", token, "{\"status\":\"DISABLED\"}");
 
         JsonNode deviceBeforeOrder = postOk("/api/device/register", null,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"deviceCode\":\"" + DEVICE_ONLY_CODE + "\",\"deviceName\":\"Device Only\",\"deviceType\":\"android\",\"deviceFingerprint\":\"fingerprint-device-only\"}");
@@ -159,30 +159,30 @@ public class FullWorkflowIntegrationTest {
         postCode("/api/payment/create-order", null,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"deviceId\":" + deviceOnlyId + ",\"packageId\":" + devicePackageId + ",\"payChannel\":\"AGGREGATE\"}",
                 409);
-        patchOk("/admin/packages/" + devicePackageId + "/status", token, "{\"status\":\"ENABLED\"}");
+        patchOk("/admin/api/packages/" + devicePackageId + "/status", token, "{\"status\":\"ENABLED\"}");
 
-        JsonNode paymentConfig = postOk("/admin/payment-configs", token,
+        JsonNode paymentConfig = postOk("/admin/api/payment-configs", token,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"payChannel\":\"AGGREGATE\",\"providerCode\":\"flow-aggregate\",\"merchantId\":\"MCH-FLOW\",\"channelAppId\":\"APP-FLOW\",\"notifyUrl\":\"https://example.com/flow/notify\",\"configJson\":\"{\\\"mode\\\":\\\"test\\\"}\",\"credentialJson\":\"{\\\"privateKey\\\":\\\"flow-secret-key\\\"}\"}");
         Long paymentConfigId = longValue(paymentConfig, "/data/id");
         assertTrue(paymentConfig.path("data").path("credentialConfigured").asBoolean());
         assertFalse(paymentConfig.path("data").has("credentialJson"));
         assertFalse(paymentConfig.toString().contains("flow-secret-key"));
-        JsonNode paymentConfigDetail = getOk("/admin/payment-configs/" + paymentConfigId, token);
+        JsonNode paymentConfigDetail = getOk("/admin/api/payment-configs/" + paymentConfigId, token);
         assertFalse(paymentConfigDetail.path("data").has("credentialJson"));
-        getOk("/admin/payment-configs", token, "appId", DEVICE_APP, "payChannel", "AGGREGATE", "size", "20");
-        JsonNode updatedPaymentConfig = putOk("/admin/payment-configs/" + paymentConfigId, token,
+        getOk("/admin/api/payment-configs", token, "appId", DEVICE_APP, "payChannel", "AGGREGATE", "size", "20");
+        JsonNode updatedPaymentConfig = putOk("/admin/api/payment-configs/" + paymentConfigId, token,
                 "{\"providerCode\":\"flow-aggregate-updated\",\"merchantId\":\"MCH-FLOW-2\",\"channelAppId\":\"APP-FLOW-2\",\"notifyUrl\":\"https://example.com/flow/notify2\",\"configJson\":\"{\\\"mode\\\":\\\"updated\\\"}\",\"credentialJson\":\"\"}");
         assertEquals("flow-aggregate-updated", text(updatedPaymentConfig, "/data/providerCode"));
-        postCode("/admin/payment-configs", token,
+        postCode("/admin/api/payment-configs", token,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"payChannel\":\"AGGREGATE\",\"providerCode\":\"duplicate\"}",
                 409);
-        patchOk("/admin/payment-configs/" + paymentConfigId + "/status", token, "{\"status\":\"DISABLED\"}");
+        patchOk("/admin/api/payment-configs/" + paymentConfigId + "/status", token, "{\"status\":\"DISABLED\"}");
         postCode("/api/payment/create-order", null,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"deviceId\":" + deviceOnlyId + ",\"packageId\":" + devicePackageId + ",\"payChannel\":\"AGGREGATE\"}",
                 409);
-        patchOk("/admin/payment-configs/" + paymentConfigId + "/status", token, "{\"status\":\"ENABLED\"}");
+        patchOk("/admin/api/payment-configs/" + paymentConfigId + "/status", token, "{\"status\":\"ENABLED\"}");
 
-        JsonNode smsConfig = postOk("/admin/notification-configs", token,
+        JsonNode smsConfig = postOk("/admin/api/notification-configs", token,
                 "{\"channelType\":\"SMS\",\"providerCode\":\"local\",\"displayName\":\"Flow Local SMS\","
                         + "\"senderName\":\"LianPayHub\",\"senderAddress\":\"LianPayHub\","
                         + "\"configJson\":\"{}\","
@@ -190,33 +190,33 @@ public class FullWorkflowIntegrationTest {
         Long smsConfigId = longValue(smsConfig, "/data/id");
         assertFalse(smsConfig.path("data").path("credentialConfigured").asBoolean());
         assertFalse(smsConfig.path("data").has("credentialJson"));
-        getOk("/admin/notification-configs", token, "channelType", "SMS", "providerCode", "local", "size", "20");
-        JsonNode updatedSmsConfig = putOk("/admin/notification-configs/" + smsConfigId, token,
+        getOk("/admin/api/notification-configs", token, "channelType", "SMS", "providerCode", "local", "size", "20");
+        JsonNode updatedSmsConfig = putOk("/admin/api/notification-configs/" + smsConfigId, token,
                 "{\"providerCode\":\"local\",\"displayName\":\"Flow Local SMS Updated\","
                         + "\"senderName\":\"LianPayHub\",\"senderAddress\":\"LianPayHub\","
                         + "\"configJson\":\"{}\","
                         + "\"credentialJson\":\"\"}");
         assertEquals("Flow Local SMS Updated", text(updatedSmsConfig, "/data/displayName"));
-        postOk("/admin/notification-configs/sms/send", token,
+        postOk("/admin/api/notification-configs/sms/send", token,
                 "{\"configId\":" + smsConfigId + ",\"appId\":\"" + STANDARD_APP
                         + "\",\"mobile\":\"13800008888\",\"content\":\"flow sms test\"}");
-        patchOk("/admin/notification-configs/" + smsConfigId + "/status", token, "{\"status\":\"DISABLED\"}");
-        postCode("/admin/notification-configs/sms/send", token,
+        patchOk("/admin/api/notification-configs/" + smsConfigId + "/status", token, "{\"status\":\"DISABLED\"}");
+        postCode("/admin/api/notification-configs/sms/send", token,
                 "{\"configId\":" + smsConfigId + ",\"mobile\":\"13800008888\",\"content\":\"disabled sms\"}",
                 409);
-        patchOk("/admin/notification-configs/" + smsConfigId + "/status", token, "{\"status\":\"ENABLED\"}");
+        patchOk("/admin/api/notification-configs/" + smsConfigId + "/status", token, "{\"status\":\"ENABLED\"}");
 
-        JsonNode emailConfig = postOk("/admin/notification-configs", token,
+        JsonNode emailConfig = postOk("/admin/api/notification-configs", token,
                 "{\"channelType\":\"EMAIL\",\"providerCode\":\"local\",\"displayName\":\"Flow Local Mail\","
                         + "\"senderName\":\"LianPayHub\",\"senderAddress\":\"noreply@example.com\","
                         + "\"configJson\":\"{}\","
                         + "\"credentialJson\":\"{\\\"password\\\":\\\"flow-mail-secret\\\"}\"}");
         Long emailConfigId = longValue(emailConfig, "/data/id");
         assertFalse(emailConfig.path("data").has("credentialJson"));
-        postOk("/admin/notification-configs/email/send", token,
+        postOk("/admin/api/notification-configs/email/send", token,
                 "{\"configId\":" + emailConfigId + ",\"to\":\"flow@example.com\","
                         + "\"subject\":\"Flow Mail\",\"content\":\"flow mail test\",\"html\":false}");
-        mockMvc.perform(get("/admin/exports/notification-configs")
+        mockMvc.perform(get("/admin/api/exports/notification-configs")
                         .header("Authorization", "Bearer " + token)
                         .param("channelType", "SMS"))
                 .andExpect(status().isOk());
@@ -235,61 +235,61 @@ public class FullWorkflowIntegrationTest {
         postCode("/api/auth/login", null,
                 "{\"appId\":\"" + DEVICE_APP + "\",\"mobile\":\"13800008888\"}", 409);
 
-        JsonNode userList = getOk("/admin/users", token, "mobile", MOBILE, "size", "20");
+        JsonNode userList = getOk("/admin/api/users", token, "mobile", MOBILE, "size", "20");
         assertEquals(userId.longValue(), firstPageItem(userList).path("id").asLong());
-        patchOk("/admin/users/" + userId + "/status", token, "{\"status\":\"DISABLED\"}");
+        patchOk("/admin/api/users/" + userId + "/status", token, "{\"status\":\"DISABLED\"}");
         postCode("/api/auth/login", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"mobile\":\"" + MOBILE + "\"}", 409);
-        patchOk("/admin/users/" + userId + "/status", token, "{\"status\":\"ENABLED\"}");
+        patchOk("/admin/api/users/" + userId + "/status", token, "{\"status\":\"ENABLED\"}");
         appLogin = postOk("/api/auth/login", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"mobile\":\"" + MOBILE + "\"}");
         appUserToken = text(appLogin, "/data/token");
 
-        JsonNode bindingList = getOk("/admin/user-bindings", token,
+        JsonNode bindingList = getOk("/admin/api/user-bindings", token,
                 "appId", STANDARD_APP, "userId", String.valueOf(userId), "size", "20");
         Long standardBindingId = firstPageItem(bindingList).path("id").asLong();
-        getOk("/admin/user-bindings/" + standardBindingId, token);
-        patchOk("/admin/user-bindings/" + standardBindingId + "/status", token, "{\"status\":\"DISABLED\"}");
-        patchOk("/admin/user-bindings/" + standardBindingId + "/status", token, "{\"status\":\"ENABLED\"}");
-        JsonNode manualBinding = postOk("/admin/user-bindings", token,
+        getOk("/admin/api/user-bindings/" + standardBindingId, token);
+        patchOk("/admin/api/user-bindings/" + standardBindingId + "/status", token, "{\"status\":\"DISABLED\"}");
+        patchOk("/admin/api/user-bindings/" + standardBindingId + "/status", token, "{\"status\":\"ENABLED\"}");
+        JsonNode manualBinding = postOk("/admin/api/user-bindings", token,
                 "{\"userId\":" + userId + ",\"appId\":\"" + MANUAL_BIND_APP + "\",\"bindType\":\"DEVICE_BIND\"}");
         Long manualBindingId = longValue(manualBinding, "/data/id");
-        postCode("/admin/user-bindings", token,
+        postCode("/admin/api/user-bindings", token,
                 "{\"userId\":" + userId + ",\"appId\":\"" + MANUAL_BIND_APP + "\",\"bindType\":\"DEVICE_BIND\"}",
                 409);
-        getOk("/admin/user-bindings/" + manualBindingId, token);
+        getOk("/admin/api/user-bindings/" + manualBindingId, token);
 
         JsonNode standardDevice = postOk("/api/device/register", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"deviceCode\":\"" + STANDARD_DEVICE_CODE + "\",\"deviceName\":\"Standard Device\",\"deviceType\":\"ios\",\"deviceFingerprint\":\"fingerprint-standard\"}");
         Long standardDeviceId = longValue(standardDevice, "/data/id");
-        getOk("/admin/devices/" + standardDeviceId, token);
-        JsonNode deviceList = getOk("/admin/devices", token,
+        getOk("/admin/api/devices/" + standardDeviceId, token);
+        JsonNode deviceList = getOk("/admin/api/devices", token,
                 "appId", STANDARD_APP, "deviceCode", STANDARD_DEVICE_CODE, "size", "20");
         assertEquals(standardDeviceId.longValue(), firstPageItem(deviceList).path("id").asLong());
-        JsonNode boundDevice = postOk("/admin/devices/" + standardDeviceId + "/bind-user", token,
+        JsonNode boundDevice = postOk("/admin/api/devices/" + standardDeviceId + "/bind-user", token,
                 "{\"userId\":" + userId + "}");
         assertEquals("BOUND", text(boundDevice, "/data/bindStatus"));
-        JsonNode unboundDevice = postOk("/admin/devices/" + standardDeviceId + "/unbind", token, null);
+        JsonNode unboundDevice = postOk("/admin/api/devices/" + standardDeviceId + "/unbind", token, null);
         assertEquals("UNBOUND", text(unboundDevice, "/data/bindStatus"));
         postOk("/api/device/launch", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"deviceCode\":\"" + STANDARD_DEVICE_CODE + "\",\"userId\":" + userId + ",\"platform\":\"ios\",\"version\":\"1.0.0\",\"networkType\":\"wifi\",\"ipAddress\":\"127.0.0.1\",\"eventData\":\"{\\\"scene\\\":\\\"full-flow\\\"}\"}");
-        JsonNode launchList = getOk("/admin/launch-records", token,
+        JsonNode launchList = getOk("/admin/api/launch-records", token,
                 "appId", STANDARD_APP, "deviceId", String.valueOf(standardDeviceId), "size", "20");
         Long launchId = firstPageItem(launchList).path("id").asLong();
-        getOk("/admin/launch-records/" + launchId, token);
-        getOk("/admin/logs/launches", token, "appId", STANDARD_APP, "size", "20");
+        getOk("/admin/api/launch-records/" + launchId, token);
+        getOk("/admin/api/logs/launches", token, "appId", STANDARD_APP, "size", "20");
 
         JsonNode inactiveMember = getOk("/api/member/status", null,
                 "appId", STANDARD_APP, "userId", String.valueOf(userId));
         assertFalse(inactiveMember.path("data").path("active").asBoolean());
-        JsonNode grantedMember = postOk("/admin/members/grant", token,
+        JsonNode grantedMember = postOk("/admin/api/members/grant", token,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"subjectType\":\"USER\",\"userId\":" + userId + ",\"packageId\":" + standardPackageId + ",\"durationDays\":7}");
         Long grantedMemberId = longValue(grantedMember, "/data/id");
         JsonNode activeMember = getOk("/api/member/status", null,
                 "appId", STANDARD_APP, "userId", String.valueOf(userId));
         assertTrue(activeMember.path("data").path("active").asBoolean());
-        getOk("/admin/members", token, "appId", STANDARD_APP, "size", "20");
-        JsonNode cancelledMember = postOk("/admin/members/" + grantedMemberId + "/cancel", token, null);
+        getOk("/admin/api/members", token, "appId", STANDARD_APP, "size", "20");
+        JsonNode cancelledMember = postOk("/admin/api/members/" + grantedMemberId + "/cancel", token, null);
         assertEquals("CANCELLED", text(cancelledMember, "/data/status"));
 
         JsonNode accountOrder = postOk("/api/payment/create-order", null,
@@ -297,15 +297,15 @@ public class FullWorkflowIntegrationTest {
         String accountOrderNo = text(accountOrder, "/data/orderNo");
         assertFalse(accountOrder.path("data").path("paymentParams").path("configured").asBoolean());
         Long accountOrderId = findOrderIdByOrderNo(token, STANDARD_APP, accountOrderNo);
-        postOk("/admin/orders/" + accountOrderId + "/mark-paid", token,
+        postOk("/admin/api/orders/" + accountOrderId + "/mark-paid", token,
                 "{\"tradeNo\":\"FLOW-MANUAL-TRADE\"}");
-        JsonNode paidAccountOrder = getOk("/admin/orders/" + accountOrderId, token);
+        JsonNode paidAccountOrder = getOk("/admin/api/orders/" + accountOrderId, token);
         assertEquals("PAID", text(paidAccountOrder, "/data/payStatus"));
 
-        JsonNode failedRefund = postOk("/admin/refunds", token,
+        JsonNode failedRefund = postOk("/admin/api/refunds", token,
                 "{\"orderId\":" + accountOrderId + ",\"amountCents\":100,\"reason\":\"flow failed refund\"}");
         Long failedRefundId = longValue(failedRefund, "/data/id");
-        JsonNode failedRefundResult = postOk("/admin/refunds/" + failedRefundId + "/mark-failed", token, null);
+        JsonNode failedRefundResult = postOk("/admin/api/refunds/" + failedRefundId + "/mark-failed", token, null);
         assertEquals("FAILED", text(failedRefundResult, "/data/status"));
 
         JsonNode deviceOrder = postOk("/api/payment/create-order", null,
@@ -332,55 +332,55 @@ public class FullWorkflowIntegrationTest {
                 "appId", DEVICE_APP, "deviceCode", DEVICE_ONLY_CODE);
         assertTrue(deviceMemberByCode.path("data").path("active").asBoolean());
 
-        getOk("/admin/orders/" + deviceOrderId, token);
-        getOk("/admin/payment-callbacks", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
-        getOk("/admin/logs/payment-events", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
-        JsonNode successfulRefund = postOk("/admin/refunds", token,
+        getOk("/admin/api/orders/" + deviceOrderId, token);
+        getOk("/admin/api/payment-callbacks", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
+        getOk("/admin/api/logs/payment-events", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
+        JsonNode successfulRefund = postOk("/admin/api/refunds", token,
                 "{\"orderId\":" + deviceOrderId + ",\"amountCents\":100,\"reason\":\"flow success refund\"}");
         Long successfulRefundId = longValue(successfulRefund, "/data/id");
-        JsonNode refundSuccess = postOk("/admin/refunds/" + successfulRefundId + "/mark-success", token,
+        JsonNode refundSuccess = postOk("/admin/api/refunds/" + successfulRefundId + "/mark-success", token,
                 "{\"channelRefundNo\":\"RF-FLOW-001\"}");
         assertEquals("SUCCESS", text(refundSuccess, "/data/status"));
-        postCode("/admin/refunds/" + successfulRefundId + "/mark-success", token,
+        postCode("/admin/api/refunds/" + successfulRefundId + "/mark-success", token,
                 "{\"channelRefundNo\":\"RF-FLOW-002\"}", 409);
-        getOk("/admin/refunds", token, "appId", DEVICE_APP, "size", "20");
-        getOk("/admin/payment-refunds", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
+        getOk("/admin/api/refunds", token, "appId", DEVICE_APP, "size", "20");
+        getOk("/admin/api/payment-refunds", token, "appId", DEVICE_APP, "orderId", String.valueOf(deviceOrderId), "size", "20");
 
         JsonNode adapterStatus = getOk("/api/adapter/status", null, "appId", STANDARD_APP);
         assertEquals("UP", text(adapterStatus, "/data"));
         postOk("/api/adapter/report", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"sourceId\":\"source-flow-1\",\"reportType\":\"HEALTH\",\"payload\":\"{\\\"ok\\\":true}\"}");
-        JsonNode adapterReports = getOk("/admin/adapter-reports", token,
+        JsonNode adapterReports = getOk("/admin/api/adapter-reports", token,
                 "appId", STANDARD_APP, "sourceId", "source-flow-1", "size", "20");
         Long adapterReportId = firstPageItem(adapterReports).path("id").asLong();
-        getOk("/admin/adapter-reports/" + adapterReportId, token);
-        JsonNode processedReport = postOk("/admin/adapter-reports/" + adapterReportId + "/mark-processed", token, null);
+        getOk("/admin/api/adapter-reports/" + adapterReportId, token);
+        JsonNode processedReport = postOk("/admin/api/adapter-reports/" + adapterReportId + "/mark-processed", token, null);
         assertEquals("PROCESSED", text(processedReport, "/data/status"));
         postOk("/api/adapter/report", null,
                 "{\"appId\":\"" + STANDARD_APP + "\",\"sourceId\":\"source-flow-2\",\"reportType\":\"ERROR\",\"payload\":\"{\\\"message\\\":\\\"sample\\\"}\"}");
-        JsonNode failedReports = getOk("/admin/adapter-reports", token,
+        JsonNode failedReports = getOk("/admin/api/adapter-reports", token,
                 "appId", STANDARD_APP, "sourceId", "source-flow-2", "size", "20");
         Long failedReportId = firstPageItem(failedReports).path("id").asLong();
-        JsonNode failedReport = postOk("/admin/adapter-reports/" + failedReportId + "/mark-failed", token, null);
+        JsonNode failedReport = postOk("/admin/api/adapter-reports/" + failedReportId + "/mark-failed", token, null);
         assertEquals("FAILED", text(failedReport, "/data/status"));
 
-        JsonNode demo = postOk("/admin/demo/device-vip", token, null);
+        JsonNode demo = postOk("/admin/api/demo/device-vip", token, null);
         assertEquals("demo-device-app", text(demo, "/data/appId"));
         assertTrue(text(demo, "/data/orderNo").startsWith("LFP"));
 
-        getOk("/admin/reports/overview", token);
-        JsonNode trend = getOk("/admin/reports/trend", token, "days", "7");
+        getOk("/admin/api/reports/overview", token);
+        JsonNode trend = getOk("/admin/api/reports/trend", token, "days", "7");
         assertTrue(trend.path("data").isArray());
-        JsonNode paidAmountAnalytics = getOk("/admin/reports/analytics", token,
+        JsonNode paidAmountAnalytics = getOk("/admin/api/reports/analytics", token,
                 "granularity", "DAY", "metric", "PAID_AMOUNT", "appId", DEVICE_APP, "periods", "7");
         assertEquals("PAID_AMOUNT", text(paidAmountAnalytics, "/data/metric"));
         assertEquals(DEVICE_APP, text(paidAmountAnalytics, "/data/appId"));
         assertTrue(paidAmountAnalytics.path("data").path("points").isArray());
-        JsonNode monthlyLaunchAnalytics = getOk("/admin/reports/analytics", token,
+        JsonNode monthlyLaunchAnalytics = getOk("/admin/api/reports/analytics", token,
                 "granularity", "MONTH", "metric", "LAUNCH_COUNT", "periods", "3");
         assertEquals("MONTH", text(monthlyLaunchAnalytics, "/data/granularity"));
         assertTrue(monthlyLaunchAnalytics.path("data").path("points").size() <= 3);
-        JsonNode paymentSummary = getOk("/admin/reports/payment-summary", token);
+        JsonNode paymentSummary = getOk("/admin/api/reports/payment-summary", token);
         assertEquals(DEVICE_APP, text(findArrayItem(paymentSummary.path("data").path("byApp"), "dimension", DEVICE_APP), "/dimension"));
         assertEquals("AGGREGATE", text(findArrayItem(paymentSummary.path("data").path("byPayChannel"), "dimension", "AGGREGATE"), "/dimension"));
 
@@ -434,7 +434,13 @@ public class FullWorkflowIntegrationTest {
 
         // 获取限时下载 URL
         JsonNode downloadResult = getOk("/api/sync/" + configFileId + "/url", appUserToken);
-        assertTrue(text(downloadResult, "/data/url").length() > 0);
+        String signedUrl = text(downloadResult, "/data/url");
+        assertTrue(signedUrl.startsWith("/files/private/" + configFileId + "?ticket="));
+        assertEquals("{\"theme\":\"light\"}", mockMvc.perform(get(signedUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        mockMvc.perform(get("/files/private/" + configFileId)).andExpect(status().isNotFound());
+        mockMvc.perform(get(signedUrl.replace("/" + configFileId + "?", "/" + pngFileId + "?")))
+                .andExpect(status().isNotFound());
         assertEquals(900L, longValue(downloadResult, "/data/expiresInSeconds").longValue());
 
         // 全量同步（since=0），应包含 config.json 和 icon.png
@@ -446,6 +452,7 @@ public class FullWorkflowIntegrationTest {
         // 删除配置文件（软删除）
         JsonNode deleteResp = requestJson(delete("/api/sync/" + configFileId), appUserToken, null, 200);
         assertCode(deleteResp, 0);
+        mockMvc.perform(get(signedUrl)).andExpect(status().isNotFound());
 
         // 全量同步：deleted 的文件 deleted 字段应为 true
         JsonNode afterDeleteChanges = getOk("/api/sync/changes", appUserToken, "since", "0");
@@ -465,8 +472,8 @@ public class FullWorkflowIntegrationTest {
 
         // === 云同步文件系统结束 ===
 
-        getOk("/admin/logs/app-logins", token, "appId", STANDARD_APP, "mobile", MOBILE, "size", "20");
-        JsonNode operationLogs = getOk("/admin/logs/admin-operations", token,
+        getOk("/admin/api/logs/app-logins", token, "appId", STANDARD_APP, "mobile", MOBILE, "size", "20");
+        JsonNode operationLogs = getOk("/admin/api/logs/admin-operations", token,
                 "adminId", String.valueOf(adminId), "size", "100");
         String operationLogBody = operationLogs.toString();
         assertFalse(operationLogBody.contains("operator123456"));
@@ -479,7 +486,7 @@ public class FullWorkflowIntegrationTest {
 
     private Long createApp(String token, String appId, String appName, String appType,
                            boolean needMobileLogin, boolean needDeviceVip) throws Exception {
-        JsonNode response = postOk("/admin/apps", token,
+        JsonNode response = postOk("/admin/api/apps", token,
                 "{\"appId\":\"" + appId + "\",\"appName\":\"" + appName + "\",\"appType\":\"" + appType
                         + "\",\"needMobileLogin\":" + needMobileLogin + ",\"needDeviceVip\":" + needDeviceVip + "}");
         assertEquals(appId, text(response, "/data/appId"));
@@ -489,7 +496,7 @@ public class FullWorkflowIntegrationTest {
 
     private Long createPackage(String token, String appId, String packageName, int priceCents,
                                int durationDays) throws Exception {
-        JsonNode response = postOk("/admin/packages", token,
+        JsonNode response = postOk("/admin/api/packages", token,
                 "{\"appId\":\"" + appId + "\",\"packageName\":\"" + packageName
                         + "\",\"packageType\":\"MEMBERSHIP\",\"priceCents\":" + priceCents
                         + ",\"durationDays\":" + durationDays + ",\"benefitsText\":\"flow benefits\"}");
@@ -498,7 +505,7 @@ public class FullWorkflowIntegrationTest {
     }
 
     private Long findOrderIdByOrderNo(String token, String appId, String orderNo) throws Exception {
-        JsonNode response = getOk("/admin/orders", token, "appId", appId, "size", "100");
+        JsonNode response = getOk("/admin/api/orders", token, "appId", appId, "size", "100");
         JsonNode content = response.path("data").path("content");
         for (JsonNode item : content) {
             if (orderNo.equals(item.path("orderNo").asText())) {

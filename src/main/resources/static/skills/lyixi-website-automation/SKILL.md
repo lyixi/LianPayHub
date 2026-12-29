@@ -5,6 +5,8 @@ description: Manage Lyixi website content, redirects, files, product releases an
 
 # Lyixi Website MCP
 
+The admin UI manages keys at `/admin/api/website/automation-keys` with an administrator JWT. Use the website Key only with `/mcp/website`. Do not call `/admin/api/**` as a fallback.
+
 Connect to the administrator's `/mcp/website` MCP endpoint using `Authorization: Bearer <API_KEY>`. The current test endpoint is `http://claw.iwxyi.com:8888/mcp/website`; use an administrator-provided HTTPS endpoint for production. Configure the URL and Key in the MCP client, not in the task prompt. For Codex, the server entry is:
 
 ```toml
@@ -13,7 +15,7 @@ url = "http://claw.iwxyi.com:8888/mcp/website"
 http_headers = { Authorization = "Bearer <API_KEY>" }
 ```
 
-Replace the placeholder with a Key issued in the website admin's API Key page, with only the permissions needed for the task. Keep the Key in a runtime secret; never put it in source, URLs, logs, screenshots, or final replies. The server lists only tools allowed for this Key. Do not call an unavailable tool or try another credential after an authorization error.
+Replace the placeholder with a Key issued in the website admin's API Key page (`/admin/automation`), with only the permissions needed for the task. Keep the Key in a runtime secret; never put it in source, URLs, logs, screenshots, or final replies. The server lists only tools allowed for this Key. Do not call an unavailable tool or try another credential after an authorization error.
 
 Use `tools/list` to inspect the current tool names, input schemas, and descriptions. Re-list after a Key permission change. Product-scoped Keys can act only on their allowed product slugs; media upload also requires `productSlug` for such Keys.
 

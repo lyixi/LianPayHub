@@ -6,7 +6,7 @@ import com.lianpayhub.common.error.ErrorCode;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -47,7 +47,9 @@ public class LocalDiskStorageService implements StorageService {
 
     @Override
     public String getDownloadUrl(String key, Duration ttl) {
-        // 本地实现不做签名，直接拼接 URL；生产环境替换为 OSS 签名实现
+        if (!key.startsWith("website/") && !key.startsWith("avatars/")) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "私有文件不能生成公开地址");
+        }
         return props.getLocalBaseUrl() + "/" + key;
     }
 

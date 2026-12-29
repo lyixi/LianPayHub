@@ -77,13 +77,32 @@ const cursors = await page.evaluate(() => ({
   dragHandle: getComputedStyle(document.querySelector(".drag-handle")).cursor,
 }));
 if (cursors.dropzone !== "default" || cursors.uploadButton !== "pointer" || cursors.existingButton !== "pointer" || cursors.textInput !== "text" || cursors.dragHandle !== "grab") throw new Error(`Cursor semantics are incorrect: ${JSON.stringify(cursors)}`);
-const gallery = page.locator(".product-asset-stack .asset-field.is-multiple").first();
-if (await gallery.locator(".asset-chip").count() === 0) {
-  await gallery.getByRole("button", { name: "选择已有资源" }).click();
-  const firstImage = gallery.locator(".asset-grid button").first();
-  if (await firstImage.count() === 0) throw new Error("No existing image available to verify the gallery's add-more state");
-  await firstImage.click();
+async function checkGallery() {
+  const gallery = page.locator(".product-asset-stack .asset-field.is-multiple").first();
+  const open = gallery.getByRole("button", { name: "媒体库" });
+  const dialog = gallery.getByRole("dialog");
+  const cards = dialog.locator(".library-grid button");
+  const chips = gallery.locator(".asset-chip");
+  const initial = await chips.count();
+  await open.click();
+  await cards.first().waitFor();
+  await cards.first().click();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  if (await chips.count() !== initial) throw new Error("Cancelling changed the gallery");
+  await open.click();
+  await cards.first().waitFor();
+  const count = Math.min(2, await cards.count());
+  for (let i = 0; i < count; i++) {
+    const card = cards.nth(i);
+    if (await card.getAttribute("aria-pressed") !== "true") await card.click();
+  }
+  const expected = await dialog.locator('.library-grid button[aria-pressed="true"]').count();
+  await dialog.getByRole("button", { name: "确认选择" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  if (expected < count || await chips.count() !== expected) throw new Error("Gallery selection was not applied");
 }
+await checkGallery();
 const assetCards = await page.evaluate(() => {
   const selected = document.querySelector(".asset-selected");
   const card = document.querySelector(".asset-chip");
@@ -132,11 +151,7 @@ await page.setViewportSize({ width: 1440, height: 1000 });
 await page.locator(".admin-sidebar nav button").filter({ hasText: "产品管理" }).click();
 await page.locator(".product-admin-row .row-buttons button[title='编辑']").first().click();
 await page.locator(".product-editor-section").nth(1).scrollIntoViewIfNeeded();
-const desktopGallery = page.locator(".product-asset-stack .asset-field.is-multiple").first();
-if (await desktopGallery.locator(".asset-chip").count() === 0) {
-  await desktopGallery.getByRole("button", { name: "选择已有资源" }).click();
-  await desktopGallery.locator(".asset-grid button").first().click();
-}
+await checkGallery();
 const desktopAssets = await page.evaluate(() => {
   const fields = Array.from(document.querySelectorAll(".asset-field"));
   return fields.map(field => ({
@@ -148,7 +163,7 @@ const desktopAssets = await page.evaluate(() => {
     hintTop: Math.round(field.querySelector(".asset-drop-hint")?.getBoundingClientRect().top || 0),
   }));
 });
-if (desktopAssets[0].hintCount !== 0 || desktopAssets[1].hintCount !== 1 || desktopAssets[1].cardTop !== desktopAssets[1].hintTop) throw new Error(`Desktop upload cards do not share a row: ${JSON.stringify(desktopAssets)}`);
+if (desktopAssets.slice(0, 2).some(field => field.hintCount !== 0) || desktopAssets[2].hintCount !== 1 || (desktopAssets[2].cards === 1 && desktopAssets[2].cardTop !== desktopAssets[2].hintTop)) throw new Error(`Desktop upload cards do not share a row: ${JSON.stringify(desktopAssets)}`);
 await page.screenshot({ path: "/tmp/lianpayhub-product-assets-desktop.png", fullPage: false });
 console.log(JSON.stringify({ dashboard, navigation: { openTransform, closedTransform }, products, editor: { ...editor, cursors, assetCards }, contentEditor, desktopAssets }, null, 2));
 await browser.close();

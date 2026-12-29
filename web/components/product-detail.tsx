@@ -1,13 +1,42 @@
 "use client";
 
-import { Download, ExternalLink, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Sparkles } from "lucide-react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { Glass } from "./glass";
-import { getProductCoverUrl, safeProductActionUrl, hasText, hasRichContent, type Product, type ProductAsset, type SiteContent } from "@/lib/site-api";
+import { getProductCoverUrl, safeProductActionUrl, hasText, hasRichContent, type Product, type ProductAction, type ProductAsset, type SiteContent } from "@/lib/site-api";
 import { SiteFooter } from "./home-sections";
 import { RichTextContent } from "./rich-text-content";
 import { ProductIcon } from "./product-icon";
 import { KineticArrow } from "./kinetic-arrow";
+
+function ProductActionLink({ action }: { action: ProductAction }) {
+  const download = action.type === "DOWNLOAD";
+  return (
+    <a href={action.url} target="_blank" rel="noopener noreferrer"
+      onPointerEnter={event => {
+        if (event.pointerType === "mouse") event.currentTarget.dataset.motion = "preview";
+      }}
+      onFocus={event => {
+        if (event.currentTarget.matches(":focus-visible")) event.currentTarget.dataset.motion = "preview";
+      }}
+      onClick={event => { event.currentTarget.dataset.motion = "launch"; }}
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget.querySelector(".action-arrow")) delete event.currentTarget.dataset.motion;
+      }}>
+      {action.label}
+      <svg className={`detail-action-icon ${download ? "is-download" : "is-external"}`}
+        width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path className="action-frame" d={download
+          ? "M3.5 15v3.5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V15"
+          : "M10 4.5H6a2.5 2.5 0 0 0-2.5 2.5v11A2.5 2.5 0 0 0 6 20.5h11a2.5 2.5 0 0 0 2.5-2.5v-4"} />
+        <path className="action-arrow" d={download
+          ? "M12 3v12m-5-5 5 5 5-5"
+          : "M10 14 20.5 3.5M13.5 3.5h7v7"} />
+      </svg>
+    </a>
+  );
+}
 
 export function ProductDetail({ product, site, products }: { product: Product; site: SiteContent; products: Product[] }) {
   const cover = getProductCoverUrl(product);
@@ -25,56 +54,62 @@ export function ProductDetail({ product, site, products }: { product: Product; s
 
   const actions = (product.actions || []).filter(action => safeProductActionUrl(action.url));
   const storyContent = product.content?.trim();
-  const stage = useRef<HTMLDivElement>(null);
   const thumbnails = useRef<HTMLDivElement>(null);
-  const requestVersion = useRef(0);
-  const [requested, setRequested] = useState<number | null>(null);
-  const [frame, setFrame] = useState<{ index: number; previous: number | null }>({ index: 0, previous: null });
-  const [failed, setFailed] = useState(false);
-  const imageOrder = [...new Set([frame.index, frame.previous, requested])].filter(index => index !== null);
-
-  useEffect(() => {
-    if (requested === null) return;
-    const image = stage.current?.querySelector<HTMLImageElement>(`[data-gallery-index="${requested}"]`);
-    if (!image) return;
-
-    let active = true;
-    const version = requestVersion.current;
-    void image.decode().then(() => {
-      if (!active || version !== requestVersion.current) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      setFrame({ index: requested, previous: reduce ? null : frame.index });
-      setRequested(null);
-    }, () => {
-      if (!active || version !== requestVersion.current) return;
-      setFailed(true);
-      setRequested(null);
-    });
-
-    return () => { active = false; };
-  }, [requested, frame.index]);
+  const [gallery, setGallery] = useState({
+    index: 0, loaded: null as number | null, previous: null as number | null,
+    ratio: 16 / 9, failed: false,
+  });
+  const { index: selected, loaded, previous, ratio, failed } = gallery;
+  const loading = !failed && selected !== loaded;
+  // Keep the last good image visible while the selected one loads.
+  const visible = loaded ?? selected;
+  const imageOrder = [loaded, loading ? selected : previous].filter(index => index !== null);
 
   useEffect(() => {
     const strip = thumbnails.current;
-    const selected = strip?.querySelector('[aria-current="true"]');
-    if (!strip || !selected) return;
-    const track = strip.getBoundingClientRect();
-    const thumb = selected.getBoundingClientRect();
-    const offset = thumb.left < track.left + 2 ? thumb.left - track.left - 2 : Math.max(0, thumb.right - track.right + 2);
-    if (!offset) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    strip.scrollBy({ left: offset, behavior: reduce ? "instant" : "smooth" });
-  }, [frame.index]);
+    if (!strip) return;
+    const buttons = Array.from(strip.querySelectorAll("button"));
+    const active = buttons[selected];
+    if (!active) return;
+    const reveal = () => {
+      const track = strip.getBoundingClientRect();
+      const thumb = active.getBoundingClientRect();
+      const offset = thumb.left < track.left + 2 ? thumb.left - track.left - 2 : Math.max(0, thumb.right - track.right + 2);
+      if (!offset) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      strip.scrollBy({ left: offset, behavior: reduce ? "instant" : "smooth" });
+    };
+    // A thumbnail before the selected one can change width as its image arrives.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    buttons.forEach(button => observer.observe(button));
+    return () => observer.disconnect();
+  }, [selected]);
 
-  function select(index: number) {
-    if (index === requested) return;
-    requestVersion.current += 1;
-    setFailed(false);
-    setRequested(index === frame.index ? null : index);
+  function select(target: number | ((index: number) => number)) {
+    setGallery(state => {
+      const index = typeof target === "number" ? target : target(state.index);
+      if (index === state.index && !state.failed) return state;
+      return { ...state, index, previous: null, failed: false };
+    });
   }
 
-  function step(direction: -1 | 1) {
-    select(((requested ?? frame.index) + direction + slides.length) % slides.length);
+  function loadedImage(index: number, image: HTMLImageElement) {
+    const ratio = image.naturalWidth / image.naturalHeight;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setGallery(state => {
+      if (index !== state.index || state.loaded === index) return state;
+      return { ...state, loaded: index, previous: reduce ? null : state.loaded, ratio };
+    });
+  }
+
+  function step(direction: -1 | 1, button: HTMLButtonElement) {
+    // Keep quick taps and keyboard activation visible after :active ends.
+    button.animate(
+      { backgroundColor: ["var(--gallery-press)", "var(--glass-fill)"] },
+      { duration: 320, easing: "cubic-bezier(.25,.1,.25,1)" },
+    );
+    select(index => (index + direction + slides.length) % slides.length);
   }
 
   return (
@@ -85,22 +120,53 @@ export function ProductDetail({ product, site, products }: { product: Product; s
           {hasText(product.tagline) && <p>{product.tagline}</p>}
         </section>
         <section className="detail-visual">
-          <Glass variant="hero" liquid className="detail-visual-glass">
-            <div ref={stage} className="detail-media-stage" aria-busy={requested !== null}>
-              {slides.length > 0 ? imageOrder.map(index => {
+          {slides.length > 0 ? <div className="detail-image-gallery">
+            <div className="detail-gallery-stage" aria-busy={loading}
+              style={{ "--gallery-ratio": ratio } as CSSProperties}>
+              {imageOrder.map(index => {
                 const slide = slides[index];
-                const current = index === frame.index;
+                const current = index === visible;
                 return (
                   <img key={index} data-gallery-index={index}
-                    className={current ? `detail-gallery-current${frame.previous === null ? "" : " is-entering"}` : index === frame.previous ? "detail-gallery-previous" : "detail-gallery-pending"}
+                    className={current ? `detail-gallery-current${previous === null ? "" : " is-entering"}` : index === previous ? "detail-gallery-previous" : "detail-gallery-pending"}
                     src={slide.url} alt={current ? slide.altText || slide.title || product.name : ""} aria-hidden={!current}
+                    fetchPriority={index === selected ? "high" : "low"}
+                    ref={image => {
+                      // Re-selecting the outgoing image during a fade reuses its already loaded element.
+                      if (index === selected && loading && image?.complete && image.naturalWidth) loadedImage(index, image);
+                    }}
+                    onLoad={event => loadedImage(index, event.currentTarget)}
+                    onError={() => setGallery(state => state.index === index ? { ...state, failed: true, previous: null } : state)}
                     onAnimationEnd={event => {
-                      if (event.animationName !== "detail-gallery-in") return;
-                      setFrame(latest => latest.index === index ? { index, previous: null } : latest);
+                      if (event.animationName === "detail-gallery-in") {
+                        setGallery(state => state.index === index ? { ...state, previous: null } : state);
+                      }
                     }}
                   />
                 );
-              }) : (
+              })}
+            </div>
+            {slides.length > 1 && (
+              <div className="detail-gallery">
+                <button type="button" className="detail-gallery-arrow" onClick={event => step(-1, event.currentTarget)} aria-label="上一张"><KineticArrow direction="left" size={17} /></button>
+                <div ref={thumbnails} className="detail-gallery-thumbs">
+                  {slides.map((slide, index) => (
+                    <button type="button" key={`${slide.id}-${slide.url}`} className={index === selected ? "is-active" : ""}
+                      aria-label={`第 ${index + 1} 张${slide.title ? `，${slide.title}` : ""}`}
+                      aria-current={index === selected ? "true" : undefined}
+                      data-number={index + 1} onClick={() => select(index)}>
+                      <img src={slide.url} alt="" loading="lazy" fetchPriority="low"
+                        onLoad={event => { event.currentTarget.dataset.ready = "true"; }} />
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="detail-gallery-arrow" onClick={event => step(1, event.currentTarget)} aria-label="下一张"><KineticArrow size={17} /></button>
+              </div>
+            )}
+            {failed && <p className="detail-gallery-error" role="status">图片加载失败，请重新选择。</p>}
+          </div> : (
+            <Glass variant="hero" liquid className="detail-visual-glass">
+              <div className="detail-media-stage">
                 <div className="detail-app">
                   <aside><b>{product.name.slice(0, 1)}</b><i /><i /><i /></aside>
                   <article>
@@ -111,32 +177,14 @@ export function ProductDetail({ product, site, products }: { product: Product; s
                   </article>
                   {hasText(product.summary) && <div className="detail-assist"><Sparkles size={18} /><b>产品亮点</b><p>{product.summary}</p></div>}
                 </div>
-              )}
-            </div>
-            {slides.length > 1 && (
-              <div className="detail-gallery">
-                <button type="button" className="detail-gallery-arrow" onClick={() => step(-1)} aria-label="上一张"><KineticArrow direction="left" size={17} /></button>
-                <div ref={thumbnails} className="detail-gallery-thumbs">
-                  {slides.map((slide, index) => (
-                    <button type="button" key={`${slide.id}-${slide.url}`} className={index === frame.index ? "is-active" : ""}
-                      aria-label={`第 ${index + 1} 张${slide.title ? `，${slide.title}` : ""}`}
-                      aria-current={index === frame.index ? "true" : undefined}
-                      data-pending={index === requested} onClick={() => select(index)}>
-                      <img src={slide.url} alt="" />
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="detail-gallery-arrow" onClick={() => step(1)} aria-label="下一张"><KineticArrow size={17} /></button>
               </div>
-            )}
-            {failed && <p className="detail-gallery-error" role="status">图片加载失败，请重新选择。</p>}
-          </Glass>
-          {actions.length > 0 && <div className="detail-actions">{actions.map((action, index) => {
-            const Icon = action.type === "DOWNLOAD" ? Download : ExternalLink;
-            return <Glass variant="control" interactive key={`${index}-${action.url}`}>
-              <a href={action.url} target="_blank" rel="noopener noreferrer">{action.label} <Icon aria-hidden="true" className={action.type === "DOWNLOAD" ? "detail-action-icon is-download" : "detail-action-icon"} size={16} /></a>
-            </Glass>;
-          })}</div>}
+            </Glass>
+          )}
+          {actions.length > 0 && <div className="detail-actions">{actions.map((action, index) => (
+            <Glass variant="control" interactive key={`${index}-${action.url}`}>
+              <ProductActionLink action={action} />
+            </Glass>
+          ))}</div>}
         </section>
         {hasRichContent(storyContent) && <section className="product-story"><RichTextContent content={storyContent} /></section>}
       </main>

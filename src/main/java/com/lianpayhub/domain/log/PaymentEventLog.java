@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.log;
 
 import com.lianpayhub.domain.payment.PayChannel;
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
@@ -46,7 +46,7 @@ public class PaymentEventLog {
     private String operatorId;
 
     @Lob
-    @Column(name = "event_data")
+    @Column(name = "event_data", columnDefinition = "LONGTEXT")
     private String eventData;
 
     @Column(name = "created_at", nullable = false, updatable = false)

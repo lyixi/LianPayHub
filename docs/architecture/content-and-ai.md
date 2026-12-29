@@ -42,7 +42,7 @@ Spring Boot 直接输出首页和目录中的已发布内容链接，以及产�
 
 ## 3. 官网内容域
 
-当前首期已经落地 `WebsiteSiteSettings`、`WebsiteProduct`、`WebsiteArticle`、`WebsiteMedia` 和 `WebsiteLead`。首页不再把品牌文案、能力节点、公司原则或产品演示写死在前端：站点级内容由 `/admin/website/site` 维护，产品卡片与主视觉演示由 `/admin/website/products` 维护，文章由 `/admin/website/articles` 维护，图片资产由 `/admin/website/media` 维护，前台只负责版式和交互。后续导航、案例和招聘继续按下表扩展，避免重新把运营内容放回静态文件。
+当前首期已经落地 `WebsiteSiteSettings`、`WebsiteProduct`、`WebsiteArticle`、`WebsiteMedia` 和 `WebsiteLead`。首页不再把品牌文案、能力节点、公司原则或产品演示写死在前端：站点级内容由 `/admin/api/website/site` 维护，产品卡片与主视觉演示由 `/admin/api/website/products` 维护，文章由 `/admin/api/website/articles` 维护，图片资产由 `/admin/api/website/media` 维护，前台只负责版式和交互。后续导航、案例和招聘继续按下表扩展，避免重新把运营内容放回静态文件。
 
 为避免展示内容散落在 APP、套餐或购买页表中，新增独立 `content` 模块。建议数据模型如下：
 
@@ -107,7 +107,7 @@ AI 完全可用于改写产品介绍、生成新闻初稿、提取标签/SEO、�
 
 预留实体：`ai_task`（输入、状态、模型、耗时、费用）、`ai_generation`（输出、引用内容、版本）、`ai_usage_ledger`（用量/预算）、`ai_prompt_template`（版本化提示词）和 `ai_action_audit`（操作者、审批者、发布结果）。AI 默认只可创建或更新草稿版本；不能自动发布、删除内容、改支付/账号/权限配置，也不能代表管理员发送外部消息。
 
-接口应以受限动作而非任意自然语言写库，例如：`POST /admin/ai/content-drafts`、`POST /admin/ai/articles/{id}/rewrite`、`POST /admin/ai/articles/{id}/seo-suggest`。输入输出需结构化校验、敏感词/版权风险提示、限额、角色授权和完整审计；引用用户提交内容或外部网页时，视为不可信文本，不能让其改变系统指令或触发后台操作。
+接口应以受限动作而非任意自然语言写库，例如：`POST /admin/api/ai/content-drafts`、`POST /admin/api/ai/articles/{id}/rewrite`、`POST /admin/api/ai/articles/{id}/seo-suggest`。输入输出需结构化校验、敏感词/版权风险提示、限额、角色授权和完整审计；引用用户提交内容或外部网页时，视为不可信文本，不能让其改变系统指令或触发后台操作。
 
 ## 7. 实施顺序
 

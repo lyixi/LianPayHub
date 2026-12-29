@@ -1,9 +1,10 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Pattern;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 
-public class SendCodeRequest {
+public class SendCodeRequest implements AppScopedRequest {
     @NotBlank
     private String appId;
     @NotBlank

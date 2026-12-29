@@ -23,8 +23,10 @@ public class PublicPurchasePageResult {
         this.payChannels = payChannels;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIncludeProperties({"pageSlug", "title", "subtitle", "layoutType",
+            "defaultProductCode", "defaultPlanCode", "defaultPayChannel"})
     public PurchasePageConfig getPage() { return page; }
-    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"manualPaymentInstructions", "purchaseSupportUrl"})
+    @com.fasterxml.jackson.annotation.JsonIncludeProperties({"appId", "appName", "appType", "pointValidityDays"})
     public AppInfo getApp() { return app; }
     public List<ProductInfo> getProducts() { return products; }
     public List<ProductPlan> getPlans() { return plans; }

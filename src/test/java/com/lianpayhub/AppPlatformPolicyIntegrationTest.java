@@ -12,7 +12,7 @@ import com.lianpayhub.repository.PaymentOrderRepository;
 import com.lianpayhub.repository.SearchPlatformConfigRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -89,7 +89,7 @@ public class AppPlatformPolicyIntegrationTest {
         assertCode(postJson("/api/captcha/verify",
                 "{\"appId\":\"" + APP_ID + "\",\"purpose\":\"login\",\"token\":\"" + token + "\",\"code\":\"" + code + "\"}"), 400);
 
-        apiOk(postJson(post("/admin/payment-configs")
+        apiOk(postJson(post("/admin/api/payment-configs")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"__PLATFORM__\",\"payChannel\":\"WECHAT\",\"providerCode\":\"wechat\",\"merchantId\":\"mch-001\",\"channelAppId\":\"wx-app-001\"}")));
@@ -102,25 +102,25 @@ public class AppPlatformPolicyIntegrationTest {
                         + ",\"packageId\":" + devicePackage.getId() + ",\"payChannel\":\"WECHAT\"}"));
         assertEquals(PayChannel.WECHAT, paymentOrderRepository.findByOrderNo(text(order, "/data/orderNo")).get().getPayChannel());
 
-        apiOk(postJson(post("/admin/search-platforms")
+        apiOk(postJson(post("/admin/api/search-platforms")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"providerCode\":\"bocha\",\"displayName\":\"博查搜索\",\"baseUrl\":\"https://api.bocha.com\",\"configJson\":\"{}\",\"credentialJson\":\"{}\"}")));
-        JsonNode searchPlatforms = apiOk(getJson(get("/admin/search-platforms")
+        JsonNode searchPlatforms = apiOk(getJson(get("/admin/api/search-platforms")
                 .header("Authorization", "Bearer " + adminToken)));
         assertTrue(searchPlatforms.path("data").isArray());
         assertEquals("bocha", text(searchPlatforms, "/data/0/providerCode"));
     }
 
     private String adminToken() throws Exception {
-        JsonNode response = apiOk(postJson("/admin/auth/login",
+        JsonNode response = apiOk(postJson("/admin/api/auth/login",
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}"));
         return text(response, "/data/token");
     }
 
     private void createApp(String token, String appId, String appType, boolean needMobileLogin,
                            boolean needDeviceVip) throws Exception {
-        apiOk(postJson(post("/admin/apps")
+        apiOk(postJson(post("/admin/api/apps")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"appName\":\"" + appId + "\",\"appType\":\"" + appType
@@ -130,7 +130,7 @@ public class AppPlatformPolicyIntegrationTest {
     private void upsertPolicy(String token, String appId, String category, boolean enabled,
                               String providerCode, String configJson, String credentialJson,
                               String policyJson) throws Exception {
-        apiOk(postJson(post("/admin/app-platform-policies")
+        apiOk(postJson(post("/admin/api/app-platform-policies")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"category\":\"" + category + "\",\"enabled\":" + enabled

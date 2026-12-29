@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.adapter;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "adapter_report", indexes = {
@@ -27,7 +27,7 @@ public class AdapterReport extends BaseEntity {
     private AdapterReportStatus status = AdapterReportStatus.RECEIVED;
 
     @Lob
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "LONGTEXT")
     private String payload;
 
     protected AdapterReport() {

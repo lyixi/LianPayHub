@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.payment.PaymentRefund;
 import com.lianpayhub.repository.PaymentRefundRepository;
@@ -7,15 +8,14 @@ import com.lianpayhub.security.AdminPrincipal;
 import com.lianpayhub.service.payment.PaymentService;
 import com.lianpayhub.service.payment.RefundCommand;
 import com.lianpayhub.service.payment.RefundResult;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/admin/refunds")
+@RequestMapping("/admin/api/refunds")
 public class AdminRefundController {
 
     private final PaymentService paymentService;
@@ -26,6 +26,7 @@ public class AdminRefundController {
         this.refundRepository = refundRepository;
     }
 
+    @AdminAccess("commerce.create")
     @PostMapping
     public ApiResponse<RefundResult> create(@Valid @RequestBody CreateRefundRequest request,
                                             @AuthenticationPrincipal AdminPrincipal principal) {
@@ -37,6 +38,7 @@ public class AdminRefundController {
         )));
     }
 
+    @AdminAccess("commerce.update")
     @PostMapping("/{id}/channel-refund")
     public ApiResponse<RefundResult> channelRefund(@PathVariable Long id,
                                                    @AuthenticationPrincipal AdminPrincipal principal) {
@@ -46,6 +48,7 @@ public class AdminRefundController {
         ));
     }
 
+    @AdminAccess("commerce.update")
     @PostMapping("/{id}/mark-success")
     public ApiResponse<RefundResult> markSuccess(@PathVariable Long id,
                                                  @RequestBody(required = false) MarkRefundSuccessRequest request,
@@ -58,6 +61,7 @@ public class AdminRefundController {
         ));
     }
 
+    @AdminAccess("commerce.update")
     @PostMapping("/{id}/mark-failed")
     public ApiResponse<RefundResult> markFailed(@PathVariable Long id,
                                                 @AuthenticationPrincipal AdminPrincipal principal) {
@@ -67,12 +71,13 @@ public class AdminRefundController {
         ));
     }
 
+    @AdminAccess("commerce.read")
     @GetMapping
     public ApiResponse<Page<PaymentRefund>> list(@RequestParam(required = false) String appId,
                                                  @RequestParam(required = false) Long orderId,
                                                  @RequestParam(defaultValue = "0") int page,
                                                  @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageRequest = pageRequest(page, size);
+        PageRequest pageRequest = AdminPagination.page(page, size);
         Page<PaymentRefund> result;
         if (orderId != null) {
             result = refundRepository.findByOrderId(orderId, pageRequest);
@@ -84,9 +89,4 @@ public class AdminRefundController {
         return ApiResponse.ok(result);
     }
 
-    private PageRequest pageRequest(int page, int size) {
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        return PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
-    }
 }

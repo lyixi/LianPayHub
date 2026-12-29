@@ -17,7 +17,7 @@ import com.lianpayhub.config.StorageProperties;
 import org.springframework.mock.web.MockMultipartFile;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,10 +49,10 @@ class ConfigurationTransferIntegrationTest {
 
     @Test
     void configurationRoundTripShouldMergeRemapSkipPreviewAndRollback() throws Exception {
-        mvc.perform(get("/admin/configuration-transfer/export")).andExpect(status().isUnauthorized());
-        mvc.perform(post("/admin/configuration-transfer/import").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(get("/admin/api/configuration-transfer/export")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/admin/api/configuration-transfer/import").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
-        String token = mapper.readTree(mvc.perform(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+        String token = mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data").path("token").asText();
         apps.saveAndFlush(new AppInfo("sync-source", "Source", "source-hash", AppType.STANDARD, true, false));
@@ -151,7 +151,7 @@ class ConfigurationTransferIntegrationTest {
         websiteProduct.update(null, "Backup product", "Tagline", null, null, sourceMedia.getUrl(), sourceMedia.getUrl(), assets,
                 null, websiteProduct.getContent(), assets, 0);
         websiteProducts.saveAndFlush(websiteProduct);
-        byte[] backup = mvc.perform(get("/admin/configuration-transfer/backup").header("Authorization", "Bearer " + token))
+        byte[] backup = mvc.perform(get("/admin/api/configuration-transfer/backup").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(content().contentType("application/zip"))
                 .andReturn().getResponse().getContentAsByteArray();
         media.deleteAll(); websiteProducts.deleteById(websiteProduct.getId()); Files.delete(asset);
@@ -189,7 +189,7 @@ class ConfigurationTransferIntegrationTest {
     }
 
     private JsonNode restore(String token, byte[] backup, boolean preview, String strategy, int code) throws Exception {
-        JsonNode response = mapper.readTree(mvc.perform(multipart("/admin/configuration-transfer/restore")
+        JsonNode response = mapper.readTree(mvc.perform(multipart("/admin/api/configuration-transfer/restore")
                 .file(new MockMultipartFile("file", "backup.zip", "application/zip", backup))
                 .header("Authorization", "Bearer " + token).param("preview", String.valueOf(preview)).param("strategy", strategy))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
@@ -198,13 +198,13 @@ class ConfigurationTransferIntegrationTest {
     }
 
     private ObjectNode export(String token) throws Exception {
-        return (ObjectNode) mapper.readTree(mvc.perform(get("/admin/configuration-transfer/export").header("Authorization", "Bearer " + token))
+        return (ObjectNode) mapper.readTree(mvc.perform(get("/admin/api/configuration-transfer/export").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     private JsonNode transfer(String token, JsonNode configuration, String strategy, boolean preview, int status) throws Exception {
-        JsonNode response = mapper.readTree(mvc.perform(post("/admin/configuration-transfer/import")
+        JsonNode response = mapper.readTree(mvc.perform(post("/admin/api/configuration-transfer/import")
                 .header("Authorization", "Bearer " + token).param("strategy", strategy).param("preview", String.valueOf(preview))
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(configuration)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));

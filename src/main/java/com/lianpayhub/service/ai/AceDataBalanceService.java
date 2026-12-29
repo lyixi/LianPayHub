@@ -70,12 +70,12 @@ public class AceDataBalanceService {
                     .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(response.getBody());
             return balanceResult(config, id, application);
         } catch (HttpStatusCodeException ex) {
-            switch (ex.getRawStatusCode()) {
+            switch (ex.getStatusCode().value()) {
                 case 401: throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 账户令牌无效或已失效");
                 case 403: throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 账户令牌无权查看此 Application");
                 case 404: throw new BusinessException(ErrorCode.BAD_REQUEST, "ACE Data 找不到此 Application，请检查 Application ID");
                 case 429: throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 余额查询受限，请稍后刷新");
-                default: throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 余额查询失败（HTTP " + ex.getRawStatusCode() + "）");
+                default: throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 余额查询失败（HTTP " + ex.getStatusCode().value() + "）");
             }
         } catch (RestClientException ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 余额查询连接失败或超时");

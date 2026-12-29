@@ -7,6 +7,7 @@ import com.lianpayhub.domain.admin.AdminUser;
 import com.lianpayhub.repository.AdminUserRepository;
 import com.lianpayhub.service.security.JwtService;
 import java.time.LocalDateTime;
+import com.lianpayhub.web.admin.AdminProfileResult;
 import com.lianpayhub.service.auth.PasswordLockPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ public class AdminAuthService {
         String normalizedUsername = username == null ? "" : username.trim();
         AdminUser adminUser = adminUserRepository.lockByUsername(normalizedUsername)
                 .filter(AdminUser::isEnabled)
+                .filter(user -> org.springframework.util.StringUtils.hasText(user.getPasswordHash()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "用户名或密码错误"));
         LocalDateTime now = LocalDateTime.now();
         if (adminUser.getLockedUntil() != null && adminUser.getLockedUntil().isAfter(now)) {
@@ -45,9 +47,16 @@ public class AdminAuthService {
         adminUser.markLogin();
         String token = jwtService.generateAdminToken(adminUser.getId(), adminUser.getUsername(), adminUser.getPasswordVersion());
         boolean mustChangePassword = defaultAdminProperties.isForceDefaultPasswordChange()
-                && defaultAdminProperties.getDefaultUsername().equals(adminUser.getUsername())
-                && passwordEncoder.matches(defaultAdminProperties.getDefaultPassword(), adminUser.getPasswordHash());
-        return new AdminLoginResult(token, adminUser.getId(), adminUser.getUsername(), adminUser.getDisplayName(), mustChangePassword);
+                && defaultAdminProperties.isInitialPassword(password);
+        return new AdminLoginResult(token, adminUser.getId(), adminUser.getUsername(), adminUser.getDisplayName(),
+                mustChangePassword, defaultAdminProperties.isInitialPassword(password), adminUser.getRole(), adminUser.getPermissions());
+    }
+
+    @Transactional(readOnly = true)
+    public AdminProfileResult profile(Long id) {
+        AdminUser user = adminUserRepository.findById(id).orElseThrow();
+        return new AdminProfileResult(id, user.getUsername(), user.getDisplayName(), user.getRole(),
+                defaultAdminProperties.matchesInitialHash(user.getPasswordHash(), passwordEncoder), user.getPermissions());
     }
 
 }

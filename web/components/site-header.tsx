@@ -140,11 +140,20 @@ export function SiteHeader({ site, pageTitle, titlePaused = false, returnTo }: {
         <span className="desktop-nav-underline" aria-hidden="true" />
       </nav>
       <div className="nav-actions">{links.length > 0 && (
-        <button ref={menuToggle} type="button" className="mobile-nav-toggle" aria-label={menuOpen ? "关闭导航菜单" : "打开导航菜单"} aria-expanded={menuOpen} aria-controls="mobile-site-nav" onClick={() => setMenuOpen(value => !value)}>
-          <svg className="mobile-nav-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false">
-            <path className="mobile-nav-icon-top" d="M4 6h16" />
-            <path className="mobile-nav-icon-middle" d="M4 12h16" />
-            <path className="mobile-nav-icon-bottom" d="M4 18h16" />
+        <button ref={menuToggle} type="button" className="mobile-nav-toggle"
+          aria-label={menuOpen ? "关闭导航菜单" : "打开导航菜单"} aria-expanded={menuOpen} aria-controls="mobile-site-nav"
+          onPointerEnter={event => {
+            if (event.pointerType === "mouse") event.currentTarget.dataset.preview = menuOpen ? "close" : "menu";
+          }}
+          onPointerLeave={event => delete event.currentTarget.dataset.preview}
+          onClick={event => {
+            delete event.currentTarget.dataset.preview;
+            setMenuOpen(value => !value);
+          }}>
+          <svg className="mobile-nav-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true" focusable="false">
+            <path className="mobile-nav-icon-top" d="M3 6h18" />
+            <path className="mobile-nav-icon-middle" d="M3 12h18" />
+            <path className="mobile-nav-icon-bottom" d="M3 18h18" />
           </svg>
         </button>
       )}</div>

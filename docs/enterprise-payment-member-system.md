@@ -10,7 +10,7 @@
 - 适配层支持：对于不使用统一登录/支付服务的 APP，也能接入运行数据与状态监控；
 - 支付渠道：支持支付宝、微信、聚合支付，通过统一支付适配层扩展；
 - 后台配置分层：平台层统一管理 AI、支付、短信、邮件、验证码、搜索，APP 层允许各 APP 覆盖会员权益、默认通道和风控策略；
-- 技术栈：Java 8 + Spring Boot 2.7，MySQL 5.7，Redis 可选，前端可选 Vue/React。
+- 技术栈：Java 21 + Spring Boot 4.2，MySQL 5.7.26 或 8.0+，Redis 可选，前端可选 Vue/React。
 
 ---
 
@@ -445,77 +445,77 @@
 
 ### 5.1 管理后台 API
 
-- `POST /admin/auth/login`
-- `GET /admin/auth/me`
-- `POST /admin/apps`
-- `GET /admin/apps`
-- `PUT /admin/apps/{id}`
-- `PATCH /admin/apps/{id}/status`
-- `POST /admin/apps/{id}/reset-secret`
-- `GET /admin/payment-configs`
-- `GET /admin/payment-configs/{id}`
-- `POST /admin/payment-configs`
-- `PUT /admin/payment-configs/{id}`
-- `PATCH /admin/payment-configs/{id}/status`
-- `GET /admin/notification-configs`
-- `GET /admin/notification-configs/{id}`
-- `POST /admin/notification-configs`
-- `PUT /admin/notification-configs/{id}`
-- `PATCH /admin/notification-configs/{id}/status`
-- `POST /admin/notification-configs/sms/send`
-- `POST /admin/notification-configs/email/send`
-- `POST /admin/packages`
-- `GET /admin/packages`
-- `PUT /admin/packages/{id}`
-- `PATCH /admin/packages/{id}/status`
-- `GET /admin/users`
-- `GET /admin/users/{id}`
-- `GET /admin/users/{id}/profile`
-- `PUT /admin/users/{id}/profile`
-- `PATCH /admin/users/{id}/status`
-- `POST /admin/users/{id}/reset-password`
-- `GET /admin/user-bindings`
-- `GET /admin/user-bindings/{id}`
-- `POST /admin/user-bindings`
-- `PATCH /admin/user-bindings/{id}/status`
-- `GET /admin/devices`
-- `GET /admin/devices/{id}`
-- `POST /admin/devices/{id}/bind-user`
-- `POST /admin/devices/{id}/unbind`
-- `GET /admin/members`
-- `POST /admin/members/grant`
-- `POST /admin/members/{id}/cancel`
-- `GET /admin/orders`
-- `GET /admin/orders/{id}`
-- `POST /admin/orders/{id}/mark-paid`
-- `GET /admin/payment-callbacks`
-- `GET /admin/payment-refunds`
-- `POST /admin/refunds`
-- `POST /admin/refunds/{id}/mark-success`
-- `POST /admin/refunds/{id}/mark-failed`
-- `GET /admin/launch-records`
-- `GET /admin/launch-records/{id}`
-- `GET /admin/adapter-reports`
-- `GET /admin/adapter-reports/{id}`
-- `POST /admin/adapter-reports/{id}/mark-processed`
-- `POST /admin/adapter-reports/{id}/mark-failed`
-- `GET /admin/logs/admin-operations`
-- `GET /admin/logs/app-logins`
-- `GET /admin/logs/launches`
-- `GET /admin/logs/payment-events`
-- `GET /admin/reports/overview`
-- `GET /admin/reports/trend`
-- `GET /admin/reports/payment-summary`
-- `GET /admin/reports/analytics`：按日/月/年、全部或指定 APP，统计订单数、支付订单、支付金额、启动、登录、退款、适配上报、新增用户和新增设备；
-- `GET /admin/exports/{resource}`：导出 APP、支付配置、通知配置、套餐、用户、绑定、设备、会员、订单、退款、回调、启动记录、适配上报、管理员等 CSV；
-- `GET /admin/exports/logs/{logType}`：导出后台操作、APP 登录、启动、支付事件等日志 CSV；
-- `GET /admin/admin-users`
-- `GET /admin/admin-users/{id}`
-- `POST /admin/admin-users`
-- `PUT /admin/admin-users/{id}`
-- `PATCH /admin/admin-users/{id}/status`
-- `POST /admin/admin-users/{id}/reset-password`
-- `POST /admin/admin-users/me/change-password`
+- `POST /admin/api/auth/login`
+- `GET /admin/api/auth/me`
+- `POST /admin/api/apps`
+- `GET /admin/api/apps`
+- `PUT /admin/api/apps/{id}`
+- `PATCH /admin/api/apps/{id}/status`
+- `POST /admin/api/apps/{id}/reset-secret`
+- `GET /admin/api/payment-configs`
+- `GET /admin/api/payment-configs/{id}`
+- `POST /admin/api/payment-configs`
+- `PUT /admin/api/payment-configs/{id}`
+- `PATCH /admin/api/payment-configs/{id}/status`
+- `GET /admin/api/notification-configs`
+- `GET /admin/api/notification-configs/{id}`
+- `POST /admin/api/notification-configs`
+- `PUT /admin/api/notification-configs/{id}`
+- `PATCH /admin/api/notification-configs/{id}/status`
+- `POST /admin/api/notification-configs/sms/send`
+- `POST /admin/api/notification-configs/email/send`
+- `POST /admin/api/packages`
+- `GET /admin/api/packages`
+- `PUT /admin/api/packages/{id}`
+- `PATCH /admin/api/packages/{id}/status`
+- `GET /admin/api/users`
+- `GET /admin/api/users/{id}`
+- `GET /admin/api/users/{id}/profile`
+- `PUT /admin/api/users/{id}/profile`
+- `PATCH /admin/api/users/{id}/status`
+- `POST /admin/api/users/{id}/reset-password`
+- `GET /admin/api/user-bindings`
+- `GET /admin/api/user-bindings/{id}`
+- `POST /admin/api/user-bindings`
+- `PATCH /admin/api/user-bindings/{id}/status`
+- `GET /admin/api/devices`
+- `GET /admin/api/devices/{id}`
+- `POST /admin/api/devices/{id}/bind-user`
+- `POST /admin/api/devices/{id}/unbind`
+- `GET /admin/api/members`
+- `POST /admin/api/members/grant`
+- `POST /admin/api/members/{id}/cancel`
+- `GET /admin/api/orders`
+- `GET /admin/api/orders/{id}`
+- `POST /admin/api/orders/{id}/mark-paid`
+- `GET /admin/api/payment-callbacks`
+- `GET /admin/api/payment-refunds`
+- `POST /admin/api/refunds`
+- `POST /admin/api/refunds/{id}/mark-success`
+- `POST /admin/api/refunds/{id}/mark-failed`
+- `GET /admin/api/launch-records`
+- `GET /admin/api/launch-records/{id}`
+- `GET /admin/api/adapter-reports`
+- `GET /admin/api/adapter-reports/{id}`
+- `POST /admin/api/adapter-reports/{id}/mark-processed`
+- `POST /admin/api/adapter-reports/{id}/mark-failed`
+- `GET /admin/api/logs/admin-operations`
+- `GET /admin/api/logs/app-logins`
+- `GET /admin/api/logs/launches`
+- `GET /admin/api/logs/payment-events`
+- `GET /admin/api/reports/overview`
+- `GET /admin/api/reports/trend`
+- `GET /admin/api/reports/payment-summary`
+- `GET /admin/api/reports/analytics`：按日/月/年、全部或指定 APP，统计订单数、支付订单、支付金额、启动、登录、退款、适配上报、新增用户和新增设备；
+- `GET /admin/api/exports/{resource}`：导出 APP、支付配置、通知配置、套餐、用户、绑定、设备、会员、订单、退款、回调、启动记录、适配上报、管理员等 CSV；
+- `GET /admin/api/exports/logs/{logType}`：导出后台操作、APP 登录、启动、支付事件等日志 CSV；
+- `GET /admin/api/admin-users`
+- `GET /admin/api/admin-users/{id}`
+- `POST /admin/api/admin-users`
+- `PUT /admin/api/admin-users/{id}`
+- `PATCH /admin/api/admin-users/{id}/status`
+- `POST /admin/api/admin-users/{id}/reset-password`
+- `POST /admin/api/admin-users/me/change-password`
 
 ### 5.2 APP 统一接口
 
@@ -566,7 +566,7 @@
 
 ### 6.1.1 邮件发送
 
-后台 `平台配置 -> 邮件配置` 可维护 SMTP、阿里云邮件推送、腾讯云 SES 等邮件 provider，并通过 `/admin/notification-configs/email/send` 主动发送邮件。当前 SMTP 可真实投递，配置由 `config_json` 中的 `host`、`port`、`ssl`、`smtpAuth` 等字段和 `credential_json` 中的 `username`、`password` 组合而成；云邮件 SDK 暂时走日志型占位发送。
+后台 `平台配置 -> 邮件配置` 可维护 SMTP、阿里云邮件推送、腾讯云 SES 等邮件 provider，并通过 `/admin/api/notification-configs/email/send` 主动发送邮件。当前 SMTP 可真实投递，配置由 `config_json` 中的 `host`、`port`、`ssl`、`smtpAuth` 等字段和 `credential_json` 中的 `username`、`password` 组合而成；云邮件 SDK 暂时走日志型占位发送。
 
 ### 6.2 设备码 VIP 判定
 
@@ -642,8 +642,8 @@
 
 ### 8.1 后端
 
-- Java 版本：Java 8+，避免使用新版本语法以兼容旧服务器；
-- Spring Boot：2.7.x；
+- Java 版本：Java 21，官网使用独立的 JDK 目录；
+- Spring Boot：4.2.x；
 - 建议框架：Spring Web、Spring Security、Spring Data JPA、Spring Cache、Spring Actuator；
 - 支付 SDK：支付宝 Java SDK；
 - 支付适配：定义统一 `PaymentProvider` 接口，支付宝、微信、聚合支付各自实现；
@@ -652,7 +652,7 @@
 
 ### 8.2 数据库与缓存
 
-- Main DB：MySQL 5.7+；
+- Main DB：MySQL 5.7.26 或 8.0+；
 - 缓存：Redis 可选，当前验证码、nonce、限频可以用本地内存实现，生产多实例部署建议替换为 Redis；
 - 数据访问：Spring Data JPA + MyBatis（可选混用）；
 - 事务：Spring 事务管理；

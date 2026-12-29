@@ -15,6 +15,10 @@ public class PaymentProviderRegistry {
         this.providers = providers;
     }
 
+    public boolean supports(PayChannel channel) {
+        return providers.stream().anyMatch(provider -> provider.payChannel() == channel);
+    }
+
     public PaymentProvider require(PayChannel channel) {
         return providers.stream()
                 .filter(provider -> provider.payChannel() == channel)

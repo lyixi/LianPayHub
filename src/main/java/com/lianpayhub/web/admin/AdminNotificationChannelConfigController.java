@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.notification.NotificationChannelConfig;
 import com.lianpayhub.domain.notification.NotificationChannelStatus;
@@ -11,10 +12,8 @@ import com.lianpayhub.service.notification.NotificationSendService;
 import com.lianpayhub.service.notification.SmsSendLogService;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/admin/notification-configs")
+@RequestMapping("/admin/api/notification-configs")
 public class AdminNotificationChannelConfigController {
 
     private final NotificationChannelConfigService configService;
@@ -42,15 +41,17 @@ public class AdminNotificationChannelConfigController {
         this.smsSendLogService = smsSendLogService;
     }
 
+    @AdminAccess("channels.read")
     @GetMapping
     public ApiResponse<Page<NotificationChannelConfig>> list(@RequestParam(required = false) NotificationChannelType channelType,
                                                              @RequestParam(required = false) String providerCode,
                                                              @RequestParam(required = false) NotificationChannelStatus status,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(configService.search(channelType, providerCode, status, pageRequest(page, size)));
+        return ApiResponse.ok(configService.search(channelType, providerCode, status, AdminPagination.page(page, size)));
     }
 
+    @AdminAccess("channels.read")
     @GetMapping("/{id}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
         return ApiResponse.ok(toDetailResponse(configService.detail(id)));
@@ -80,6 +81,7 @@ public class AdminNotificationChannelConfigController {
         return data;
     }
 
+    @AdminAccess("channels.create")
     @PostMapping
     public ApiResponse<NotificationChannelConfig> create(@Valid @RequestBody CreateNotificationChannelConfigRequest request) {
         return ApiResponse.ok(configService.create(
@@ -101,6 +103,7 @@ public class AdminNotificationChannelConfigController {
         ));
     }
 
+    @AdminAccess("channels.update")
     @PutMapping("/{id}")
     public ApiResponse<NotificationChannelConfig> update(@PathVariable Long id,
                                                          @Valid @RequestBody UpdateNotificationChannelConfigRequest request) {
@@ -124,6 +127,7 @@ public class AdminNotificationChannelConfigController {
         ));
     }
 
+    @AdminAccess("channels.update")
     @PatchMapping("/{id}/status")
     public ApiResponse<NotificationChannelConfig> changeStatus(
             @PathVariable Long id,
@@ -131,12 +135,14 @@ public class AdminNotificationChannelConfigController {
         return ApiResponse.ok(configService.changeStatus(id, request.status()));
     }
 
+    @AdminAccess("channels.delete")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         configService.delete(id);
         return ApiResponse.ok(null);
     }
 
+    @AdminAccess("channels.update")
     @PostMapping("/sms/send")
     public ApiResponse<NotificationSendResult> sendSms(@Valid @RequestBody SendSmsMessageRequest request) {
         return ApiResponse.ok(sendService.sendSms(
@@ -148,6 +154,7 @@ public class AdminNotificationChannelConfigController {
         ));
     }
 
+    @AdminAccess("channels.update")
     @PostMapping("/sms/send-code")
     public ApiResponse<NotificationSendResult> sendSmsCode(@Valid @RequestBody SendSmsCodeRequest request) {
         if (Boolean.TRUE.equals(request.realSend())) {
@@ -167,12 +174,14 @@ public class AdminNotificationChannelConfigController {
         ));
     }
 
+    @AdminAccess("channels.read")
     @GetMapping("/sms/logs")
     public ApiResponse<Page<SmsSendLog>> smsLogs(@RequestParam(defaultValue = "0") int page,
                                                  @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(smsSendLogService.pageSmsLogs(pageRequest(page, size)));
+        return ApiResponse.ok(smsSendLogService.pageSmsLogs(AdminPagination.page(page, size)));
     }
 
+    @AdminAccess("channels.update")
     @PostMapping("/email/send")
     public ApiResponse<NotificationSendResult> sendEmail(@Valid @RequestBody SendEmailRequest request) {
         return ApiResponse.ok(sendService.sendEmail(
@@ -184,9 +193,4 @@ public class AdminNotificationChannelConfigController {
         ));
     }
 
-    private PageRequest pageRequest(int page, int size) {
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        return PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
-    }
 }

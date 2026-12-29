@@ -38,7 +38,7 @@ try {
   await page.getByRole("button", { name: "API Key" }).click();
   await page.getByRole("heading", { name: "MCP 接入" }).waitFor();
   if (!(await page.locator(".automation-agent-docs code").first().textContent())?.endsWith("/mcp/website")) throw new Error("Admin MCP URL is missing");
-  const created = await admin("/admin/website/automation-keys", "POST", {
+  const created = await admin("/admin/api/website/automation-keys", "POST", {
     name: `MCP check ${slug}`,
     permissions: ["articles.read", "articles.create", "articles.update", "articles.delete", "articles.publish", "media.read", "media.upload", "media.delete", "audit.read"],
   });
@@ -105,8 +105,8 @@ try {
     catch(error) { console.error("Article cleanup failed", error); process.exitCode = 1; }
   }
   if (adminToken && keyInfo) {
-    await admin(`/admin/website/automation-keys/${keyInfo.id}/status`, "PATCH", { enabled: false }).catch(error => { console.error("Key disable failed", error); process.exitCode = 1; });
-    await admin(`/admin/website/automation-keys/${keyInfo.id}`, "DELETE").catch(error => { console.error("Key cleanup failed", error); process.exitCode = 1; });
+    await admin(`/admin/api/website/automation-keys/${keyInfo.id}/status`, "PATCH", { enabled: false }).catch(error => { console.error("Key disable failed", error); process.exitCode = 1; });
+    await admin(`/admin/api/website/automation-keys/${keyInfo.id}`, "DELETE").catch(error => { console.error("Key cleanup failed", error); process.exitCode = 1; });
   }
   await browser.close();
 }

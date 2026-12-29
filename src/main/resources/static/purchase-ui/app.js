@@ -1,4 +1,10 @@
 var qs = new URLSearchParams(location.search);
+var purchaseSession = location.hash.slice(1);
+if (/^[a-f0-9]{64}$/.test(purchaseSession)) {
+  history.replaceState(null, '', location.pathname + location.search);
+} else {
+  purchaseSession = '';
+}
 var pageData = null;
 var selectedProduct = null;
 var selectedPlan = null;
@@ -227,7 +233,7 @@ function renderFinalResult(data) {
 function pollOrder(orderNo, silent) {
   var box = document.getElementById('statusResult');
   box.classList.remove('hidden');
-  fetch('/api/payment/orders/' + encodeURIComponent(orderNo)).then(function (r) { return r.json(); }).then(function (res) {
+  fetch('/public/purchase-orders/' + encodeURIComponent(orderNo)).then(function (r) { return r.json(); }).then(function (res) {
     if (res.code !== 0) throw new Error(res.message || '查询订单失败');
     var data = res.data || {};
     box.innerHTML = '<div><strong>订单状态：</strong>' + escapeHtml(data.payStatus || '-') + '</div>' +
@@ -261,13 +267,13 @@ function submitPurchase() {
     result.innerHTML = '<div>预览模式下不真实下单。</div><div style="margin-top:8px">这里会展示订单号、二维码链接、打开支付页按钮和状态区域。</div>';
     return;
   }
-  if (!fixedUserId && !fixedDeviceCode) {
-    result.innerHTML = '<div>缺少程序透传的账号或设备参数，无法下单。</div>';
+  if (!purchaseSession && !fixedDeviceCode) {
+    result.innerHTML = '<div>请从应用重新打开购买页，获取有效购买会话或设备码。</div>';
     return;
   }
   fetch('/public/purchase-orders', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Purchase-Session': purchaseSession },
     body: JSON.stringify({
       pageSlug: pageData.page.pageSlug,
       productId: selectedProduct.id,

@@ -4,10 +4,10 @@ import com.lianpayhub.config.DefaultAdminProperties;
 import com.lianpayhub.domain.admin.AdminUser;
 import com.lianpayhub.repository.AdminUserRepository;
 import java.io.IOException;
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -32,10 +32,10 @@ public class AdminPasswordPolicyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return !uri.startsWith("/admin/")
-                || uri.startsWith("/admin/auth/login")
-                || uri.startsWith("/admin/admin-users/me/change-password");
+        String uri = request.getRequestURI().substring(request.getContextPath().length());
+        return !uri.startsWith("/admin/api/")
+                || uri.equals("/admin/api/auth/login")
+                || uri.equals("/admin/api/admin-users/me/change-password");
     }
 
     @Override
@@ -61,11 +61,8 @@ public class AdminPasswordPolicyFilter extends OncePerRequestFilter {
     }
 
     private boolean mustChangePassword(AdminPrincipal principal) {
-        if (!defaultAdminProperties.getDefaultUsername().equals(principal.getUsername())) {
-            return false;
-        }
         AdminUser adminUser = adminUserRepository.findById(principal.getAdminId()).orElse(null);
         return adminUser != null
-                && passwordEncoderProvider.getObject().matches(defaultAdminProperties.getDefaultPassword(), adminUser.getPasswordHash());
+                && defaultAdminProperties.matchesInitialHash(adminUser.getPasswordHash(), passwordEncoderProvider.getObject());
     }
 }

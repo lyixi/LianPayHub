@@ -1,14 +1,14 @@
 package com.lianpayhub.domain.notification;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.Column;
-import javax.persistence.Entity;
-import javax.persistence.GeneratedValue;
-import javax.persistence.GenerationType;
-import javax.persistence.Id;
-import javax.persistence.Index;
-import javax.persistence.Lob;
-import javax.persistence.Table;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Lob;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "sms_send_log", indexes = {
@@ -40,7 +40,7 @@ public class SmsSendLog extends BaseEntity {
     private String templateCode;
 
     @Lob
-    @Column(name = "params_json")
+    @Column(name = "params_json", columnDefinition = "LONGTEXT")
     private String paramsJson;
 
     @Column(name = "message_id", length = 128)

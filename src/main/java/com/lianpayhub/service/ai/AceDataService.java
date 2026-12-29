@@ -61,7 +61,7 @@ public class AceDataService {
         String url = BASE_URL + operation.get("path");
         HttpMethod method = HttpMethod.valueOf((String) operation.get("method"));
         if (method == HttpMethod.GET) {
-            org.springframework.web.util.UriComponentsBuilder query = org.springframework.web.util.UriComponentsBuilder.fromHttpUrl(url);
+            org.springframework.web.util.UriComponentsBuilder query = org.springframework.web.util.UriComponentsBuilder.fromUriString(url);
             for (Map.Entry<String, Object> entry : body.entrySet()) query.queryParam(entry.getKey(), entry.getValue());
             url = query.build().encode().toUriString();
         }
@@ -79,7 +79,7 @@ public class AceDataService {
             return binary;
         } catch (HttpStatusCodeException ex) {
             // Avoid returning upstream bodies: they may contain request headers or credentials.
-            throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 请求失败（HTTP " + ex.getRawStatusCode() + "），请检查密钥权限、余额和请求参数");
+            throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 请求失败（HTTP " + ex.getStatusCode().value() + "），请检查密钥权限、余额和请求参数");
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "ACE Data 请求超时或响应无法解析，请使用任务查询接口确认状态，避免重复提交");
         }

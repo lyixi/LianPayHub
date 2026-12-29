@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.product;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "product_info", indexes = {

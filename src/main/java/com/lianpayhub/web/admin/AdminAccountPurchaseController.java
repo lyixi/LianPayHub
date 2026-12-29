@@ -1,28 +1,31 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.app.AppInfo;
 import com.lianpayhub.service.app.AppService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
-import javax.validation.Valid;
-import javax.validation.constraints.Min;
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Size;
-import javax.validation.constraints.Pattern;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 
 @RestController
-@RequestMapping("/admin/account-purchase")
+@RequestMapping("/admin/api/account-purchase")
 public class AdminAccountPurchaseController {
     private final AppService apps;
 
     public AdminAccountPurchaseController(AppService apps) { this.apps = apps; }
 
+    @AdminAccess("commerce.read")
     @GetMapping
     public ApiResponse<Options> get(@RequestParam String appId) {
         return ApiResponse.ok(new Options(apps.requireEnabledApp(appId)));
     }
 
+    @AdminAccess("commerce.update")
     @PutMapping
     @Transactional
     public ApiResponse<Options> update(@RequestParam String appId, @Valid @RequestBody Options options) {

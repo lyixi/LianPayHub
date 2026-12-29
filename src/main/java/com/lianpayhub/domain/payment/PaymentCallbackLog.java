@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.payment;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "payment_callback_log", indexes = {
@@ -30,7 +30,7 @@ public class PaymentCallbackLog extends BaseEntity {
     private String tradeNo;
 
     @Lob
-    @Column(name = "raw_payload", nullable = false)
+    @Column(name = "raw_payload", nullable = false, columnDefinition = "LONGTEXT")
     private String rawPayload;
 
     @Enumerated(EnumType.STRING)

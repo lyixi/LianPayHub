@@ -1,6 +1,6 @@
 package com.lianpayhub.web.admin;
 
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 public class UpdateAppRequest {
     @NotBlank
@@ -15,7 +15,7 @@ public class UpdateAppRequest {
     private boolean enableUserAiKey;
     private Long defaultAiQuotaUnits;
     private String defaultAiProviderCode;
-    @javax.validation.Valid
+    @jakarta.validation.Valid
     private AdminAccountPurchaseController.Options purchase;
     private java.util.List<com.lianpayhub.service.app.AppAccountScopeService.MergeChoice> accountMergeChoices;
 

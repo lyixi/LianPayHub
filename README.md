@@ -4,6 +4,20 @@
 
 历史技术标识仍使用 `lianpayhub`（Java 包名、配置前缀、数据库名、环境变量及 Maven artifactId）。这些标识是部署与接口兼容项，不是当前产品名称；更改它们需要单独的迁移方案。
 
+## 管理接口迁移
+
+官网后台使用独立页面地址，如 `/admin/products`、`/admin/media`。旧书签 `/admin#products` 登录后会自动切换到新地址。业务后台入口仍为 `/console/`。
+
+| 用途 | 地址 |
+| --- | --- |
+| 管理员登录 | `POST /admin/api/auth/login` |
+| 官网产品 | `GET /admin/api/website/products` |
+| 业务商品 | `GET /admin/api/products` |
+| 官网自动化密钥管理页面 | `/admin/automation` |
+| 官网 MCP | `/mcp/website` |
+
+旧管理接口不再提供兼容转发。自建客户端请将原管理接口前缀 `/admin/` 替换为 `/admin/api/`，保留原有方法、参数和认证方式。尤其注意，`GET /admin/products` 现在返回 HTML。
+
 ## 旧官网产品迁移
 
 项目内置幂等迁移器，可将旧版 `lyixi.com` 的有效软件、正文和图片导入当前官网后台：
@@ -34,20 +48,38 @@ node scripts/import-legacy-products.mjs --update-existing
 
 ## 技术栈
 
-- Java 8+
-- Spring Boot 2.7.x
+- JDK 21
+- Spring Boot 4.2.1
 - Spring Data JPA
-- MySQL 5.7+
+- MySQL 5.7.26（现有部署）或 MySQL 8.0+
 - Redis（可选；当前验证码、nonce、限频使用本地内存，生产集群建议替换为 Redis）
-- Maven
+- Maven 3.6.3 以上，推荐 3.9.x
 
 ## Windows 一键启动
 
-Windows Server 2012 上安装 JDK 8 或更新版本、Maven 3.8+ 和 MySQL 5.7+，并将 `java`、`mvn` 加入系统 `PATH`。双击项目根目录的 [start-server.bat](start-server.bat) 会直接使用仓库配置，先执行 Maven 构建和测试，再以 `prod` 配置启动服务；窗口标题为“懒一夕Official”，浏览器访问 `http://localhost:8888/`。命令窗口保持打开，按 `Ctrl+C` 停止服务。首次构建需要联网下载 Maven 依赖。
+在支持 JDK 21 的 Windows 上安装 Maven，并将 `mvn` 加入 PATH。为官网单独准备 JDK 21，不用改动其他服务的 Java 配置。脚本只在本次启动的进程内设置 `JAVA_HOME` 和 `PATH`，优先使用 `D:\DevKits\Java\bin\java.exe`。该文件不存在时，回退到 PATH 上的默认 `java`，并按它的 `java.home` 为 Maven 选择同一套 JDK。若缺少编译器或版本不是 21，脚本会提示安装 JDK 21。
+
+双击 [start-server.bat](start-server.bat) 将使用 JDK 21 构建可执行 JAR（跳过测试），默认以 `prod` 启动。首次构建需要联网。浏览器访问 `http://localhost:8888/`，按 Ctrl+C 停止。若仅部署构建好的 JAR，可用官网专用 JDK 的绝对路径直接运行，无需在服务器上安装 Maven。
+
+```bat
+"D:\DevKits\Java\bin\java.exe" -jar target\lianpayhub-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod
+```
+
+升级前请确认目标系统受所选 JDK 发行版支持。[Oracle JDK 21 认证平台](https://www.oracle.com/java/technologies/javase/products-doc-jdk21certconfig.html)不含 Windows Server 2012。官网可继续使用现有 MySQL 5.7.26。通过 JDBC 元数据识别 5.7，并使用与 Hibernate 同版本的社区方言，MySQL 8 则沿用标准方言。无需修改共享数据库服务的版本或全局设置。
 
 默认使用本机 MySQL `lianpayhub` 数据库，并默认启用 `prod` profile；如果服务器设置了 `SPRING_PROFILES_ACTIVE` 或数据库相关环境变量，则优先使用环境变量。数据库、密钥或 HTTPS 来源也支持通过 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`、`LIANPAYHUB_SECURITY_JWT_SECRET`、`LIANPAYHUB_ADMIN_DEFAULT_PASSWORD` 和 `LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS` 环境变量覆盖，覆盖后重新双击脚本即可。
 
 该脚本使用项目中已有的官网静态资源；修改 `web/` 前端源码后，先在有 Node.js 的构建环境执行 `npm --prefix web run deploy:spring`，再双击脚本。对公网提供服务还需要 HTTPS 反向代理、数据库备份，以及故障自动重启；保持批处理窗口打开本身不提供这些能力。
+
+## 生产安全设置
+
+发布前请先阅读[公开源码后的访问控制与升级](docs/security-boundaries.md)，其中列出了购买页、客户端和私有文件链接的兼容性变化。
+
+- 服务默认仅监听 `127.0.0.1:8888`，适合同机 HTTPS 反向代理。跨主机或容器部署时通过 `SERVER_ADDRESS` 指定监听地址，并限制源站端口只允许代理访问。
+- 用 `SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 配置专用数据库账号。也可在启动目录的 `application-database.local.yml` 设置 `spring.datasource.password`，此文件不进入 Git 或 JAR。迁移到新服务器时单独提供凭据，并轮换历史版本中出现过的密码。
+- 用 `openssl rand -base64 32` 生成密钥，安全保存到 `LIANPAYHUB_SECURITY_JWT_SECRET`，所有实例使用同一个值。未设置、非标准 Base64 或解码后不足 32 字节时，服务会警告并生成本次运行的临时密钥，重启后需要重新登录。
+- `prod` 默认关闭 Swagger 和 OpenAPI，管理端点仅公开健康状态。默认只允许同源请求。如果代理终止 HTTPS，后端可能把浏览器请求识别为跨域。将实际官网和后台来源（如 `https://lyixi.com`）填入 `LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS`，多个来源用逗号分隔。
+- 首次对公网开放前，用 `LIANPAYHUB_ADMIN_DEFAULT_PASSWORD` 提供独立初始密码，在 `/console/` 的「管理员」页面修改。已有账号不会因环境变量变化而重置。仍使用初始密码时每次启动记录警告，每次登录成功弹窗提醒，默认不阻止启动或登录。生产环境新设密码需 12–64 位，包含大小写字母、数字和特殊字符，UTF-8 编码不超过 72 字节。
 
 ## 目录结构
 
@@ -80,7 +112,7 @@ Windows Server 2012 上安装 JDK 8 或更新版本、Maven 3.8+ 和 MySQL 5.7+�
 - 会员开通/续期基础流程
 - 适配型 APP 数据上报
 - 统一 API 返回与异常处理
-- 后台管理员登录、JWT 鉴权、默认管理员初始化、强制默认密码修改、管理员创建/启停/重置密码/修改自身密码
+- 后台管理员登录、JWT 鉴权、管理员角色授权、初始密码提醒、登录账号修改、管理员创建/启停/重置密码/修改自身密码
 - 静态管理后台页面：总览、APP、平台（支付/短信/邮件/AI/搜索/存储）、交易（套餐/订单/退款）、用户、绑定、设备、会员、回调、启动、适配、日志、管理员、工具
 - 后台用户、用户-APP 绑定、设备绑定/解绑、会员、订单、启动记录分页查询与基础维护
 - 后台 APP、支付配置、通知配置、套餐、用户、绑定、设备、会员、订单、退款、回调、启动、适配上报、日志、管理员 CSV 导出
@@ -90,14 +122,45 @@ Windows Server 2012 上安装 JDK 8 或更新版本、Maven 3.8+ 和 MySQL 5.7+�
 - 后台多维统计报表：支持按日/月/年、全部或指定 APP、订单数、启动数、登录数、支付/退款金额等指标生成趋势图
 - 后台操作日志、APP 登录日志、启动日志、支付事件日志查询
 
+## 管理员角色与登录账号
+
+| 角色 | 权限 |
+|---|---|
+| 超级管理员 | 官网与业务控制台全部功能，包括管理员账号、角色、账号清单导出和配置导入导出 |
+| 网站管理员 | `/admin` 官网运营，包括内容、媒体、线索、重定向和官网自动化密钥 |
+| 后台管理员 | `/console/` 日常业务，包括应用、订单、支付、用户、平台配置和日志 |
+
+三种角色都可以在 `/console/` 修改自己的密码。仅使用初始密码时，页面顶部显示修改卡片。其他时候点击「修改密码」。超级管理员在「系统设置 → 管理员」编辑登录账号、显示名和角色。修改登录账号、角色或密码会使原登录失效。不能停用自己或降低自己的权限。
+
+升级已有库时，V59 将启用账号中 ID 最小的一位设为超级管理员，其余账号设为后台管理员，停用状态不变。升级前确认这位管理员归属，并检查其余账号是否应拥有业务数据权限。原官网编辑请在开放访问前调整为网站管理员。若全部账号均已停用，须由数据库管理员先确认并恢复指定账号。新建账号未指定角色时默认为后台管理员，未指定权限时没有模块权限。V60 的旧角色数据以 NULL 保留原有范围。显式保存空列表则撤销全部模块权限。
+
+在「管理员」编辑窗口选择身份，再按功能勾选增删改查。网站管理员使用 `/admin`，在 `/console/` 只能管理自己的密码。后台管理员使用 `/console/`。复制权限后，在同一控制台编辑另一个相同身份的账号，粘贴并保存。复制不包括登录名、密码或角色，退出时清除。切换身份会清空待保存的权限。修改权限后，目标账号需要重新登录。
+
+查看包含相应列表、详情和导出。只授予写权限不会同时授予查看权限。控制台菜单需要查看权限，应用筛选器还需要应用管理的查看权限。跨模块聚合详情需要相关数据的查看权限。站点设置和首页内容分别授权。为防止通过密钥转授超出本人范围的权限，创建和启用官网自动化密钥要求完整的官网功能权限。已签发的独立自动化密钥需另行撤销。
+
+### 超级管理员密码恢复
+
+所有人修改自己的密码都需输入原密码。超级管理员可以直接重置其他账号的密码。有其他超级管理员可协助时，优先由对方重置。
+
+忘记唯一超级管理员的密码时，先备份数据库，停下连接该库的官网实例。确认目标 ID 和登录账号后，在受控数据库连接中执行以下语句。示例中的 ID 和用户名需同时替换，检查仅影响一行。
+
+```sql
+UPDATE admin_user
+SET password_hash = '', password_version = password_version + 1
+WHERE id = 1 AND username = 'admin'
+  AND admin_role = 'SUPER_ADMIN' AND status = 'ENABLED';
+```
+
+在一次启动的进程环境中配置 `LIANPAYHUB_ADMIN_RECOVERY_USERNAME` 为精确登录名，`LIANPAYHUB_ADMIN_RECOVERY_PASSWORD` 为独立、随机的临时密码（至少 16 个字符，UTF-8 不超过 72 字节，不能使用初始密码）。启动只会恢复满足条件的空密码账号，并清除登录冻结。未提供有效恢复配置时，空密码账号不能登录。使用临时密码登录后立即改密，删除两个恢复变量并正常重启。不要把恢复密码写入仓库或日志。
+
 ## 默认管理员
 
-首次启动时，如果 `admin_user` 表里不存在默认用户名，会自动创建：
+仅在 `admin_user` 表为空时创建初始超级管理员。修改登录账号后，重启不会重新创建原账号。开发环境默认值如下。
 
 - 用户名：`admin`
 - 密码：`admin123456`
 
-可在 `src/main/resources/application.yml` 中修改：
+以下是本地开发配置示例，生产环境请按上面的安全设置部署。
 
 ```yaml
 lianpayhub:
@@ -108,7 +171,7 @@ lianpayhub:
     password-complexity-required: false
     export-enabled: true
   security:
-    jwt-secret: change-me-to-a-long-random-secret-for-production
+    jwt-secret: "${LIANPAYHUB_SECURITY_JWT_SECRET:}"
     jwt-expire-minutes: 720
     admin-ip-whitelist: [] # 为空不限制；可填 127.0.0.1、192.168.1.*
     trusted-proxy-ips: [] # 仅填直接连接应用的可信反向代理 IP；默认忽略客户端传入的转发 IP 头
@@ -119,7 +182,7 @@ lianpayhub:
 登录接口：
 
 ```http
-POST /admin/auth/login
+POST /admin/api/auth/login
 Content-Type: application/json
 
 {
@@ -136,27 +199,27 @@ Authorization: Bearer <token>
 
 ## 接口文档
 
-启动服务后访问：
+以开发配置启动服务后访问：
 
 ```text
-http://0.0.0.0:8888/swagger-ui/index.html
+http://127.0.0.1:8888/swagger-ui/index.html
 ```
 
 后台接口调试步骤：
 
-1. 先调用 `/admin/auth/login` 获取 `token`
+1. 先调用 `/admin/api/auth/login` 获取 `token`
 2. 点击 Swagger 页面右上角 `Authorize`
 3. 输入 `Bearer <token>`
-4. 再调用 `/admin/**` 接口
+4. 再调用 `/admin/api/**` 接口
 
-可用 `/admin/auth/me` 验证当前 token 是否有效。
+可用 `/admin/api/auth/me` 验证当前 token 是否有效。
 
 ## 管理后台页面
 
 启动服务后访问：
 
 ```text
-http://0.0.0.0:8888/console/
+http://127.0.0.1:8888/console/
 ```
 
 默认登录：
@@ -169,91 +232,91 @@ admin / admin123456
 
 常用后台查询接口：
 
-- `GET /admin/apps/{id}/integration-package`
-- `GET /admin/users`
-- `GET /admin/users/{id}/profile`
-- `GET /admin/payment-configs`
-- `GET /admin/payment-configs/{id}`
-- `GET /admin/payment-configs/{id}/check`
-- `GET /admin/notification-configs`
-- `GET /admin/notification-configs/{id}`
-- `GET /admin/app-platform-policies?appId=xxx`
-- `GET /admin/search-platforms`
-- `GET /admin/platform-search?appId=xxx&keyword=xxx`
-- `GET /admin/user-bindings`
-- `GET /admin/user-bindings/{id}`
-- `GET /admin/devices`
-- `GET /admin/devices/{id}/aggregate`
-- `GET /admin/devices/{id}/device-code-logs`
-- `GET /admin/members`
-- `GET /admin/orders?keyword=<订单号/设备码/交易号/手机号>`
-- `GET /admin/orders/{id}`
-- `GET /admin/payment-callbacks`
-- `GET /admin/payment-refunds`
-- `GET /admin/launch-records`
-- `GET /admin/launch-records/{id}`
-- `GET /admin/adapter-reports`
-- `GET /admin/adapter-reports/{id}`
-- `GET /admin/reports/overview`
-- `GET /admin/reports/trend?days=14`
-- `GET /admin/reports/payment-summary`
-- `GET /admin/reports/analytics?granularity=DAY&metric=PAID_AMOUNT&periods=30`
-- `GET /admin/admin-users`
-- `GET /admin/admin-users/{id}`
-- `GET /admin/storage`
+- `GET /admin/api/apps/{id}/integration-package`
+- `GET /admin/api/users`
+- `GET /admin/api/users/{id}/profile`
+- `GET /admin/api/payment-configs`
+- `GET /admin/api/payment-configs/{id}`
+- `GET /admin/api/payment-configs/{id}/check`
+- `GET /admin/api/notification-configs`
+- `GET /admin/api/notification-configs/{id}`
+- `GET /admin/api/app-platform-policies?appId=xxx`
+- `GET /admin/api/search-platforms`
+- `GET /admin/api/platform-search?appId=xxx&keyword=xxx`
+- `GET /admin/api/user-bindings`
+- `GET /admin/api/user-bindings/{id}`
+- `GET /admin/api/devices`
+- `GET /admin/api/devices/{id}/aggregate`
+- `GET /admin/api/devices/{id}/device-code-logs`
+- `GET /admin/api/members`
+- `GET /admin/api/orders?keyword=<订单号/设备码/交易号/手机号>`
+- `GET /admin/api/orders/{id}`
+- `GET /admin/api/payment-callbacks`
+- `GET /admin/api/payment-refunds`
+- `GET /admin/api/launch-records`
+- `GET /admin/api/launch-records/{id}`
+- `GET /admin/api/adapter-reports`
+- `GET /admin/api/adapter-reports/{id}`
+- `GET /admin/api/reports/overview`
+- `GET /admin/api/reports/trend?days=14`
+- `GET /admin/api/reports/payment-summary`
+- `GET /admin/api/reports/analytics?granularity=DAY&metric=PAID_AMOUNT&periods=30`
+- `GET /admin/api/admin-users`
+- `GET /admin/api/admin-users/{id}`
+- `GET /admin/api/storage`
 
 常用日志查询接口：
 
-- `GET /admin/logs/admin-operations`
-- `GET /admin/logs/app-logins`
-- `GET /admin/logs/launches`
-- `GET /admin/logs/payment-events`
-- `GET /admin/exports/{resource}`
-- `GET /admin/exports/logs/{logType}`
+- `GET /admin/api/logs/admin-operations`
+- `GET /admin/api/logs/app-logins`
+- `GET /admin/api/logs/launches`
+- `GET /admin/api/logs/payment-events`
+- `GET /admin/api/exports/{resource}`
+- `GET /admin/api/exports/logs/{logType}`
 
 常用后台维护接口：
 
-- `PUT /admin/apps/{id}`
-- `PATCH /admin/apps/{id}/status`
-- `POST /admin/apps/{id}/reset-secret`
-- `DELETE /admin/apps/{id}`
-- `POST /admin/payment-configs`
-- `PUT /admin/payment-configs/{id}`
-- `DELETE /admin/payment-configs/{id}`
-- `PATCH /admin/payment-configs/{id}/status`
-- `POST /admin/notification-configs`
-- `PUT /admin/notification-configs/{id}`
-- `DELETE /admin/notification-configs/{id}`
-- `PATCH /admin/notification-configs/{id}/status`
-- `POST /admin/notification-configs/sms/send`
-- `POST /admin/notification-configs/email/send`
-- `PUT /admin/packages/{id}`
-- `PATCH /admin/packages/{id}/status`
-- `POST /admin/orders/{id}/mark-paid`
-- `POST /admin/refunds`
-- `POST /admin/refunds/{id}/mark-success`
-- `POST /admin/refunds/{id}/mark-failed`
-- `POST /admin/demo/device-vip`
-- `PATCH /admin/users/{id}/status`
-- `PUT /admin/users/{id}/profile`
-- `POST /admin/users/{id}/reset-password`
-- `POST /admin/user-bindings`
-- `PATCH /admin/user-bindings/{id}/status`
-- `POST /admin/devices/{id}/bind-user`
-- `POST /admin/devices/{id}/unbind`
-- `POST /admin/adapter-reports/{id}/mark-processed`
-- `POST /admin/adapter-reports/{id}/mark-failed`
-- `POST /admin/members/grant`
-- `POST /admin/members/{id}/cancel`
-- `POST /admin/admin-users`
-- `PUT /admin/admin-users/{id}`
-- `PATCH /admin/admin-users/{id}/status`
-- `POST /admin/admin-users/{id}/reset-password`
-- `POST /admin/admin-users/me/change-password`
-- `DELETE /admin/search-platforms/{id}`
-- `DELETE /admin/ai-platforms/{id}`
+- `PUT /admin/api/apps/{id}`
+- `PATCH /admin/api/apps/{id}/status`
+- `POST /admin/api/apps/{id}/reset-secret`
+- `DELETE /admin/api/apps/{id}`
+- `POST /admin/api/payment-configs`
+- `PUT /admin/api/payment-configs/{id}`
+- `DELETE /admin/api/payment-configs/{id}`
+- `PATCH /admin/api/payment-configs/{id}/status`
+- `POST /admin/api/notification-configs`
+- `PUT /admin/api/notification-configs/{id}`
+- `DELETE /admin/api/notification-configs/{id}`
+- `PATCH /admin/api/notification-configs/{id}/status`
+- `POST /admin/api/notification-configs/sms/send`
+- `POST /admin/api/notification-configs/email/send`
+- `PUT /admin/api/packages/{id}`
+- `PATCH /admin/api/packages/{id}/status`
+- `POST /admin/api/orders/{id}/mark-paid`
+- `POST /admin/api/refunds`
+- `POST /admin/api/refunds/{id}/mark-success`
+- `POST /admin/api/refunds/{id}/mark-failed`
+- `POST /admin/api/demo/device-vip`
+- `PATCH /admin/api/users/{id}/status`
+- `PUT /admin/api/users/{id}/profile`
+- `POST /admin/api/users/{id}/reset-password`
+- `POST /admin/api/user-bindings`
+- `PATCH /admin/api/user-bindings/{id}/status`
+- `POST /admin/api/devices/{id}/bind-user`
+- `POST /admin/api/devices/{id}/unbind`
+- `POST /admin/api/adapter-reports/{id}/mark-processed`
+- `POST /admin/api/adapter-reports/{id}/mark-failed`
+- `POST /admin/api/members/grant`
+- `POST /admin/api/members/{id}/cancel`
+- `POST /admin/api/admin-users`
+- `PUT /admin/api/admin-users/{id}`
+- `PATCH /admin/api/admin-users/{id}/status`
+- `POST /admin/api/admin-users/{id}/reset-password`
+- `POST /admin/api/admin-users/me/change-password`
+- `DELETE /admin/api/search-platforms/{id}`
+- `DELETE /admin/api/ai-platforms/{id}`
 
-本地调试时可以调用 `POST /admin/demo/device-vip` 一键创建演示 APP、套餐、设备、订单，并自动标记支付成功。调试接口 `/api/payment/dev/mark-paid` 默认只用于开发环境，生产配置中已关闭；管理后台订单页使用受管理员 JWT 保护的 `/admin/orders/{id}/mark-paid`。
+本地调试时可以调用 `POST /admin/api/demo/device-vip` 一键创建演示 APP、套餐、设备、订单，并自动标记支付成功。调试接口 `/api/payment/dev/mark-paid` 默认只用于开发环境，生产配置中已关闭；管理后台订单页使用受管理员 JWT 保护的 `/admin/api/orders/{id}/mark-paid`。
 
 ## 账号体系
 
@@ -475,11 +538,11 @@ Authorization: Bearer <user-token>
 ## 运行方式
 
 1. 先准备 MySQL 环境；生产集群建议额外准备 Redis
-2. 修改 `src/main/resources/application.yml` 中的数据库配置
+2. 在环境变量中设置数据库地址、账号及密码
 3. 执行：
 
 ```bash
-mvn org.springframework.boot:spring-boot-maven-plugin:2.7.18:run
+mvn org.springframework.boot:spring-boot-maven-plugin:4.2.1:run
 ```
 
 如果你的 Maven 能正常解析 Spring Boot 插件前缀，也可以使用：
@@ -499,28 +562,13 @@ spring:
       ddl-auto: update
 ```
 
-生产或服务器部署建议先执行初始化 SQL：
-
-```text
-docs/sql/mysql-5.7-init.sql
-```
-
-然后使用 `prod` 配置启动：
+生产环境使用 Flyway 管理表结构。全新库使用空的 MySQL 数据库，已有库先备份并在独立副本上演练。已由 Flyway 管理的数据库保留原迁移历史，尚未纳入管理的旧库须先核对[部署手册](docs/deployment-runbook.md)中的基线步骤。不要将旧版建表 SQL 与新库迁移混用。
 
 ```bash
 mvn spring-boot:run -Dspring-boot.run.profiles=prod
 ```
 
-`application-prod.yml` 中使用：
-
-```yaml
-spring:
-  jpa:
-    hibernate:
-      ddl-auto: validate
-```
-
-这样服务只校验表结构，不会在生产环境自动改表。
+生产配置启用 Flyway 并使用 Hibernate 的 `ddl-auto=validate`。启动时 Flyway 会应用待执行的迁移，Hibernate 随后校验实体映射。回滚时使用配套的旧 JAR、旧运行环境和升级前数据库备份。
 
 ## 开发热更新
 
@@ -562,10 +610,10 @@ mvn -q -Dtest=FullWorkflowIntegrationTest test
 
 测试默认使用仓库配置的 MySQL 服务器和账号，但每个测试上下文都创建随机命名的 `lph_test_*` 数据库，正常结束时删除，不会读写业务库。测试账号需要 CREATE/DROP DATABASE 权限。可通过 `TEST_MYSQL_URL`、`TEST_MYSQL_USERNAME`、`TEST_MYSQL_PASSWORD` 单独指定测试服务器和账号；URL 中的数据库名会被替换为临时库名。测试固定使用 `test` profile，避免启动脚本的 `prod` profile 影响测试。异常中断时，可能遗留 `lph_test_*` 库，可在确认测试停止后清理。覆盖顺序包括：后台页面与鉴权、管理员维护、APP/支付配置/通知配置/套餐维护、测试短信与主动邮件发送、手机号跨 APP 统一用户、用户与绑定启停、设备注册/绑定/启动、会员赠送/取消、账号订单手动支付、设备会员订单回调与重复回调、退款成功/失败、适配上报、日志查询、多维报表查询和演示数据接口。
 
-如果机器内存较紧，可以先设置 Maven 内存参数再运行：
+测试时可限制 Spring 测试上下文的缓存数量：
 
 ```powershell
-$env:MAVEN_OPTS='-Xms16m -Xmx96m -XX:MaxMetaspaceSize=64m -XX:+UseSerialGC -XX:CompressedClassSpaceSize=16m'
+$env:JAVA_TOOL_OPTIONS='-Dspring.test.context.cache.maxSize=2'
 mvn -q -Dtest=FullWorkflowIntegrationTest test
 ```
 

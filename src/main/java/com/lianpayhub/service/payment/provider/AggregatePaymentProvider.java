@@ -7,6 +7,9 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.context.annotation.Profile("!prod")
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "lianpayhub.payment.dev-tools-enabled", havingValue = "true")
 public class AggregatePaymentProvider implements PaymentProvider {
 
     @Override

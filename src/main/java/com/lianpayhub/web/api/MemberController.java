@@ -54,6 +54,7 @@ public class MemberController {
             deviceId = device.getId();
         }
         if (deviceId != null) {
+            appUserAccessService.requireDeviceAccess(appId, deviceId, principal);
             return ApiResponse.ok(memberService.getDeviceMemberStatus(appId, deviceId));
         }
         if (userId == null) {

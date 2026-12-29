@@ -12,7 +12,7 @@ import com.lianpayhub.service.website.WebsiteMediaService;
 import com.lianpayhub.web.admin.AdminWebsiteController;
 import java.util.*;
 import java.util.stream.Collectors;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,10 +24,10 @@ public class WebsiteAutomationController {
     private final WebsiteMediaService media;
     private final AdminWebsiteController admin;
     private final ObjectMapper mapper;
-    private final javax.validation.Validator validator;
+    private final jakarta.validation.Validator validator;
 
     public WebsiteAutomationController(WebsiteAutomationKeyService keys, WebsiteContentService content,
-            WebsiteMediaService media, AdminWebsiteController admin, ObjectMapper mapper, javax.validation.Validator validator) {
+            WebsiteMediaService media, AdminWebsiteController admin, ObjectMapper mapper, jakarta.validation.Validator validator) {
         this.keys = keys; this.content = content; this.media = media; this.admin = admin; this.mapper = mapper; this.validator=validator;
     }
 

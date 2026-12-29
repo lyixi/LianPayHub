@@ -1,7 +1,8 @@
 package com.lianpayhub.web.admin;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import com.lianpayhub.domain.admin.AdminRole;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public class CreateAdminUserRequest {
     @NotBlank
@@ -10,6 +11,11 @@ public class CreateAdminUserRequest {
     @Size(min = 8, max = 64)
     private String password;
     private String displayName;
+    private AdminRole role;
+    private java.util.Set<String> permissions;
+    public java.util.Set<String> permissions() { return permissions; }
+
+    public AdminRole role() { return role; }
 
     public String username() { return username; }
     public String password() { return password; }

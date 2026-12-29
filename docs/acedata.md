@@ -27,7 +27,7 @@
 
 余额按 ACE 返回的原始单位显示，保留小数和负数。ACE 应用停用或过期时，余额列会标出状态。
 
-管理员查询使用 `GET /admin/ai-platforms/{id}/account-balance`。ACE Data 的 `availableBalance` 和 `balanceSummary.usedAmount` 为十进制字符串或 `null`，`currencyUnit` 取自上游的 `service.unit`。ACE 通用应用未返回服务单位时显示 `Credit`。余额按配置中的 ACE Application 查询，可与用户的本地 AI 点数分别对账。[官方余额查询契约](https://platform.acedata.cloud/documents/application-remaining-amount)
+管理员查询使用 `GET /admin/api/ai-platforms/{id}/account-balance`。ACE Data 的 `availableBalance` 和 `balanceSummary.usedAmount` 为十进制字符串或 `null`，`currencyUnit` 取自上游的 `service.unit`。ACE 通用应用未返回服务单位时显示 `Credit`。余额按配置中的 ACE Application 查询，可与用户的本地 AI 点数分别对账。[官方余额查询契约](https://platform.acedata.cloud/documents/application-remaining-amount)
 
 ## 应用接口
 
@@ -52,8 +52,8 @@
 
 管理员接口：
 
-- `GET /admin/ai-platforms/acedata/operations`：接口目录、请求 schema 和官方文档链接。
-- `POST /admin/ai-platforms/{id}/acedata/invoke`：请求体为 `operation` 和 `parameters`，使用该平台已保存的密钥。
+- `GET /admin/api/ai-platforms/acedata/operations`：接口目录、请求 schema 和官方文档链接。
+- `POST /admin/api/ai-platforms/{id}/acedata/invoke`：请求体为 `operation` 和 `parameters`，使用该平台已保存的密钥。
 
 接口白名单与文档 schema 位于 `src/main/resources/ai/acedata-operations.json`，来源为
 `https://platform.acedata.cloud/api/v1/documents/?limit=1000&offset=0`，收录日期为 2026-10-26。

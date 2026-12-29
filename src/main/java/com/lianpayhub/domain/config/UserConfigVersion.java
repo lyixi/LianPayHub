@@ -1,6 +1,6 @@
 package com.lianpayhub.domain.config;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "user_config_version", indexes = {

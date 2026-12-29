@@ -1,5 +1,7 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.config.AdminPageRoutes;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.common.error.BusinessException;
@@ -107,7 +109,7 @@ public class OfficialWebsitePageController {
     @GetMapping(value = {"/about", "/culture", "/page/{slug}"}, produces = MediaType.TEXT_HTML_VALUE)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<String> page(@PathVariable(required = false) String slug,
-                                       javax.servlet.http.HttpServletRequest request) {
+                                       jakarta.servlet.http.HttpServletRequest request) {
         String pageSlug = hasText(slug) ? slug : request.getRequestURI().substring(1);
         WebsitePage page = content.publicPage(pageSlug);
         WebsiteSiteSettings site = content.siteSettings();
@@ -125,7 +127,7 @@ public class OfficialWebsitePageController {
 
     @GetMapping(value = {"/product", "/news"}, produces = MediaType.TEXT_HTML_VALUE)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ResponseEntity<String> directory(javax.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<String> directory(jakarta.servlet.http.HttpServletRequest request) {
         boolean news = request.getRequestURI().startsWith("/news");
         return cache.get(news ? OfficialWebsitePageCache.Page.NEWS : OfficialWebsitePageCache.Page.PRODUCTS,
                 () -> renderDirectory(news));
@@ -155,7 +157,10 @@ public class OfficialWebsitePageController {
     }
 
     @GetMapping("/contact") public String contact() { return "redirect:/#contact"; }
-    @GetMapping({"/admin", "/admin/"}) public String websiteAdmin() { return "forward:/website-admin/index.html"; }
+    @GetMapping({"/admin", "/admin/", AdminPageRoutes.TAB, AdminPageRoutes.TAB + "/"})
+    public String websiteAdmin() {
+        return "forward:/website-admin/index.html";
+    }
 
     @GetMapping(value = "/robots.txt", produces = MediaType.TEXT_PLAIN_VALUE)
     public ResponseEntity<String> robots() {

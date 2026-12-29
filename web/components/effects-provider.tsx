@@ -23,8 +23,10 @@ export function EffectsProvider({ children }: { children: ReactNode }) {
       setEnhanced(eligible());
     };
     update();
+    desktop.addEventListener("change", update);
     motion.addEventListener("change", update);
     return () => {
+      desktop.removeEventListener("change", update);
       motion.removeEventListener("change", update);
     };
   }, []);

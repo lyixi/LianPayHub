@@ -1,8 +1,9 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
 
-public class RegisterDeviceRequest {
+public class RegisterDeviceRequest implements AppScopedRequest {
     @NotBlank
     private String appId;
     @NotBlank

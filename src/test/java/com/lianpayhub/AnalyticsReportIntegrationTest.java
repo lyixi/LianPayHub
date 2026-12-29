@@ -1,5 +1,6 @@
 package com.lianpayhub;
 
+import com.lianpayhub.domain.launch.LaunchEventType;
 import com.lianpayhub.repository.LaunchRecordRepository;
 import com.lianpayhub.service.report.AnalyticsGranularity;
 import com.lianpayhub.service.report.AnalyticsMetric;
@@ -56,7 +57,8 @@ class AnalyticsReportIntegrationTest {
     }
 
     private void insert(String app, LocalDateTime time) {
-        jdbc.update("INSERT INTO launch_record(app_id,event_type,created_at) VALUES (?, 'START', ?)", app, time);
+        jdbc.update("INSERT INTO launch_record(app_id,event_type,created_at) VALUES (?, ?, ?)",
+                app, LaunchEventType.LAUNCH.name(), time);
     }
 
     private LocalDate shift(AnalyticsGranularity granularity, LocalDate date, int periods) {

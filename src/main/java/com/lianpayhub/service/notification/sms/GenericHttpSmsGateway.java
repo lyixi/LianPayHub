@@ -74,7 +74,7 @@ public class GenericHttpSmsGateway extends AbstractSmsGateway {
             ResponseEntity<String> response = restTemplate.postForEntity(endpoint, new HttpEntity<ObjectNode>(body, headers), String.class);
             if (!response.getStatusCode().is2xxSuccessful()) {
                 throw new BusinessException(ErrorCode.SERVER_ERROR,
-                        "短信 HTTP 发送失败: HTTP " + response.getStatusCodeValue());
+                        "短信 HTTP 发送失败: HTTP " + response.getStatusCode().value());
             }
             String messageId = parseMessageId(response.getBody());
             log.info("http sms sent, provider={}, appId={}, mobile={}, messageId={}",

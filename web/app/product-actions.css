@@ -4,21 +4,133 @@
 .detail-actions .glass a{overflow-wrap:anywhere}
 .detail-actions .glass a svg{flex-shrink:0}
 
-.detail-media-stage > img { grid-area: 1 / 1; }
-.detail-media-stage > .detail-gallery-current { z-index: 1; background: inherit; }
-.detail-media-stage > .detail-gallery-pending { visibility: hidden; }
+/* Only the decoded current slide determines the stage size. */
+.detail-image-gallery {
+  container-type: inline-size;
+  --gallery-limit: min(72vh, 900px);
+}
+@supports (height: 1svh) {
+  .detail-image-gallery { --gallery-limit: min(72svh, 900px); }
+}
+.detail-gallery-stage {
+  position: relative;
+  margin-inline: auto;
+  width: min(100%, var(--gallery-limit) * var(--gallery-ratio));
+  max-width: 100%;
+  aspect-ratio: var(--gallery-ratio);
+}
+@supports (height: 1cqi) {
+  .detail-gallery-stage { height: min(100cqi / var(--gallery-ratio), var(--gallery-limit)); }
+}
+.detail-gallery-stage > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.detail-gallery-current { z-index: 1; }
+.detail-gallery-pending { visibility: hidden; }
+.detail-image-gallery .detail-gallery { justify-content: center; }
+.detail-gallery-arrow {
+  --gallery-press: color-mix(in srgb, var(--accent) 26%, var(--glass-fill));
+  touch-action: manipulation;
+}
+.detail-gallery-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.detail-gallery-arrow:active {
+  background: var(--gallery-press) !important;
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .detail-gallery-thumbs button { transition: border-color 160ms ease, opacity 160ms ease; }
 .detail-gallery-thumbs button:is(:hover, .is-active) { transform: none; }
-.detail-gallery-thumbs button[data-pending="true"]:not(.is-active) { opacity: .65; }
+.detail-gallery-thumbs button::before, .detail-gallery-thumbs img { grid-area: 1 / 1; }
+.detail-gallery-thumbs button:not(:has(img[data-ready]))::before {
+  content: attr(data-number);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.detail-gallery-thumbs img:not([data-ready]) { visibility: hidden; }
 .detail-gallery-error { margin: 8px 0 0; color: var(--text-secondary); font-size: 14px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .detail-gallery-current.is-entering { animation: detail-gallery-in 180ms ease-out; }
-  .detail-action-icon { transition: transform 160ms ease-out; }
-  .detail-actions a:is(:hover, :focus-visible) .detail-action-icon { transform: translate(1px, -1px); }
-  .detail-actions a:is(:hover, :focus-visible) .detail-action-icon.is-download { transform: translateY(2px); }
+  .detail-gallery-arrow {
+    transition: scale 240ms cubic-bezier(.2,.8,.3,1.45), border-color 160ms ease, color 160ms ease;
+  }
+  .detail-gallery-arrow:active { scale: .9; transition-duration: 70ms; }
+  .detail-gallery-stage {
+    transition: width 320ms cubic-bezier(.22,.75,.25,1), height 320ms cubic-bezier(.22,.75,.25,1);
+  }
+  .detail-gallery-previous { animation: detail-gallery-out 180ms ease-in both; }
+  .detail-gallery-current.is-entering { animation: detail-gallery-in 240ms ease-out; }
+  .detail-action-icon {
+    overflow: visible;
+    pointer-events: none;
+    transition: scale 240ms cubic-bezier(.2,.8,.3,1.45);
+  }
+  .detail-actions a:active .detail-action-icon { scale: .86; transition-duration: 75ms; }
+  .detail-action-icon :is(.action-arrow, .action-frame) {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .detail-actions [data-motion="preview"] .is-external .action-arrow { animation: link-peek 510ms; }
+  .detail-actions [data-motion="launch"] .is-external .action-arrow { animation: link-flight 540ms; }
+  .detail-actions [data-motion="launch"] .is-external .action-frame { animation: link-recoil 370ms 65ms; }
+  .detail-actions [data-motion="preview"] .is-download .action-arrow { animation: download-lift 520ms; }
+  .detail-actions [data-motion="launch"] .is-download .action-arrow { animation: download-drop 560ms; }
+  .detail-actions [data-motion="launch"] .is-download .action-frame { animation: tray-catch 310ms 165ms; }
 }
 
+/* Offset the horizontal and vertical peaks so the tip sweeps an arc. */
+@keyframes link-peek {
+  0% { animation-timing-function: cubic-bezier(.2,.65,.35,1); }
+  20% { transform: translateX(-1.4px); translate: 0 1px; rotate: -6deg; animation-timing-function: cubic-bezier(.32,0,.16,1); }
+  48% { translate: 0 -3.2px; animation-timing-function: cubic-bezier(.4,0,.2,1.35); }
+  61% { transform: translateX(3px); rotate: 5deg; animation-timing-function: cubic-bezier(.35,0,.2,1.4); }
+  100% { transform: translateX(0); translate: 0 0; rotate: 0deg; }
+}
+@keyframes link-flight {
+  0% { opacity: 1; animation-timing-function: cubic-bezier(.5,0,.9,.5); }
+  18% { opacity: 1; rotate: -9deg; translate: 0 -3.8px; animation-timing-function: cubic-bezier(.25,.35,.65,1); }
+  33% { transform: translateX(8px); translate: 0 -7px; rotate: 9deg; opacity: 0; }
+  36% { transform: translateX(-5px); translate: 0 5px; rotate: -8deg; opacity: 0; animation-timing-function: cubic-bezier(.13,.78,.22,1.22); }
+  64% { opacity: 1; }
+  84% { translate: 0 0; }
+  100% { transform: translateX(0); rotate: 0deg; opacity: 1; }
+}
+@keyframes link-recoil {
+  0% { animation-timing-function: cubic-bezier(.3,0,.4,1); }
+  30% { transform: translate(-1px,1px) rotate(-5deg); animation-timing-function: cubic-bezier(.18,.85,.26,1.5); }
+  100% { transform: none; }
+}
+
+/* The arrow falls faster than it rises. The tray yields only at impact. */
+@keyframes download-lift {
+  0% { animation-timing-function: cubic-bezier(.12,.7,.32,1); }
+  29% { transform: translateY(-2.8px) scale(1.05,.92); animation-timing-function: cubic-bezier(.54,0,.87,.48); }
+  57% { transform: translateY(3px) scale(.95,1.1); animation-timing-function: cubic-bezier(.14,.85,.3,1.55); }
+  100% { transform: none; }
+}
+@keyframes download-drop {
+  0% { opacity: 1; animation-timing-function: ease-out; }
+  14% { transform: translateY(-1.5px) scale(1.08,.9); animation-timing-function: cubic-bezier(.5,0,.86,.44); }
+  29% { transform: translateY(4px) scale(.9,1.16); opacity: 1; }
+  39% { transform: translateY(10px) scale(1.12,.18); opacity: 0; }
+  42% { transform: translateY(-5px) scale(.92,.82); opacity: 0; animation-timing-function: cubic-bezier(.18,.84,.24,1.35); }
+  68% { opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes tray-catch {
+  0% { animation-timing-function: ease-out; }
+  23% { transform: translateY(1.8px) scale(1.09,.74); animation-timing-function: cubic-bezier(.16,.82,.26,1.56); }
+  100% { transform: none; }
+}
+
+@keyframes detail-gallery-out {
+  to { opacity: 0; }
+}
 @keyframes detail-gallery-in {
   from { opacity: 0; }
   to { opacity: 1; }

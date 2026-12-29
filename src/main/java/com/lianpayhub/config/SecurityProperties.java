@@ -23,6 +23,23 @@ public class SecurityProperties {
     private List<String> adminIpWhitelist = new ArrayList<>();
     private List<String> trustedProxyIps = new ArrayList<>();
 
+    @jakarta.annotation.PostConstruct
+    void initializeJwtSecret() {
+        if (jwtSecret != null) {
+            try {
+                if (java.util.Base64.getDecoder().decode(jwtSecret).length >= 32) return;
+            } catch (IllegalArgumentException ignored) {
+                // Never log the configured credential.
+            }
+        }
+
+        byte[] key = new byte[32];
+        new java.security.SecureRandom().nextBytes(key);
+        jwtSecret = java.util.Base64.getEncoder().encodeToString(key);
+        org.slf4j.LoggerFactory.getLogger(SecurityProperties.class).warn(
+                "JWT 密钥未配置或不符合要求（Base64 编码，解码后至少 32 字节），正在使用临时随机密钥。重启将使登录失效，多实例请统一配置 LIANPAYHUB_SECURITY_JWT_SECRET。");
+    }
+
     public String getJwtSecret() {
         return jwtSecret;
     }

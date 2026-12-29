@@ -23,7 +23,7 @@ try {
   await page.locator(".admin-shell").waitFor();
   token = await page.evaluate(() => localStorage.getItem("websiteAdminToken"));
 
-  const products = await adminRequest("/admin/website/products");
+  const products = await adminRequest("/admin/api/website/products");
   original = products.find(product => product.status === "PUBLISHED") || products[0];
   if (!original) throw new Error("No product is available for the rich-text check");
 
@@ -33,10 +33,11 @@ try {
     "<p>这是一段包含 <strong>重点信息</strong> 与 <a href=\"https://lyixi.com\">产品链接</a> 的正文。</p>",
     "<img src=\"/rich-text-check.webp\" alt=\"富文本图片验证\">",
     "<table><tbody><tr><th>平台</th><th>状态</th></tr><tr><td>Windows</td><td>可用</td></tr></tbody></table>",
+    `<ol><li>样式示例：https://example.org/articles/${"a".repeat(80)}</li></ol>`,
     "<script>window.__richTextUnsafe = true</script>",
   ].join("");
 
-  await adminRequest(`/admin/website/products/${original.id}`, { method: "PUT", body: JSON.stringify({ ...original, content: testContent }) });
+  await adminRequest(`/admin/api/website/products/${original.id}`, { method: "PUT", body: JSON.stringify({ ...original, content: testContent }) });
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("button", { name: "产品管理" }).click();
   const row = page.locator(".product-admin-row").filter({ hasText: original.name });
@@ -51,7 +52,7 @@ try {
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByText("产品已保存").waitFor();
 
-  const savedProducts = await adminRequest("/admin/website/products");
+  const savedProducts = await adminRequest("/admin/api/website/products");
   const saved = savedProducts.find(product => product.id === original.id);
   await page.goto(`http://0.0.0.0:8888/product/${original.slug}`, { waitUntil: "networkidle" });
   await page.locator(".rich-text-content").waitFor();
@@ -71,10 +72,19 @@ try {
   if (publicPage.script !== 0 || publicPage.unsafeGlobal) throw new Error(`Unsafe rich text was executed: ${JSON.stringify(publicPage)}`);
   if (publicPage.link.href !== "https://lyixi.com" || publicPage.link.target !== "_blank" || !publicPage.link.rel?.includes("noopener")) throw new Error(`Rich-text link is not safely clickable: ${JSON.stringify(publicPage.link)}`);
 
+  for (const width of [320, 390, 480]) {
+    await page.setViewportSize({ width, height: 844 });
+    const overflow = await page.locator(".rich-text-content ol li").first().evaluate(item => {
+      const root = document.documentElement;
+      return Math.max(item.scrollWidth - item.clientWidth, root.scrollWidth - root.clientWidth);
+    });
+    if (overflow > 1) throw new Error(`Long URL overflows by ${overflow}px at ${width}px`);
+  }
+
   console.log(JSON.stringify({ product: original.slug, editor, publicPage, saved: true }, null, 2));
 } finally {
   if (original && token) {
-    await adminRequest(`/admin/website/products/${original.id}`, { method: "PUT", body: JSON.stringify(original) }).catch(error => {
+    await adminRequest(`/admin/api/website/products/${original.id}`, { method: "PUT", body: JSON.stringify(original) }).catch(error => {
       console.error(`Failed to restore product ${original.id}:`, error);
       process.exitCode = 1;
     });

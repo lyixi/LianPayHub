@@ -1,8 +1,8 @@
 package com.lianpayhub.web.admin;
 
 import com.lianpayhub.domain.notification.NotificationChannelType;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 public class CreateNotificationChannelConfigRequest {
     @NotNull

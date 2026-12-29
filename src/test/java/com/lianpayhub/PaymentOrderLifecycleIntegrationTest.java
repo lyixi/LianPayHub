@@ -21,9 +21,9 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -82,7 +82,7 @@ public class PaymentOrderLifecycleIntegrationTest {
     @Autowired
     private PaymentService paymentService;
 
-    @SpyBean
+    @MockitoSpyBean
     private AlipayPaymentProvider alipay;
 
     @Autowired
@@ -161,7 +161,7 @@ public class PaymentOrderLifecycleIntegrationTest {
     @Test
     public void reconciliationRejectsAmountMismatchAndRecoversMatchingPayment() throws Exception {
         PaymentOrder order = createAlipayShopFixture("QUERY-SHOP", 987654324L);
-        String url = "/admin/orders/" + order.getId() + "/reconcile";
+        String url = "/admin/api/orders/" + order.getId() + "/reconcile";
         String token = adminToken();
         doReturn(channelResult(order, "query-trade", 991), channelResult(order, "query-trade", 990))
                 .when(alipay).queryOrder(any(PaymentChannelContext.class), eq(order.getOrderNo()), isNull());
@@ -182,7 +182,7 @@ public class PaymentOrderLifecycleIntegrationTest {
         doReturn(new PaymentCallbackResult(true, order.getOrderNo(), "admin-closed-trade",
                 "admin-closed-trade", payload, 990))
                 .when(alipay).parseCallback(any(PaymentChannelContext.class), eq(payload));
-        postCode("/admin/orders/" + order.getId() + "/reconcile", adminToken(), "{}", 409);
+        postCode("/admin/api/orders/" + order.getId() + "/reconcile", adminToken(), "{}", 409);
         postCode("/api/payment/notify/ALIPAY", null, "{\"payload\":\"" + payload + "\"}", 409);
         assertEquals(PayStatus.CANCELLED, paymentService.publicOrder(order.getOrderNo()).getPayStatus());
     }
@@ -214,23 +214,23 @@ public class PaymentOrderLifecycleIntegrationTest {
         Long deviceId = registerDevice(APP_ID, DEVICE_CODE);
         JsonNode order = createOrder(APP_ID, deviceId, packageId);
         Long orderId = findOrderId(APP_ID, text(order, "/data/orderNo"));
-        assertFalse(text(getOk("/admin/orders/" + orderId, token), "/data/expireAt").isEmpty());
+        assertFalse(text(getOk("/admin/api/orders/" + orderId, token), "/data/expireAt").isEmpty());
 
-        postOk("/admin/orders/" + orderId + "/close", token, "{\"reason\":\"用户取消支付\"}");
-        JsonNode closed = getOk("/admin/orders/" + orderId, token);
+        postOk("/admin/api/orders/" + orderId + "/close", token, "{\"reason\":\"用户取消支付\"}");
+        JsonNode closed = getOk("/admin/api/orders/" + orderId, token);
         assertEquals("CANCELLED", text(closed, "/data/payStatus"));
         assertEquals("用户取消支付", text(closed, "/data/closeReason"));
         assertFalse(text(closed, "/data/closedAt").isEmpty());
 
-        postCode("/admin/orders/" + orderId + "/mark-paid", token,
+        postCode("/admin/api/orders/" + orderId + "/mark-paid", token,
                 "{\"tradeNo\":\"LATE-MANUAL-TRADE\"}", 409);
         postCode("/api/payment/notify/AGGREGATE", null,
                 "{\"payload\":\"verified=true&orderNo=" + text(order, "/data/orderNo")
                         + "&tradeNo=LATE-CALLBACK&status=SUCCESS\"}", 409);
-        postCode("/admin/refunds", token,
+        postCode("/admin/api/refunds", token,
                 "{\"orderId\":" + orderId + ",\"amountCents\":100,\"reason\":\"closed order refund\"}", 409);
 
-        JsonNode eventLogs = getOk("/admin/logs/payment-events", token,
+        JsonNode eventLogs = getOk("/admin/api/logs/payment-events", token,
                 "appId", APP_ID, "orderId", String.valueOf(orderId), "size", "20");
         assertTrue(eventLogs.toString().contains("ORDER_CLOSED"));
     }
@@ -308,19 +308,19 @@ public class PaymentOrderLifecycleIntegrationTest {
     }
 
     private String adminToken() throws Exception {
-        JsonNode response = postOk("/admin/auth/login", null,
+        JsonNode response = postOk("/admin/api/auth/login", null,
                 "{\"username\":\"admin\",\"password\":\"admin123456\"}");
         return text(response, "/data/token");
     }
 
     private void createApp(String token, String appId) throws Exception {
-        postOk("/admin/apps", token,
+        postOk("/admin/api/apps", token,
                 "{\"appId\":\"" + appId + "\",\"appName\":\"Lifecycle Device App\",\"appType\":\"DEVICE_ONLY\","
                         + "\"needMobileLogin\":false,\"needDeviceVip\":true}");
     }
 
     private Long createPackage(String token, String appId) throws Exception {
-        JsonNode response = postOk("/admin/packages", token,
+        JsonNode response = postOk("/admin/api/packages", token,
                 "{\"appId\":\"" + appId + "\",\"packageName\":\"Lifecycle Month\",\"packageType\":\"MEMBERSHIP\","
                         + "\"priceCents\":990,\"durationDays\":30,\"benefitsText\":\"lifecycle\"}");
         return longValue(response, "/data/id");
@@ -339,7 +339,7 @@ public class PaymentOrderLifecycleIntegrationTest {
     }
 
     private Long findOrderId(String appId, String orderNo) throws Exception {
-        JsonNode orders = getOk("/admin/orders", adminToken(), "appId", appId, "size", "100");
+        JsonNode orders = getOk("/admin/api/orders", adminToken(), "appId", appId, "size", "100");
         for (JsonNode item : orders.path("data").path("content")) {
             if (orderNo.equals(item.path("orderNo").asText())) {
                 return item.path("id").asLong();

@@ -7,7 +7,7 @@ import com.lianpayhub.domain.website.*;
 import com.lianpayhub.repository.WebsiteMediaRepository;
 import com.lianpayhub.web.api.WebsiteAutomationController;
 import java.util.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;

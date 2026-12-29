@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.app;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "app_info", indexes = {
@@ -244,6 +244,7 @@ public class AppInfo extends BaseEntity {
         return appSecretVersion;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getAppSecretHash() {
         return appSecretHash;
     }

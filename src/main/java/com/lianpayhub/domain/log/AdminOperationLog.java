@@ -1,6 +1,6 @@
 package com.lianpayhub.domain.log;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
@@ -42,7 +42,7 @@ public class AdminOperationLog {
     private String userAgent;
 
     @Lob
-    @Column(name = "request_body")
+    @Column(name = "request_body", columnDefinition = "LONGTEXT")
     private String requestBody;
 
     @Column(name = "confirm_reason", length = 512)

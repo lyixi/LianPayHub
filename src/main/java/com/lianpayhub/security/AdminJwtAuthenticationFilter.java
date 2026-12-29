@@ -5,11 +5,11 @@ import com.lianpayhub.repository.AdminUserRepository;
 import com.lianpayhub.service.security.JwtService;
 import io.jsonwebtoken.Claims;
 import java.io.IOException;
-import java.util.Collections;
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import java.util.List;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -52,8 +52,8 @@ public class AdminJwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isProtectedAdminPath(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return uri.startsWith("/admin/") && !uri.startsWith("/admin/auth/login");
+        String uri = request.getRequestURI().substring(request.getContextPath().length());
+        return uri.startsWith("/admin/api/") && !uri.equals("/admin/api/auth/login");
     }
 
     private boolean authenticate(String token) {
@@ -63,20 +63,21 @@ public class AdminJwtAuthenticationFilter extends OncePerRequestFilter {
                 return false;
             }
             Long adminId = Long.valueOf(claims.getSubject());
-            String username = claims.get("username", String.class);
             Integer tokenPasswordVersion = claims.get("passwordVersion", Integer.class);
             AdminUser adminUser = adminUserRepository.findById(adminId).orElse(null);
-            if (adminUser == null || !adminUser.isEnabled()) {
+            if (adminUser == null || !adminUser.isEnabled() || adminUser.getRole() == null || !StringUtils.hasText(adminUser.getPasswordHash())) {
                 return false;
             }
             if (tokenPasswordVersion == null || !tokenPasswordVersion.equals(adminUser.getPasswordVersion())) {
                 return false;
             }
-            AdminPrincipal principal = new AdminPrincipal(adminId, username);
+            AdminPrincipal principal = new AdminPrincipal(adminId, adminUser.getUsername(),
+                    adminUser.getRole(), adminUser.getPermissions());
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                     principal,
                     null,
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_ADMIN"))
+                    List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+                            new SimpleGrantedAuthority("ROLE_" + adminUser.getRole().name()))
             );
             SecurityContextHolder.getContext().setAuthentication(authentication);
             return true;

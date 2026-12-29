@@ -23,7 +23,7 @@ TRACE_ROUTES = {
     ("GET", "/api/ai/models"): "models",
     ("GET", "/api/sync/list"): "sync",
     ("POST", "/api/ai/chat"): "chat",
-    ("GET", "/admin/reports/trend"): "trend",
+    ("GET", "/admin/api/reports/trend"): "trend",
 }
 BUDGET = {"home": 150, "products": 150, "models": 250, "sync": 150, "chat": 650, "trend": 2000}
 PROVIDER_BODY = json.dumps({
@@ -75,13 +75,13 @@ class Load:
             "home": "/", "products": "/product",
             "models": f'/api/ai/models?appId={fixture["appId"]}&platformId={fixture["platform"]}',
             "sync": f'/api/sync/list?appId={fixture["appId"]}',
-            "chat": "/api/ai/chat", "trend": "/admin/reports/trend?days=90",
+            "chat": "/api/ai/chat", "trend": "/admin/api/reports/trend?days=90",
         }
         self.chat_body = {
             "appId": fixture["appId"], "platformId": fixture["platform"],
             "model": "model-a", "message": "Hi", "stream": False,
         }
-        result = self.http("/admin/auth/login", "POST", {
+        result = self.http("/admin/api/auth/login", "POST", {
             "Content-Type": "application/json",
         }, json.dumps({"username": "admin", "password": "PerfSandbox-Only123"}))
         self.admin = json.loads(result)["data"]["token"]

@@ -1,8 +1,13 @@
 server:
-  address: 0.0.0.0
+  address: 127.0.0.1
   port: 8888
 
 spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+  config:
+    import: optional:file:./application-database.local.yml
   servlet:
     multipart:
       max-file-size: 2GB
@@ -15,7 +20,7 @@ spring:
   datasource:
     url: jdbc:mysql://localhost:3306/lianpayhub?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
     username: root
-    password: iwxyiroot
+    password: ""
   flyway:
     enabled: false
     baseline-on-migrate: true
@@ -25,7 +30,7 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.MySQL57Dialect
+        dialect_resolvers: com.lianpayhub.config.LegacyMySqlDialectResolver
         format_sql: true
 
 management:
@@ -38,7 +43,7 @@ lianpayhub:
   website:
     public-base-url: https://lyixi.com
   security:
-    jwt-secret: change-me-to-a-long-random-secret-for-production
+    jwt-secret: "${LIANPAYHUB_SECURITY_JWT_SECRET:}"
     jwt-expire-minutes: 720
     sms-code-required: false
     sms-code-expire-minutes: 5
@@ -53,6 +58,8 @@ lianpayhub:
     trusted-proxy-ips: []
     cors-allowed-origin-patterns: "*"
   admin:
+    recovery-username: "${LIANPAYHUB_ADMIN_RECOVERY_USERNAME:}"
+    recovery-password: "${LIANPAYHUB_ADMIN_RECOVERY_PASSWORD:}"
     default-username: admin
     default-password: admin123456
     force-default-password-change: false

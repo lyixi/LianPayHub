@@ -1,12 +1,13 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.security.AppScopedRequest;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.service.captcha.CaptchaChallengeResult;
 import com.lianpayhub.service.captcha.CaptchaService;
 import com.lianpayhub.security.ClientIpResolver;
-import javax.servlet.http.HttpServletRequest;
-import javax.validation.Valid;
-import javax.validation.constraints.NotBlank;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -37,13 +38,15 @@ public class CaptchaController {
         return ApiResponse.ok();
     }
 
-    public static class ChallengeRequest {
+    public static class ChallengeRequest implements AppScopedRequest {
+        @Override public String appId() { return appId; }
         @NotBlank
         public String appId;
         public String purpose;
     }
 
-    public static class VerifyRequest {
+    public static class VerifyRequest implements AppScopedRequest {
+        @Override public String appId() { return appId; }
         @NotBlank
         public String appId;
         public String purpose;

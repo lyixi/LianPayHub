@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.config.StorageProperties;
 import java.nio.file.Path;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/admin/storage")
+@RequestMapping("/admin/api/storage")
 public class AdminStorageController {
 
     private final StorageProperties storageProperties;
@@ -18,6 +19,7 @@ public class AdminStorageController {
         this.storageProperties = storageProperties;
     }
 
+    @AdminAccess("channels.read")
     @GetMapping
     public ApiResponse<StorageConfigResult> current() {
         Path resolved = Paths.get(storageProperties.getLocalPath()).toAbsolutePath().normalize();

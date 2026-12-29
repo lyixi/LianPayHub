@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
 import java.time.LocalDateTime;
 import java.time.Duration;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @org.hibernate.annotations.DynamicUpdate

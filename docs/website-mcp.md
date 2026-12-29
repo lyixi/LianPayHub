@@ -1,5 +1,7 @@
 # 官网 MCP
 
+在 API Key 页面 `/admin/automation` 管理官网密钥。页面通过管理员 JWT 调用 `/admin/api/website/automation-keys`。MCP 客户端继续使用 `/mcp/website` 和原有站点密钥，无需更换配置。
+
 ## 旧站链接迁移
 
 站点级 Key 可分别授权 `redirects.read`、`redirects.create`、`redirects.update` 和 `redirects.delete`。对应工具为 `redirects_list`、`redirects_get`、`redirects_create`、`redirects_update` 和 `redirects_delete`。链接跳转与 `/admin` 使用同一份规则。更新支持只提交变化的字段，启停使用 `enabled`，修改与删除须提供 `expectedRevision`。
@@ -58,7 +60,7 @@ Agent 可从旧站公开 sitemap、栏目链接或管理员提供的访问统计
 
 ## 支持的安装包格式
 
-调用 `media_formats` 获取 `downloadExtensions`、`imageExtensions`、`videoExtensions`。后台选择文件、拖拽校验、MCP 上传/分块完成校验和版本发布共用服务端目录，无需 Agent 写死格式。后台内部接口为 `GET /admin/website/media/formats`。
+调用 `media_formats` 获取 `downloadExtensions`、`imageExtensions`、`videoExtensions`。后台选择文件、拖拽校验、MCP 上传/分块完成校验和版本发布共用服务端目录，无需 Agent 写死格式。后台内部接口为 `GET /admin/api/website/media/formats`。
 
 - Windows：EXE、MSI、MSP、APPX、APPXBundle、MSIX、MSIXBundle。
 - Android / iOS：APK、APKX、XAPK、APKS、APKM、AAB、IPA。

@@ -1,8 +1,8 @@
 package com.lianpayhub.web.admin;
 
 import com.lianpayhub.domain.payment.PayChannel;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 public class CreatePaymentChannelConfigRequest {
     @NotBlank

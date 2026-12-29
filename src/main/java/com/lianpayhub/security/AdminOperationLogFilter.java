@@ -17,10 +17,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -56,14 +56,16 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return !uri.startsWith("/admin/") || uri.startsWith("/admin/auth/login");
+        String uri = request.getRequestURI().substring(request.getContextPath().length());
+        return !uri.startsWith("/admin/api/") || uri.equals("/admin/api/auth/login");
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        if (request.getContentType() != null && request.getContentType().toLowerCase().startsWith("multipart/")) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof AdminPrincipal)
+                || (request.getContentType() != null && request.getContentType().toLowerCase().startsWith("multipart/"))) {
             Throwable failure = null;
             try {
                 filterChain.doFilter(request, response);
@@ -71,7 +73,7 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
                 failure = ex;
                 throw ex;
             } finally {
-                saveLog(request, response, failure, "[multipart upload]");
+                saveLog(request, response, failure, BODY_OMITTED);
             }
             return;
         }
@@ -83,7 +85,7 @@ public class AdminOperationLogFilter extends OncePerRequestFilter {
             failure = ex;
             throw ex;
         } finally {
-            saveLog(wrapped, response, failure, request.getRequestURI().startsWith("/admin/configuration-transfer/")
+            saveLog(wrapped, response, failure, request.getRequestURI().substring(request.getContextPath().length()).startsWith("/admin/api/configuration-transfer/")
                     ? "[configuration transfer]" : wrapped.getCachedBodyAsString());
         }
     }

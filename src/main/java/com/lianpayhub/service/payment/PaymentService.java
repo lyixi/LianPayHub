@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
@@ -43,8 +43,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 @Service
 public class PaymentService {
-    @javax.persistence.PersistenceContext
-    private javax.persistence.EntityManager entityManager;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     private final PaymentOrderRepository paymentOrderRepository;
     private final PaymentCallbackLogRepository callbackLogRepository;
@@ -119,7 +119,7 @@ public class PaymentService {
     private ProductInfo lockProductForPurchase(String appId, ProductPlan plan) {
         ProductInfo product = products.findById(plan.getProductId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "商品不存在"));
-        entityManager.refresh(product, javax.persistence.LockModeType.PESSIMISTIC_READ);
+        entityManager.refresh(product, jakarta.persistence.LockModeType.PESSIMISTIC_READ);
         if (!appId.equals(product.getAppId()) || product.getStatus() != com.lianpayhub.domain.product.ProductStatus.ENABLED
                 || product.getProductType() == com.lianpayhub.domain.product.ProductType.METERED_RECHARGE)
             throw new BusinessException(ErrorCode.NOT_FOUND, "商品不可购买");
@@ -129,7 +129,7 @@ public class PaymentService {
     private ProductPlan refreshPlanForPurchase(String appId, ProductPlan plan) {
         ProductPlan current = productPlans.findById(plan.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "方案不存在"));
-        entityManager.refresh(current, javax.persistence.LockModeType.PESSIMISTIC_READ);
+        entityManager.refresh(current, jakarta.persistence.LockModeType.PESSIMISTIC_READ);
         if (!appId.equals(current.getAppId()) || current.getStatus() != com.lianpayhub.domain.product.ProductPlanStatus.ENABLED)
             throw new BusinessException(ErrorCode.NOT_FOUND, "方案不可购买");
         return current;
@@ -323,7 +323,8 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public List<PayChannel> listEnabledPayChannels() {
-        return paymentChannelConfigService.listEnabledChannels();
+        return paymentChannelConfigService.listEnabledChannels().stream()
+                .filter(providerRegistry::supports).collect(java.util.stream.Collectors.toList());
     }
 
     public List<PayChannel> shopChannels(String appId) {

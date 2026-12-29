@@ -1,11 +1,19 @@
 package com.lianpayhub;
 
+import com.lianpayhub.security.AdminAccess;
+import com.lianpayhub.domain.admin.AdminPermissions;
+import com.lianpayhub.domain.admin.AdminRole;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lianpayhub.repository.PaymentChannelConfigRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,6 +53,102 @@ public class AdminApiSmokeTest {
     private MockMvc mockMvc;
 
     @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlers;
+
+    @Test
+    void malformedInputReturnsBadRequestWithoutEchoingCredentials() throws Exception {
+        mockMvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"incomplete"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("请求参数不正确"));
+    }
+
+    @Test
+    void everyAdminOperationMustHaveAReviewedPolicy() {
+        handlers.getHandlerMethods().forEach((mapping, handler) -> {
+            var policy = handler.getMethodAnnotation(AdminAccess.class);
+            for (String path : mapping.getPatternValues()) {
+                if (!path.startsWith("/admin/api/")) {
+                    assertNull(policy, "管理接口不能挂载在其他路径 " + path);
+                    continue;
+                }
+                assertNotNull(policy, "缺少权限声明 " + path);
+                var methods = mapping.getMethodsCondition().getMethods();
+                assertEquals(1, methods.size(), path);
+                String operation = methods.iterator().next() + " " + path;
+                var expected = switch (operation) {
+                    case "POST /admin/api/auth/login" -> AdminAccess.Scope.LOGIN;
+                    case "GET /admin/api/auth/me", "POST /admin/api/admin-users/me/change-password" ->
+                            AdminAccess.Scope.SELF;
+                    default -> path.startsWith("/admin/api/admin-users")
+                            || path.startsWith("/admin/api/configuration-transfer/")
+                            || path.equals("/admin/api/exports/admin-users")
+                            || path.startsWith("/admin/api/demo/")
+                            ? AdminAccess.Scope.SUPER_ADMIN : AdminAccess.Scope.PERMISSIONS;
+                };
+                assertEquals(expected, policy.scope(), operation);
+                if (expected != AdminAccess.Scope.PERMISSIONS) {
+                    assertEquals(0, policy.value().length, operation);
+                    assertFalse(policy.fullWebsite(), operation);
+                    continue;
+                }
+                var role = path.startsWith("/admin/api/website/") ? AdminRole.WEBSITE_ADMIN : AdminRole.BACKEND_ADMIN;
+                var required = java.util.Set.of(policy.value());
+                assertFalse(required.isEmpty(), operation);
+                assertTrue(AdminPermissions.all(role).containsAll(required), operation + " " + required);
+                assertEquals(operation.equals("POST /admin/api/website/automation-keys")
+                        || operation.equals("PATCH /admin/api/website/automation-keys/{id}/status"),
+                        policy.fullWebsite(), operation);
+                for (String permission : required) {
+                    assertEquals(operation.startsWith("GET "), permission.endsWith(".read"), operation);
+                }
+            }
+        });
+    }
+
+    @Test
+    void adminShellAndProtectedApiHaveSeparateRoutes() throws Exception {
+        for (String tab : "dashboard content products posts pages media leads redirects automation settings".split(" ")) {
+            for (String suffix : new String[]{"", "/"}) {
+                mockMvc.perform(get("/admin/" + tab + suffix))
+                        .andExpect(status().isOk())
+                        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                                .forwardedUrl("/website-admin/index.html"));
+            }
+        }
+        for (String path : new String[]{"/admin/api/products", "/admin/api/website/products", "/admin/api/auth/me",
+                "/admin/api/unknown", "/admin/website/products", "/admin/auth/me", "/admin/unknown"}) {
+            mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/admin/products")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/admin/auth/login")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void businessControllersMustUseReviewedNamespaces() {
+        handlers.getHandlerMethods().forEach((mapping, method) -> {
+            String name = method.getBeanType().getName();
+            if (!name.startsWith("com.lianpayhub.")) return;
+            for (String path : mapping.getPatternValues()) {
+                if (name.startsWith("com.lianpayhub.web.admin.") && !name.endsWith(".AdminUiController")) {
+                    org.junit.jupiter.api.Assertions.assertTrue(path.startsWith("/admin/api/"),
+                            "管理接口必须放在 /admin/api/ 下 " + path);
+                }
+                boolean known = path.startsWith("/admin/api/") || path.startsWith("/api/")
+                        || path.startsWith("/public/") || path.startsWith("/v1/")
+                        || path.startsWith("/files/private/") || path.equals("/mcp/website")
+                        || path.equals("/p/{slug}")
+                        || name.equals("com.lianpayhub.web.api.OfficialWebsitePageController")
+                        || name.equals("com.lianpayhub.web.admin.AdminUiController")
+                        || name.equals("com.lianpayhub.config.SwaggerUiRedirectController");
+                org.junit.jupiter.api.Assertions.assertTrue(known, "未分类业务接口，请先配置授权规则 " + path);
+            }
+        });
+    }
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @Autowired
@@ -52,7 +156,7 @@ public class AdminApiSmokeTest {
 
     @Test
     public void alipayConfigurationWithLongCredentialsShouldSaveAndRedactAudit() throws Exception {
-        MvcResult login = mockMvc.perform(post("/admin/auth/login")
+        MvcResult login = mockMvc.perform(post("/admin/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"))
                 .andExpect(jsonPath("$.code").value(0))
@@ -70,7 +174,7 @@ public class AdminApiSmokeTest {
                 .put("providerCode", "alipay")
                 .put("credentialJson", credentials).toString();
 
-        MvcResult created = mockMvc.perform(post("/admin/payment-configs")
+        MvcResult created = mockMvc.perform(post("/admin/api/payment-configs")
                         .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -80,15 +184,15 @@ public class AdminApiSmokeTest {
                 .andExpect(jsonPath("$.data.credentialJson").doesNotExist())
                 .andReturn();
         long id = objectMapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
-        mockMvc.perform(get("/admin/payment-configs/" + id).header("Authorization", authorization))
+        mockMvc.perform(get("/admin/api/payment-configs/" + id).header("Authorization", authorization))
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.id").value(id))
                 .andExpect(jsonPath("$.data.payChannel").value("ALIPAY"));
 
-        MvcResult audit = mockMvc.perform(get("/admin/logs/admin-operations")
+        MvcResult audit = mockMvc.perform(get("/admin/api/logs/admin-operations")
                         .header("Authorization", authorization))
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.content[1].requestUri").value("/admin/payment-configs"))
+                .andExpect(jsonPath("$.data.content[1].requestUri").value("/admin/api/payment-configs"))
                 .andExpect(jsonPath("$.data.content[1].requestMethod").value("POST"))
                 .andReturn();
         String auditResponse = audit.getResponse().getContentAsString();
@@ -105,7 +209,7 @@ public class AdminApiSmokeTest {
                 .put("merchantId", "updated-merchant")
                 .put("mergeCredentials", true)
                 .put("credentialJson", credentialPatch).toString();
-        mockMvc.perform(put("/admin/payment-configs/" + id)
+        mockMvc.perform(put("/admin/api/payment-configs/" + id)
                         .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updated))
@@ -128,7 +232,7 @@ public class AdminApiSmokeTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/console/"));
 
-        MvcResult loginResult = mockMvc.perform(post("/admin/auth/login")
+        MvcResult loginResult = mockMvc.perform(post("/admin/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"))
                 .andExpect(status().isOk())
@@ -137,10 +241,12 @@ public class AdminApiSmokeTest {
                 .andReturn();
 
         JsonNode loginBody = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        org.junit.jupiter.api.Assertions.assertTrue(loginBody.path("data").path("defaultPasswordWarning").asBoolean());
+        org.junit.jupiter.api.Assertions.assertFalse(loginBody.path("data").path("mustChangePassword").asBoolean());
         String token = loginBody.path("data").path("token").asText();
         Long currentAdminId = loginBody.path("data").path("adminId").asLong();
 
-        MvcResult createdAdminResult = mockMvc.perform(post("/admin/admin-users")
+        MvcResult createdAdminResult = mockMvc.perform(post("/admin/api/admin-users")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"operator\",\"password\":\"operator123\",\"displayName\":\"运营\"}"))
@@ -152,21 +258,22 @@ public class AdminApiSmokeTest {
         Long operatorId = objectMapper.readTree(createdAdminResult.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        mockMvc.perform(post("/admin/admin-users/" + operatorId + "/reset-password")
+        mockMvc.perform(post("/admin/api/admin-users/" + operatorId + "/reset-password")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"newPassword\":\"newOperator123\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
 
-        mockMvc.perform(post("/admin/auth/login")
+        mockMvc.perform(post("/admin/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"operator\",\"password\":\"newOperator123\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.defaultPasswordWarning").value(false))
                 .andExpect(jsonPath("$.data.token").isNotEmpty());
 
-        MvcResult operationLogResult = mockMvc.perform(get("/admin/logs/admin-operations")
+        MvcResult operationLogResult = mockMvc.perform(get("/admin/api/logs/admin-operations")
                         .header("Authorization", "Bearer " + token)
                         .param("size", "100"))
                 .andExpect(status().isOk())
@@ -176,14 +283,14 @@ public class AdminApiSmokeTest {
         assertFalse(operationLogBody.contains("operator123"));
         assertFalse(operationLogBody.contains("newOperator123"));
 
-        mockMvc.perform(patch("/admin/admin-users/" + currentAdminId + "/status")
+        mockMvc.perform(patch("/admin/api/admin-users/" + currentAdminId + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"DISABLED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(409));
 
-        mockMvc.perform(post("/admin/apps")
+        mockMvc.perform(post("/admin/api/apps")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"smoke-standard-app\",\"appName\":\"烟测标准 APP\",\"appType\":\"STANDARD\",\"needMobileLogin\":true,\"needDeviceVip\":false}"))
@@ -200,7 +307,7 @@ public class AdminApiSmokeTest {
         Long userId = objectMapper.readTree(appLoginResult.getResponse().getContentAsString())
                 .path("data").path("userId").asLong();
 
-        MvcResult bindingResult = mockMvc.perform(get("/admin/user-bindings")
+        MvcResult bindingResult = mockMvc.perform(get("/admin/api/user-bindings")
                         .header("Authorization", "Bearer " + token)
                         .param("appId", "smoke-standard-app")
                         .param("userId", String.valueOf(userId)))
@@ -211,7 +318,7 @@ public class AdminApiSmokeTest {
         Long bindingId = objectMapper.readTree(bindingResult.getResponse().getContentAsString())
                 .path("data").path("content").get(0).path("id").asLong();
 
-        mockMvc.perform(patch("/admin/user-bindings/" + bindingId + "/status")
+        mockMvc.perform(patch("/admin/api/user-bindings/" + bindingId + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"DISABLED\"}"))
@@ -219,7 +326,7 @@ public class AdminApiSmokeTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.status").value("DISABLED"));
 
-        mockMvc.perform(patch("/admin/user-bindings/" + bindingId + "/status")
+        mockMvc.perform(patch("/admin/api/user-bindings/" + bindingId + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"ENABLED\"}"))
@@ -236,7 +343,7 @@ public class AdminApiSmokeTest {
         Long standardDeviceId = objectMapper.readTree(standardDeviceResult.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        mockMvc.perform(post("/admin/devices/" + standardDeviceId + "/bind-user")
+        mockMvc.perform(post("/admin/api/devices/" + standardDeviceId + "/bind-user")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userId\":" + userId + "}"))
@@ -245,7 +352,7 @@ public class AdminApiSmokeTest {
                 .andExpect(jsonPath("$.data.userId").value(userId))
                 .andExpect(jsonPath("$.data.bindStatus").value("BOUND"));
 
-        mockMvc.perform(post("/admin/apps")
+        mockMvc.perform(post("/admin/api/apps")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"smoke-device-app\",\"appName\":\"烟测设备 APP\",\"appType\":\"DEVICE_ONLY\",\"needMobileLogin\":false,\"needDeviceVip\":true}"))
@@ -254,7 +361,7 @@ public class AdminApiSmokeTest {
                 .andExpect(jsonPath("$.data.appId").value("smoke-device-app"))
                 .andExpect(jsonPath("$.data.appSecret").isNotEmpty());
 
-        MvcResult paymentConfigResult = mockMvc.perform(post("/admin/payment-configs")
+        MvcResult paymentConfigResult = mockMvc.perform(post("/admin/api/payment-configs")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"smoke-device-app\",\"payChannel\":\"AGGREGATE\",\"providerCode\":\"mock-aggregate\",\"merchantId\":\"MCH-001\",\"channelAppId\":\"APP-001\",\"notifyUrl\":\"https://example.com/pay/notify\",\"configJson\":\"{\\\"mode\\\":\\\"test\\\"}\",\"credentialJson\":\"{\\\"privateKey\\\":\\\"secret-key\\\"}\"}"))
@@ -267,7 +374,7 @@ public class AdminApiSmokeTest {
         Long paymentConfigId = objectMapper.readTree(paymentConfigResult.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        MvcResult paymentConfigLogResult = mockMvc.perform(get("/admin/logs/admin-operations")
+        MvcResult paymentConfigLogResult = mockMvc.perform(get("/admin/api/logs/admin-operations")
                         .header("Authorization", "Bearer " + token)
                         .param("size", "100"))
                 .andExpect(status().isOk())
@@ -275,7 +382,7 @@ public class AdminApiSmokeTest {
                 .andReturn();
         assertFalse(paymentConfigLogResult.getResponse().getContentAsString().contains("secret-key"));
 
-        MvcResult packageResult = mockMvc.perform(post("/admin/packages")
+        MvcResult packageResult = mockMvc.perform(post("/admin/api/packages")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appId\":\"smoke-device-app\",\"packageName\":\"月度会员\",\"packageType\":\"MEMBERSHIP\",\"priceCents\":990,\"durationDays\":30,\"benefitsText\":\"VIP\"}"))
@@ -296,7 +403,7 @@ public class AdminApiSmokeTest {
         Long deviceId = objectMapper.readTree(deviceResult.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        mockMvc.perform(patch("/admin/payment-configs/" + paymentConfigId + "/status")
+        mockMvc.perform(patch("/admin/api/payment-configs/" + paymentConfigId + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"DISABLED\"}"))
@@ -310,7 +417,7 @@ public class AdminApiSmokeTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(409));
 
-        mockMvc.perform(patch("/admin/payment-configs/" + paymentConfigId + "/status")
+        mockMvc.perform(patch("/admin/api/payment-configs/" + paymentConfigId + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"ENABLED\"}"))
@@ -344,7 +451,7 @@ public class AdminApiSmokeTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.active").value(true));
 
-        MvcResult orderListResult = mockMvc.perform(get("/admin/orders")
+        MvcResult orderListResult = mockMvc.perform(get("/admin/api/orders")
                         .header("Authorization", "Bearer " + token)
                         .param("appId", "smoke-device-app")
                         .param("size", "20"))
@@ -354,7 +461,7 @@ public class AdminApiSmokeTest {
         Long orderId = objectMapper.readTree(orderListResult.getResponse().getContentAsString())
                 .path("data").path("content").get(0).path("id").asLong();
 
-        MvcResult refundResult = mockMvc.perform(post("/admin/refunds")
+        MvcResult refundResult = mockMvc.perform(post("/admin/api/refunds")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":" + orderId + ",\"amountCents\":100,\"reason\":\"smoke\"}"))
@@ -364,14 +471,14 @@ public class AdminApiSmokeTest {
         Long refundId = objectMapper.readTree(refundResult.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        mockMvc.perform(post("/admin/refunds/" + refundId + "/mark-success")
+        mockMvc.perform(post("/admin/api/refunds/" + refundId + "/mark-success")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channelRefundNo\":\"RF-SMOKE-001\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
 
-        mockMvc.perform(post("/admin/refunds/" + refundId + "/mark-success")
+        mockMvc.perform(post("/admin/api/refunds/" + refundId + "/mark-success")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channelRefundNo\":\"RF-SMOKE-002\"}"))

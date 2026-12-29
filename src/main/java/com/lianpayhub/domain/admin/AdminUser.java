@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.admin;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
@@ -26,6 +26,22 @@ public class AdminUser extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private AdminUserStatus status = AdminUserStatus.ENABLED;
+
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "admin_role", length = 32)
+    private AdminRole role = AdminRole.BACKEND_ADMIN;
+
+    @Column(name = "admin_permissions", length = 2048)
+    private String permissionGrants;
+
+    public java.util.Set<String> getPermissions() { return AdminPermissions.decode(role, permissionGrants); }
+
+    public void changePermissions(java.util.Set<String> permissions) {
+        String next = AdminPermissions.encode(role, permissions);
+        if (!java.util.Objects.equals(next, permissionGrants)) passwordVersion++;
+        permissionGrants = next;
+    }
 
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
@@ -56,6 +72,7 @@ public class AdminUser extends BaseEntity {
         return username;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -83,6 +100,14 @@ public class AdminUser extends BaseEntity {
 
     public Integer getPasswordVersion() {
         return passwordVersion;
+    }
+
+    public AdminRole getRole() { return role; }
+
+    public void changeAccount(String username, AdminRole role) {
+        if (!this.username.equals(username) || this.role != role) passwordVersion++;
+        this.username = username;
+        this.role = role;
     }
 
     public void changeDisplayName(String displayName) {

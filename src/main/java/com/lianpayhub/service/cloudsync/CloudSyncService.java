@@ -3,6 +3,7 @@ package com.lianpayhub.service.cloudsync;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.config.StorageProperties;
+import com.lianpayhub.service.security.JwtService;
 import com.lianpayhub.domain.storage.UserFile;
 import com.lianpayhub.domain.storage.UserStorageQuota;
 import com.lianpayhub.domain.storage.UserStorageQuotaId;
@@ -38,6 +39,7 @@ public class CloudSyncService {
     private final StorageService storageService;
     private final FileValidator fileValidator;
     private final StorageProperties props;
+    private final JwtService jwt;
     private final com.lianpayhub.repository.UserInfoRepository accounts;
 
     // 简单内存速率限制：key = "userId:appId"，value = 本分钟上传次数
@@ -48,7 +50,8 @@ public class CloudSyncService {
                             UserStorageQuotaRepository quotaRepo,
                             StorageService storageService,
                             FileValidator fileValidator,
-                            StorageProperties props, com.lianpayhub.repository.UserInfoRepository accounts) {
+                            StorageProperties props, com.lianpayhub.repository.UserInfoRepository accounts, JwtService jwt) {
+        this.jwt = jwt;
         this.fileRepo = fileRepo;
         this.quotaRepo = quotaRepo;
         this.storageService = storageService;
@@ -133,6 +136,9 @@ public class CloudSyncService {
         UserFile file = loadOwnedFile(userId, appId, fileId);
         if (file.isDeleted()) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "文件不存在");
+        }
+        if ("local".equalsIgnoreCase(props.getBackend())) {
+            return "/files/private/" + fileId + "?ticket=" + jwt.issueSyncDownload(fileId, file.getVersion(), DOWNLOAD_URL_TTL);
         }
         return storageService.getDownloadUrl(file.getStorageKey(), DOWNLOAD_URL_TTL);
     }

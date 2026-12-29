@@ -52,7 +52,7 @@ APP 层只负责“业务策略”和“覆盖关系”：
 当前实现已新增通用 APP 覆盖层：
 
 - 表：`app_platform_policy`
-- 管理接口：`GET /admin/app-platform-policies`、`POST /admin/app-platform-policies`
+- 管理接口：`GET /admin/api/app-platform-policies`、`POST /admin/api/app-platform-policies`
 - 支持分类：`AI`、`PAYMENT`、`SMS`、`EMAIL`、`CAPTCHA`
 - 统一字段：`appId`、`category`、`enabled`、`providerCode`、`configJson`、`credentialJson`、`policyJson`
 
@@ -64,7 +64,7 @@ APP 层只负责“业务策略”和“覆盖关系”：
 - 短信验证码：读取 `SMS.enabled/providerCode/policyJson.cooldownSeconds/expireMinutes`。
 - 独立验证码：`POST /api/captcha/challenge`、`POST /api/captcha/verify`，读取 `CAPTCHA.policyJson.ttlSeconds/length/maxAttempts/debugReturnCode`。
 - 搜索平台：`search_platform_config`，用于博查等第三方检索服务的统一配置。
-- 统一业务搜索：`GET /api/search`、`GET /admin/platform-search`，用于本系统数据检索，和第三方搜索平台配置分离。
+- 统一业务搜索：`GET /api/search`、`GET /admin/api/platform-search`，用于本系统数据检索，和第三方搜索平台配置分离。
 
 现有 provider 表继续作为平台层凭据来源：`ai_provider_config`、`app_ai_provider_setting`、`payment_channel_config`、`notification_channel_config`、`search_platform_config`。`app_platform_policy` 只表达 APP 覆盖和策略，不替代 provider 凭据表。
 

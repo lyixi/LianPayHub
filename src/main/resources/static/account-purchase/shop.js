@@ -75,7 +75,7 @@ async function previewCatalog() {
   query.delete('productId');
   query.delete('pageId');
   query.set('storefront', 'true');
-  const response = await fetch('/admin/account-purchase/preview?' + query, {
+  const response = await fetch('/admin/api/account-purchase/preview?' + query, {
     cache: 'no-store',
     headers: {Authorization: 'Bearer ' + (localStorage.getItem('lph_token') || '')}
   });

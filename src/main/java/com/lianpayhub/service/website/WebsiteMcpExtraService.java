@@ -5,7 +5,7 @@ import com.lianpayhub.repository.WebsiteMediaRepository;
 import com.lianpayhub.domain.website.WebsiteSiteSettings;
 import com.lianpayhub.domain.website.WebsiteRedirect;
 import java.util.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -101,7 +101,7 @@ public class WebsiteMcpExtraService {
     public static int pageSize(Map<String,Object> a){return a.containsKey("size")?((Number)a.get("size")).intValue():20;}
     public static <T> List<T> slice(List<T> source,Map<String,Object> args){int from=Math.min(source.size(),pageNumber(args)*pageSize(args));return source.subList(from,Math.min(source.size(),from+pageSize(args)));}
     public static Map<String,Object> page(){return m("page",m("type","integer","minimum",0,"maximum",10000),"size",m("type","integer","minimum",1,"maximum",100));}
-    public static Map<String,Object> siteProperties(){Map<String,Object> p=new LinkedHashMap<String,Object>();for(java.lang.reflect.Field f:WebsiteSiteSettings.class.getDeclaredFields())if(f.getType()==String.class){Map<String,Object> property=s(siteFieldDescription(f.getName()));javax.persistence.Column column=f.getAnnotation(javax.persistence.Column.class);if(column!=null&&column.columnDefinition().isEmpty())property.put("maxLength",column.length());p.put(f.getName(),property);};return p;}
+    public static Map<String,Object> siteProperties(){Map<String,Object> p=new LinkedHashMap<String,Object>();for(java.lang.reflect.Field f:WebsiteSiteSettings.class.getDeclaredFields())if(f.getType()==String.class){Map<String,Object> property=s(siteFieldDescription(f.getName()));jakarta.persistence.Column column=f.getAnnotation(jakarta.persistence.Column.class);if(column!=null&&column.columnDefinition().isEmpty())property.put("maxLength",column.length());p.put(f.getName(),property);};return p;}
     private static String siteFieldDescription(String name) {
         if("navigationJson".equals(name)||"footerLinksJson".equals(name))return "Ordered JSON string array of {label,url}, max 20 items. Use site-relative or HTTP(S) URLs; [] clears navigation.";
         if(java.util.Arrays.asList("logoUrl","faviconUrl","socialImageUrl").contains(name))return "Optional site image: upload media first, then use returned relative URL. Empty string removes it; referenced media is protected from deletion.";

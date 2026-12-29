@@ -2,16 +2,18 @@ package com.lianpayhub.security;
 
 import com.lianpayhub.service.security.JwtService;
 import com.lianpayhub.repository.UserInfoRepository;
+import com.lianpayhub.repository.UserAppBindingRepository;
+import com.lianpayhub.domain.user.BindingStatus;
 import com.lianpayhub.repository.DeviceInfoRepository;
 import com.lianpayhub.domain.device.DeviceBindStatus;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import java.io.IOException;
 import java.util.Collections;
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -29,9 +31,11 @@ public class AppUserJwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserInfoRepository userInfoRepository;
     private final DeviceInfoRepository deviceInfoRepository;
+    private final UserAppBindingRepository bindings;
 
     public AppUserJwtAuthenticationFilter(JwtService jwtService, UserInfoRepository userInfoRepository,
-                                          DeviceInfoRepository deviceInfoRepository) {
+                                          DeviceInfoRepository deviceInfoRepository, UserAppBindingRepository bindings) {
+        this.bindings = bindings;
         this.jwtService = jwtService;
         this.userInfoRepository = userInfoRepository;
         this.deviceInfoRepository = deviceInfoRepository;
@@ -39,8 +43,8 @@ public class AppUserJwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/")
-                && !"/v1/models".equals(request.getRequestURI());
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return !path.startsWith("/api/") && !"/v1/models".equals(path);
     }
 
     @Override
@@ -75,6 +79,10 @@ public class AppUserJwtAuthenticationFilter extends OncePerRequestFilter {
             Long tokenVersion = tokenVersionNumber == null ? null : tokenVersionNumber.longValue();
             if (!isTokenVersionValid(userId, tokenVersion)) {
                 log.info("APP 用户 JWT 拒绝：tokenVersion 不匹配 userId={} appId={}", userId, appId);
+                return;
+            }
+            if (!StringUtils.hasText(appId) || !bindings.findByUserIdAndAppId(userId, appId)
+                    .map(binding -> binding.getStatus() == BindingStatus.ENABLED).orElse(false)) {
                 return;
             }
             if (!isDeviceAllowed(appId, deviceCode)) {

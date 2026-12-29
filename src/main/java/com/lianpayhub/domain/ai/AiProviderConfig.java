@@ -2,7 +2,7 @@ package com.lianpayhub.domain.ai;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ai_provider_config", indexes = {
@@ -26,11 +26,11 @@ public class AiProviderConfig extends BaseEntity {
     private String consoleBaseUrl;
 
     @Lob
-    @Column(name = "config_json")
+    @Column(name = "config_json", columnDefinition = "LONGTEXT")
     private String configJson;
 
     @Lob
-    @Column(name = "credential_json")
+    @Column(name = "credential_json", columnDefinition = "LONGTEXT")
     private String credentialJson;
 
     @Column(name = "enabled", nullable = false)

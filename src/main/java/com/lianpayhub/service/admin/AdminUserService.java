@@ -1,5 +1,6 @@
 package com.lianpayhub.service.admin;
 
+import com.lianpayhub.domain.admin.AdminRole;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.admin.AdminUser;
@@ -39,7 +40,7 @@ public class AdminUserService {
     }
 
     @Transactional
-    public AdminUserResult create(String username, String password, String displayName) {
+    public AdminUserResult create(String username, String password, String displayName, AdminRole role, java.util.Set<String> permissions) {
         String normalizedUsername = normalizeUsername(username);
         if (adminUserRepository.existsByUsername(normalizedUsername)) {
             throw new BusinessException(ErrorCode.CONFLICT, "管理员用户名已存在");
@@ -50,12 +51,29 @@ public class AdminUserService {
                 passwordEncoder.encode(password),
                 normalizeDisplayName(displayName, normalizedUsername)
         );
+        if (role != null) adminUser.changeAccount(normalizedUsername, role);
+        adminUser.changePermissions(permissions);
         return new AdminUserResult(adminUserRepository.save(adminUser));
     }
 
     @Transactional
-    public AdminUserResult updateDisplayName(Long id, String displayName) {
-        AdminUser adminUser = requireAdmin(id);
+    public AdminUserResult update(Long operatorId, Long id, String username, String displayName, AdminRole role, java.util.Set<String> permissions) {
+        // Serialize demotions with account disabling, even if two owners edit each other.
+        if (role != null && role != AdminRole.SUPER_ADMIN) {
+            requireAnotherOwner(id);
+        }
+        AdminUser adminUser = requireAdminForUpdate(id);
+        String name = username == null ? adminUser.getUsername() : normalizeUsername(username);
+        AdminRole nextRole = role == null ? adminUser.getRole() : role;
+        if (id.equals(operatorId) && nextRole != AdminRole.SUPER_ADMIN) {
+            throw new BusinessException(ErrorCode.CONFLICT, "不能降低自己的权限，请由另一位超级管理员调整");
+        }
+        adminUserRepository.findByUsername(name).filter(other -> !id.equals(other.getId())).ifPresent(other -> {
+            throw new BusinessException(ErrorCode.CONFLICT, "管理员用户名已存在");
+        });
+        boolean roleChanged = adminUser.getRole() != nextRole;
+        adminUser.changeAccount(name, nextRole);
+        if (roleChanged || permissions != null) adminUser.changePermissions(permissions);
         adminUser.changeDisplayName(normalizeDisplayName(displayName, adminUser.getUsername()));
         return new AdminUserResult(adminUserRepository.save(adminUser));
     }
@@ -65,12 +83,8 @@ public class AdminUserService {
         if (operatorAdminId != null && operatorAdminId.equals(id) && status == AdminUserStatus.DISABLED) {
             throw new BusinessException(ErrorCode.CONFLICT, "不能停用当前登录管理员");
         }
-        java.util.List<AdminUser> enabled = status == AdminUserStatus.DISABLED
-                ? adminUserRepository.findByStatusOrderById(AdminUserStatus.ENABLED) : java.util.Collections.emptyList();
+        if (status == AdminUserStatus.DISABLED) requireAnotherOwner(id);
         AdminUser adminUser = requireAdminForUpdate(id);
-        if (status == AdminUserStatus.DISABLED && adminUser.isEnabled() && enabled.size() <= 1) {
-            throw new BusinessException(ErrorCode.CONFLICT, "至少需要保留一个启用管理员");
-        }
         adminUser.changeStatus(status);
         return new AdminUserResult(adminUserRepository.save(adminUser));
     }
@@ -83,7 +97,10 @@ public class AdminUserService {
     }
 
     @Transactional
-    public AdminUserResult resetPassword(Long id, String newPassword) {
+    public AdminUserResult resetPassword(Long operatorId, Long id, String newPassword) {
+        if (id.equals(operatorId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "修改自己的密码必须提供原密码");
+        }
         passwordPolicy.validate(newPassword);
         AdminUser adminUser = requireAdminForUpdate(id);
         adminUser.resetPassword(passwordEncoder.encode(newPassword));
@@ -101,6 +118,14 @@ public class AdminUserService {
         adminUserRepository.save(adminUser);
     }
 
+    private void requireAnotherOwner(Long id) {
+        boolean anotherOwner = adminUserRepository.findByStatusOrderById(AdminUserStatus.ENABLED).stream()
+                .anyMatch(user -> !id.equals(user.getId()) && user.getRole() == AdminRole.SUPER_ADMIN);
+        if (!anotherOwner) {
+            throw new BusinessException(ErrorCode.CONFLICT, "至少需要保留一个启用的超级管理员");
+        }
+    }
+
     private AdminUser requireAdmin(Long id) {
         return adminUserRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "管理员不存在"));
@@ -112,7 +137,11 @@ public class AdminUserService {
     }
 
     private String normalizeUsername(String username) {
-        return username == null ? "" : username.trim();
+        String name = username == null ? "" : username.trim();
+        if (name.isEmpty() || name.length() > 64) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "用户名长度应为 1 至 64 个字符");
+        }
+        return name;
     }
 
     private String normalizeDisplayName(String displayName, String fallback) {

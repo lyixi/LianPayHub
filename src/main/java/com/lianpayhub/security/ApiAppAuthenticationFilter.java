@@ -11,19 +11,22 @@ import com.lianpayhub.service.security.ApiSignatureService;
 import com.lianpayhub.service.security.AppSecretService;
 import com.lianpayhub.service.security.NonceCacheService;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
 
 @Component
 public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
 
+    public static final String RESOLVED_APP_ID = ApiAppAuthenticationFilter.class.getName() + ".appId";
     public static final String HEADER_APP_ID = "X-App-Id";
     public static final String HEADER_APP_SECRET = "X-App-Secret";
     public static final String HEADER_TIMESTAMP = "X-App-Timestamp";
@@ -54,16 +57,20 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !Boolean.TRUE.equals(securityProperties.getApiAuthEnabled())
-                || (!request.getRequestURI().startsWith("/api/")
-                    && !"/v1/models".equals(request.getRequestURI()))
+                || (!path(request).startsWith("/api/")
+                    && !"/v1/models".equals(path(request)))
                 || isPublicWebsiteRequest(request)
                 || isPublicModelRequest(request)
                 || isRefreshTokenAuthRequest(request)
-                || request.getRequestURI().startsWith("/api/payment/notify/");
+                || path(request).startsWith("/api/payment/notify/");
+    }
+
+    private String path(HttpServletRequest request) {
+        return request.getRequestURI().substring(request.getContextPath().length());
     }
 
     private boolean isPublicWebsiteRequest(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        String uri = path(request);
         String method = request.getMethod();
         if ("GET".equalsIgnoreCase(method)) {
             return "/api/site/v1/site".equals(uri)
@@ -78,13 +85,13 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isPublicModelRequest(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        String uri = path(request);
         return "GET".equalsIgnoreCase(request.getMethod())
                 && ("/api/ai/models".equals(uri) || "/api/ai/platforms".equals(uri) || "/v1/models".equals(uri));
     }
 
     private boolean isRefreshTokenAuthRequest(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        String uri = path(request);
         return "/api/auth/refresh".equals(uri) || "/api/auth/logout".equals(uri);
     }
 
@@ -93,8 +100,15 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         HttpServletRequest requestToUse = request;
         String appId = resolveAppId(request);
-        if (isBlank(appId) && canHaveJsonBody(request)) {
-            CachedBodyHttpServletRequest wrapped = new CachedBodyHttpServletRequest(request);
+        if (isBlank(appId) && canHaveJsonBody(request) && request.getContentType() != null
+                && request.getContentType().toLowerCase(java.util.Locale.ROOT).contains("json")) {
+            CachedBodyHttpServletRequest wrapped;
+            try {
+                wrapped = new CachedBodyHttpServletRequest(request, 2 * 1024 * 1024);
+            } catch (CachedBodyHttpServletRequest.BodyTooLargeException tooLarge) {
+                writeError(response, 413, "大请求请通过 X-App-Id 指定应用");
+                return;
+            }
             requestToUse = wrapped;
             appId = resolveAppIdFromBody(wrapped);
         }
@@ -108,15 +122,21 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
             writeError(response, 401, "APP 不存在或已停用");
             return;
         }
-        if (isDeviceOnlyPublicRequest(requestToUse, appInfo)) {
-            filterChain.doFilter(requestToUse, response);
-            return;
-        }
-        if (!authenticate(requestToUse, appInfo)) {
+        if (!isDeviceOnlyPublicRequest(requestToUse, appInfo) && !authenticate(requestToUse, appInfo)) {
             writeError(response, 401, "APP 鉴权失败");
             return;
         }
 
+        String[] parameters = request.getParameterValues("appId");
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (!appInfo.getAppId().equals(appId)
+                || (parameters != null && (parameters.length != 1 || !appId.equals(parameters[0])))
+                || (auth != null && auth.getPrincipal() instanceof AppUserPrincipal
+                && !appId.equals(((AppUserPrincipal) auth.getPrincipal()).getAppId()))) {
+            writeError(response, 403, "请求与应用身份不匹配");
+            return;
+        }
+        requestToUse.setAttribute(RESOLVED_APP_ID, appId);
         filterChain.doFilter(requestToUse, response);
     }
 
@@ -154,8 +174,8 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
         if (appInfo.getAppType() != AppType.DEVICE_ONLY) {
             return false;
         }
-        String uri = request.getRequestURI();
-        return uri.startsWith("/api/device/")
+        String uri = path(request);
+        return "/api/device/register".equals(uri) || "/api/device/launch".equals(uri)
                 || "/api/member/status".equals(uri)
                 || "/api/payment/create-order".equals(uri);
     }
@@ -216,7 +236,7 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private void writeError(HttpServletResponse response, int code, String message) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setStatus(code);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write("{\"code\":" + code + ",\"message\":\"" + message + "\",\"data\":null}");

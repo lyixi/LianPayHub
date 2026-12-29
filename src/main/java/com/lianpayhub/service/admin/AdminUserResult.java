@@ -1,11 +1,15 @@
 package com.lianpayhub.service.admin;
 
+import com.lianpayhub.domain.admin.AdminRole;
 import com.lianpayhub.domain.admin.AdminUser;
 import com.lianpayhub.domain.admin.AdminUserStatus;
 import java.time.LocalDateTime;
 
 public class AdminUserResult {
     private final Long id;
+    private final AdminRole role;
+    private final java.util.Set<String> permissions;
+    public java.util.Set<String> getPermissions() { return permissions; }
     private final String username;
     private final String displayName;
     private final AdminUserStatus status;
@@ -16,6 +20,8 @@ public class AdminUserResult {
     private final int failedPasswordAttempts;
 
     public AdminUserResult(AdminUser adminUser) {
+        this.permissions = adminUser.getPermissions();
+        this.role = adminUser.getRole();
         this.id = adminUser.getId();
         this.username = adminUser.getUsername();
         this.displayName = adminUser.getDisplayName();
@@ -27,6 +33,7 @@ public class AdminUserResult {
         this.failedPasswordAttempts = adminUser.getFailedPasswordAttempts();
     }
 
+    public AdminRole getRole() { return role; }
     public Long getId() { return id; }
     public String getUsername() { return username; }
     public String getDisplayName() { return displayName; }

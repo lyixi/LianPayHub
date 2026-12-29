@@ -2,7 +2,7 @@ package com.lianpayhub.domain.ai;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ai_point_purchase_batch",

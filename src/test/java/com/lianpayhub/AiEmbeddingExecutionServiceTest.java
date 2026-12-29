@@ -51,7 +51,7 @@ class AiEmbeddingExecutionServiceTest {
         upstream.put("usage", Collections.singletonMap("prompt_tokens", 2));
         upstream.put("_billing", Collections.singletonMap("pointsCharged", 1));
         when(adapter.embed(eq(7L), eq("app-a"), eq(platform), anyMap(), eq("request-1"))).thenReturn(upstream);
-        when(points.balance(7L)).thenReturn(new java.math.BigDecimal("99"));
+        when(points.balance(7L, "app-a")).thenReturn(new java.math.BigDecimal("99"));
 
         AiEmbeddingResult result = service.execute(7L, "request-1", request);
         assertEquals(42L, result.getPlatformId());

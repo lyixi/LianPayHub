@@ -1,6 +1,6 @@
 package com.lianpayhub.domain.storage;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 /**
  * 每个 (user, app) 独立的存储配额记录。

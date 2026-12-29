@@ -43,13 +43,20 @@ public class MySqlTestDatabase implements ApplicationContextInitializer<Configur
         if (productionMigrations && preMigrateVersion != null)
             Flyway.configure().dataSource(testUrl, username, password)
                     .locations("classpath:db/migration").target(preMigrateVersion).load().migrate();
+        String legacyVersion = env.getProperty("lianpayhub.test.legacy-version");
+        if (productionMigrations && legacyVersion != null) {
+            // Model the reviewed legacy schema, without registering it in the real history table.
+            Flyway.configure().dataSource(testUrl, username, password)
+                    .table("fixture_history").target(legacyVersion).load().migrate();
+            Flyway.configure().dataSource(testUrl, username, password)
+                    .baselineVersion(legacyVersion).load().baseline();
+        }
         TestPropertyValues.of(
                 "spring.datasource.url=" + testUrl,
                 "spring.datasource.username=" + username,
                 "spring.datasource.password=" + password,
                 "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
                 "spring.jpa.hibernate.ddl-auto=" + (productionMigrations ? "validate" : "create-drop"),
-                "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL57Dialect",
                 "spring.flyway.enabled=" + productionMigrations,
                 "spring.flyway.baseline-on-migrate=false",
                 "lianpayhub.admin.force-default-password-change=false",

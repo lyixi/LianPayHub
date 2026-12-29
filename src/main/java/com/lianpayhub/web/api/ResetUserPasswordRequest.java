@@ -1,9 +1,10 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Pattern;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 
-public class ResetUserPasswordRequest {
+public class ResetUserPasswordRequest implements AppScopedRequest {
     @NotBlank private String appId;
     @NotBlank @Pattern(regexp = "^1\\d{10}$", message = "手机号格式不正确") private String mobile;
     @NotBlank private String code;

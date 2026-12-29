@@ -36,11 +36,11 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
     int claimShopReconciliation(@Param("id") Long id, @Param("now") LocalDateTime now,
                                 @Param("retryBefore") LocalDateTime retryBefore);
 
-    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PaymentOrder o where o.id = ?1")
     Optional<PaymentOrder> lockById(Long id);
 
-    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PaymentOrder o where o.orderNo = ?1")
     Optional<PaymentOrder> lockByOrderNo(String orderNo);
 
@@ -110,7 +110,7 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
 
     List<PaymentOrder> findTop10ByAppIdOrderByIdDesc(String appId);
     List<PaymentOrder> findTop10ByDeviceIdOrderByIdDesc(Long deviceId);
-    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<PaymentOrder> findTop100ByPayStatusAndExpireAtBeforeAndManualPaymentReportedAtIsNullOrderByExpireAtAsc(
             PayStatus payStatus, LocalDateTime expireAt);
     long countByAppId(String appId);

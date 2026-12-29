@@ -2,7 +2,7 @@ package com.lianpayhub.domain.website;
 
 import com.lianpayhub.domain.BaseEntity;
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "website_article", indexes = {@Index(name = "uk_website_article_slug", columnList = "slug", unique = true), @Index(name = "idx_website_article_category_status", columnList = "category,status")})

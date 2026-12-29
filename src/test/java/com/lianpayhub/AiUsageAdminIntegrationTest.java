@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,7 +75,7 @@ class AiUsageAdminIntegrationTest {
         assertThrows(BusinessException.class, () -> service.list(null, null, null, 0, 101));
     }
     @Test void anonymousRequestsCannotReadUsage() throws Exception {
-        int status = mvc.perform(get("/admin/ai-usage")).andReturn().getResponse().getStatus();
+        int status = mvc.perform(get("/admin/api/ai-usage")).andReturn().getResponse().getStatus();
         assertTrue(status == 401 || status == 403);
     }
 

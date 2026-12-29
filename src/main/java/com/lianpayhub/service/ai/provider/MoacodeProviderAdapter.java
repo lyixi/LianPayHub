@@ -90,7 +90,7 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "MoaCode 未配置 Base URL");
             base = base.trim().replaceAll("/+$", "").replaceAll("(?i)/v1$", "");
             ResponseEntity<String> response = restTemplate.exchange(base + path.replace("{model}", safeModel),
-                    HttpMethod.POST, new HttpEntity<Map<String, Object>>(body, headers), String.class);
+                    HttpMethod.POST, new HttpEntity<>(objectMapper.writeValueAsBytes(body), headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
             if (jsonObject && responses && root != null && !"completed".equals(root.path("status").asText()))
                 throw new BusinessException(ErrorCode.AI_INVALID_JSON_OUTPUT);
@@ -140,8 +140,8 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
             return new AiChatResult(providerCode(), safeModel, false, content, root.path("id").asText(null), usage);
         } catch (BusinessException ex) { throw ex;
         } catch (HttpStatusCodeException ex) {
-            if (ex.getRawStatusCode() == 429) throw new BusinessException(ErrorCode.AI_RATE_LIMITED);
-            if (ex.getRawStatusCode() == 400 || ex.getRawStatusCode() == 404 || ex.getRawStatusCode() == 401 || ex.getRawStatusCode() == 403)
+            if (ex.getStatusCode().value() == 429) throw new BusinessException(ErrorCode.AI_RATE_LIMITED);
+            if (ex.getStatusCode().value() == 400 || ex.getStatusCode().value() == 404 || ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403)
                 throw new BusinessException(ErrorCode.AI_MODEL_UNAVAILABLE, "MoaCode 模型、协议或凭据不可用");
             throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 调用失败");
         } catch (Exception ex) { throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 调用失败"); }
@@ -183,7 +183,7 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
             body.put("contents", geminiContents(prompt, image));
             body.put("generationConfig", Collections.singletonMap("responseModalities", Arrays.asList("TEXT", "IMAGE")));
             JsonNode root = objectMapper.readTree(restTemplate.exchange(base + path, HttpMethod.POST,
-                    new HttpEntity<>(body, headers), String.class).getBody());
+                    new HttpEntity<>(objectMapper.writeValueAsBytes(body), headers), String.class).getBody());
             JsonNode candidate = root.path("candidates").path(0);
             if ("STOP".equals(candidate.path("finishReason").asText()) && !root.path("promptFeedback").hasNonNull("blockReason")) {
                 for (JsonNode part : candidate.path("content").path("parts")) {
@@ -202,7 +202,7 @@ public class MoacodeProviderAdapter implements AiProviderAdapter {
         } catch (BusinessException ex) {
             throw ex;
         } catch (HttpStatusCodeException ex) {
-            if (ex.getRawStatusCode() == 429) throw new BusinessException(ErrorCode.AI_RATE_LIMITED);
+            if (ex.getStatusCode().value() == 429) throw new BusinessException(ErrorCode.AI_RATE_LIMITED);
             throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 图像调用失败");
         } catch (Exception ex) {
             throw new BusinessException(ErrorCode.SERVER_ERROR, "MoaCode 图像调用失败");

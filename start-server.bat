@@ -7,18 +7,27 @@ title Lyixi-Official
 echo Using the repository configuration. Optional environment variables can override it.
 if not defined SPRING_PROFILES_ACTIVE set "SPRING_PROFILES_ACTIVE=prod"
 if not defined SPRING_DATASOURCE_URL set "SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/lianpayhub?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai"
-if not defined SPRING_DATASOURCE_USERNAME set "SPRING_DATASOURCE_USERNAME=root"
-if not defined SPRING_DATASOURCE_PASSWORD set "SPRING_DATASOURCE_PASSWORD=iwxyiroot"
 
-where java >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Java was not found. Install JDK 8 or newer and add java to PATH.
-    goto failed
+rem Use the website JDK when installed. Otherwise follow the default java on PATH.
+set "JAVA_CMD=D:\DevKits\Java\bin\java.exe"
+if not exist "%JAVA_CMD%" set "JAVA_CMD=java"
+
+rem Keep Maven and the application on the same JDK, regardless of global JAVA_HOME.
+set "JAVA_HOME="
+set "JAVA_SPEC="
+for /f "tokens=1,2,*" %%A in ('%JAVA_CMD% -XshowSettings:properties -version 2^>^&1') do (
+    if "%%A"=="java.home" set "JAVA_HOME=%%C"
+    if "%%A"=="java.specification.version" set "JAVA_SPEC=%%C"
 )
+if not "%JAVA_SPEC%"=="21" goto badjdk
+if not defined JAVA_HOME goto badjdk
+if not exist "%JAVA_HOME%\bin\javac.exe" goto badjdk
+set "PATH=%JAVA_HOME%\bin;%PATH%"
+echo Using website JDK at "%JAVA_HOME%"
 
 where mvn >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Maven was not found. Install Maven 3.8+ and add mvn to PATH.
+    echo [ERROR] Maven was not found. Install Maven 3.6.3+ and add mvn to PATH.
     echo [ERROR] This repository's mvnw.cmd cannot be used because its wrapper files are missing.
     goto failed
 )
@@ -37,12 +46,16 @@ echo.
 echo Starting the production server at http://localhost:8888/
 echo Keep this window open while the server is running. Press Ctrl+C to stop it.
 echo.
-java -jar "target\lianpayhub-server-0.1.0-SNAPSHOT.jar"
+"%JAVA_CMD%" -jar "target\lianpayhub-server-0.1.0-SNAPSHOT.jar"
 if errorlevel 1 goto failed
 echo.
 echo Server stopped.
 pause
 exit /b 0
+
+:badjdk
+echo [ERROR] Install JDK 21 in D:\DevKits\Java or provide JDK 21 as the default java on PATH.
+goto failed
 
 :failed
 echo.

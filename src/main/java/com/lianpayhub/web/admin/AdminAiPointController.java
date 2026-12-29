@@ -1,5 +1,6 @@
 package com.lianpayhub.web.admin;
 
+import com.lianpayhub.security.AdminAccess;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
@@ -11,17 +12,17 @@ import com.lianpayhub.domain.ai.PointBenefits;
 import com.lianpayhub.service.ai.AiPointTransaction;
 import com.lianpayhub.service.ai.AiPointsSummary;
 import java.math.BigDecimal;
-import javax.validation.Valid;
-import javax.validation.constraints.DecimalMin;
-import javax.validation.constraints.Digits;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
-import javax.validation.constraints.Size;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.data.domain.Page;
 
 @RestController
-@RequestMapping("/admin/ai-points")
+@RequestMapping("/admin/api/ai-points")
 public class AdminAiPointController {
     private final AiPointService pointService;
     private final UserInfoRepository users;
@@ -34,22 +35,26 @@ public class AdminAiPointController {
         this.pointBenefits = pointBenefits;
     }
 
+    @AdminAccess("commerce.read")
     @GetMapping("/benefit-defaults")
     public ApiResponse<PointBenefits> benefitDefaults() {
         return ApiResponse.ok(pointBenefits.sharedDefaults());
     }
 
+    @AdminAccess("commerce.update")
     @PutMapping("/benefit-defaults")
     public ApiResponse<PointBenefits> saveBenefitDefaults(@Valid @RequestBody PointBenefits request) {
         return ApiResponse.ok(pointBenefits.saveSharedDefaults(request));
     }
 
+    @AdminAccess("users.read")
     @GetMapping("/users/{userId}")
     public ApiResponse<AiPointsSummary> userPoints(@PathVariable Long userId) {
         if (!users.existsById(userId)) throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
         return ApiResponse.ok(pointService.summary(userId));
     }
 
+    @AdminAccess("users.read")
     @GetMapping("/users/{userId}/transactions")
     public ApiResponse<Page<AiPointTransaction>> userTransactions(@PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -57,6 +62,7 @@ public class AdminAiPointController {
         return ApiResponse.ok(pointService.transactions(userId, page, size));
     }
 
+    @AdminAccess("users.create")
     @PostMapping("/grant")
     public ApiResponse<GrantResult> grant(@Valid @RequestBody GrantRequest request) {
         if (!users.existsById(request.userId)) throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
@@ -66,6 +72,7 @@ public class AdminAiPointController {
         return ApiResponse.ok(new GrantResult(balance));
     }
 
+    @AdminAccess("users.update")
     @PostMapping("/adjust")
     public ApiResponse<GrantResult> adjust(@Valid @RequestBody AdjustRequest request) {
         if (!users.existsById(request.userId)) throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");

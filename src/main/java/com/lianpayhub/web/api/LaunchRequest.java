@@ -1,11 +1,12 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.security.AppScopedRequest;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 @Schema(description = "设备启动上报请求；可在下次启动时补传上次退出数据，用于统计上次使用时长")
-public class LaunchRequest {
+public class LaunchRequest implements AppScopedRequest {
     @Schema(description = "APP 标识", example = "demo-app", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank
     private String appId;

@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.ai;
 
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ai_chat_request", uniqueConstraints = {
@@ -23,7 +23,7 @@ public class AiChatRequestRecord extends BaseEntity {
     private String payloadHash;
     @Column(name = "status", nullable = false, length = 24)
     private String status;
-    @Lob @Column(name = "result_json")
+    @Lob @Column(name = "result_json", columnDefinition = "LONGTEXT")
     private String resultJson;
     @Column(name = "error_code")
     private Integer errorCode;

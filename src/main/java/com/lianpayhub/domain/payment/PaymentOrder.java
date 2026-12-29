@@ -3,7 +3,7 @@ package com.lianpayhub.domain.payment;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
@@ -214,7 +214,7 @@ public class PaymentOrder extends BaseEntity {
     private String channelOrderNo;
 
     @Lob
-    @Column(name = "callback_data")
+    @Column(name = "callback_data", columnDefinition = "LONGTEXT")
     private String callbackData;
 
     @Column(name = "callback_count", nullable = false)

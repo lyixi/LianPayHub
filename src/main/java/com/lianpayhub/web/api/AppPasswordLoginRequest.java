@@ -1,10 +1,11 @@
 package com.lianpayhub.web.api;
 
-import javax.validation.constraints.NotBlank;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "账号密码登录请求")
-public class AppPasswordLoginRequest {
+public class AppPasswordLoginRequest implements AppScopedRequest {
     @Schema(description = "APP 标识", example = "demo-app", required = true)
     @NotBlank
     private String appId;

@@ -273,7 +273,7 @@ async function uploadLegacyAsset(url, product, token, mediaBySource) {
   form.append("title", `${product.name} · ${fileName}`);
   form.append("altText", `${product.name} 产品图片`);
   form.append("description", sourceMarker);
-  const media = await request("/admin/website/media", token, { method: "POST", body: form });
+  const media = await request("/admin/api/website/media", token, { method: "POST", body: form });
   mediaBySource.set(sourceMarker, media);
   return media;
 }
@@ -328,7 +328,7 @@ async function importProduct(product, token, currentProducts, mediaBySource) {
     sortOrder: product.sortOrder
   };
 
-  const saved = await request(existing ? `/admin/website/products/${existing.id}` : "/admin/website/products", token, {
+  const saved = await request(existing ? `/admin/api/website/products/${existing.id}` : "/admin/api/website/products", token, {
     method: existing ? "PUT" : "POST",
     body: JSON.stringify(payload)
   });
@@ -338,18 +338,18 @@ async function importProduct(product, token, currentProducts, mediaBySource) {
 
 async function main() {
   console.log(`连接 ${baseUrl}，开始迁移旧站产品（更新已有产品：${updateExisting ? "是" : "否"}）`);
-  const login = await request("/admin/auth/login", "", { method: "POST", body: JSON.stringify({ username, password }) });
+  const login = await request("/admin/api/auth/login", "", { method: "POST", body: JSON.stringify({ username, password }) });
   const token = login.token;
   const [currentProducts, media] = await Promise.all([
-    request("/admin/website/products", token),
-    request("/admin/website/media", token)
+    request("/admin/api/website/products", token),
+    request("/admin/api/website/media", token)
   ]);
   const mediaBySource = new Map(media.filter((item) => item.description?.startsWith("旧站迁移来源：")).map((item) => [item.description, item]));
 
   const imported = [];
   for (const product of products) imported.push(await importProduct(product, token, currentProducts, mediaBySource));
 
-  const refreshed = await request("/admin/website/products", token);
+  const refreshed = await request("/admin/api/website/products", token);
   console.log(`完成：后台现有 ${refreshed.length} 款产品，本轮处理 ${imported.length} 款。历史迁移产品保持草稿，原有发布状态未改变。`);
 }
 

@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import javax.persistence.LockModeType;
+import jakarta.persistence.LockModeType;
 
 public interface UserConfigVersionRepository extends JpaRepository<UserConfigVersion, Long> {
     Optional<UserConfigVersion> findByUserIdAndAppId(Long userId, String appId);

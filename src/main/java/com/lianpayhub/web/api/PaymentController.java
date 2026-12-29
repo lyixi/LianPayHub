@@ -5,6 +5,8 @@ import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.config.PaymentProperties;
 import com.lianpayhub.domain.payment.PayChannel;
+import com.lianpayhub.domain.payment.PaymentOrder;
+import com.lianpayhub.security.ApiAppAuthenticationFilter;
 import com.lianpayhub.security.AppUserPrincipal;
 import com.lianpayhub.service.security.AppUserAccessService;
 import com.lianpayhub.service.rate.RateLimitService;
@@ -12,7 +14,7 @@ import com.lianpayhub.service.payment.CreateOrderCommand;
 import com.lianpayhub.service.payment.CreateOrderResult;
 import com.lianpayhub.service.payment.PaymentNotifyResult;
 import com.lianpayhub.service.payment.PaymentService;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.time.Duration;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.MediaType;
@@ -42,6 +44,9 @@ public class PaymentController {
         rateLimitService.requireWithinLimit("payment:create:" + request.appId() + ":" + subject,
                 20, Duration.ofMinutes(1));
         appUserAccessService.requireUserAccessWhenNeeded(request.appId(), request.userId(), principal);
+        if (request.deviceId() != null) {
+            appUserAccessService.requireDeviceAccess(request.appId(), request.deviceId(), principal);
+        }
         return ApiResponse.ok(paymentService.createOrder(new CreateOrderCommand(
                 request.appId(),
                 request.userId(),
@@ -63,8 +68,14 @@ public class PaymentController {
     }
 
     @GetMapping("/orders/{orderNo}")
-    public ApiResponse<PublicPaymentOrderResult> order(@PathVariable String orderNo) {
-        return ApiResponse.ok(new PublicPaymentOrderResult(paymentService.publicOrder(orderNo)));
+    public ApiResponse<PublicPaymentOrderResult> order(
+            @PathVariable String orderNo, @AuthenticationPrincipal AppUserPrincipal principal,
+            @RequestHeader(value = "X-Device-Code", required = false) String deviceCode,
+            jakarta.servlet.http.HttpServletRequest request) {
+        PaymentOrder order = paymentService.publicOrder(orderNo);
+        String appId = (String) request.getAttribute(ApiAppAuthenticationFilter.RESOLVED_APP_ID);
+        appUserAccessService.requireOrderAccess(order, appId, principal, deviceCode);
+        return ApiResponse.ok(new PublicPaymentOrderResult(order));
     }
 
     @PostMapping(value = "/notify/{payChannel}", consumes = MediaType.APPLICATION_JSON_VALUE)

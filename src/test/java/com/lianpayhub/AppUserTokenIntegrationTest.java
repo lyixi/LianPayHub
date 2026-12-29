@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -95,7 +95,7 @@ public class AppUserTokenIntegrationTest {
                 .header("Authorization", "Bearer " + token), 401);
         assertCode(requestJson(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"refreshToken\":\"" + refresh + "\"}"), 200), 1401);
-        JsonNode closed = apiOk(requestJson(get("/admin/users/" + userId)
+        JsonNode closed = apiOk(requestJson(get("/admin/api/users/" + userId)
                 .header("Authorization", "Bearer " + admin), 200));
         assertEquals("DELETED", text(closed, "/data/status"));
         assertFalse(mobile.equals(text(closed, "/data/mobile")));
@@ -134,7 +134,7 @@ public class AppUserTokenIntegrationTest {
         assertTrue(catalog.at("/data/manualPaymentInstructions").isMissingNode());
         assertCode(requestJson(post(browserPath + "/orders").header("X-Purchase-Session", token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"planId\":1}"), 200), 1502);
-        apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/admin/account-purchase")
+        apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/admin/api/account-purchase")
                 .header("Authorization", "Bearer " + admin).param("appId", appId).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"vip\":true,\"manualPaymentInstructions\":\"联系收款客服\",\"supportUrl\":\"https://example.test/support\"}"), 200));
         JsonNode configured = apiOk(requestJson(get(browserPath).header("X-Purchase-Session", token), 200));
@@ -239,12 +239,12 @@ public class AppUserTokenIntegrationTest {
         long userId = longValue(login, "/data/userId");
         String token = text(login, "/data/token");
 
-        JsonNode granted = apiOk(requestJson(post("/admin/ai-points/adjust")
+        JsonNode granted = apiOk(requestJson(post("/admin/api/ai-points/adjust")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":" + userId + ",\"deltaPoints\":0.125,\"reason\":\"精度测试\",\"requestKey\":\"decimal-grant-" + userId + "\"}"), 200));
         assertEquals(0, granted.at("/data/balancePoints").decimalValue().compareTo(new java.math.BigDecimal("0.125")));
-        JsonNode deducted = apiOk(requestJson(post("/admin/ai-points/adjust")
+        JsonNode deducted = apiOk(requestJson(post("/admin/api/ai-points/adjust")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":" + userId + ",\"deltaPoints\":-0.025,\"reason\":\"精度测试\",\"requestKey\":\"decimal-debit-" + userId + "\"}"), 200));
@@ -355,14 +355,14 @@ public class AppUserTokenIntegrationTest {
                 .header("X-App-Secret", singleAppSecret)
                 .header("Authorization", "Bearer " + text(isolatedUsernameLogin, "/data/token"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"globaluser\",\"nickname\":\"Local\"}"), 200));
-        JsonNode mergePreview = apiOk(requestJson(get("/admin/apps/" + longValue(appSingle, "/data/id") + "/account-scope/preview")
+        JsonNode mergePreview = apiOk(requestJson(get("/admin/api/apps/" + longValue(appSingle, "/data/id") + "/account-scope/preview")
                 .header("Authorization", "Bearer " + adminToken), 200));
         assertEquals(1, mergePreview.at("/data/conflicts").size());
         assertEquals(1, mergePreview.at("/data/usernameConflicts").size());
         String mergeRequest = "[{\"sourceUserId\":" + isolatedUserId + ",\"targetUserId\":" + firstUserId
                 + ",\"dataPolicy\":\"APP_WINS\"},{\"sourceUserId\":" + isolatedUsernameUserId
                 + ",\"replacementUsername\":\"localglobaluser\"}]";
-        apiOk(requestJson(post("/admin/apps/" + longValue(appSingle, "/data/id") + "/account-scope/merge")
+        apiOk(requestJson(post("/admin/api/apps/" + longValue(appSingle, "/data/id") + "/account-scope/merge")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content(mergeRequest), 200));
         JsonNode mergedLogin = appLogin("user-token-app-single", singleAppSecret, "13800003333");
@@ -379,7 +379,7 @@ public class AppUserTokenIntegrationTest {
                 .header("X-App-Secret", appOneSecret)
                 .header("Authorization", "Bearer " + secondUserToken), 403);
 
-        postCode(createOrderRequest(firstUserId, packageId)
+        requestJson(createOrderRequest(firstUserId, packageId)
                 .header("X-App-Id", "user-token-app-one")
                 .header("X-App-Secret", appOneSecret)
                 .header("Authorization", "Bearer " + otherAppToken), 403);
@@ -389,6 +389,24 @@ public class AppUserTokenIntegrationTest {
                 .header("X-App-Secret", appOneSecret)
                 .header("Authorization", "Bearer " + firstUserToken), 200));
         assertTrue(text(order, "/data/orderNo").startsWith("LFP"));
+
+        String orderPath = "/api/payment/orders/" + text(order, "/data/orderNo");
+        apiOk(requestJson(get(orderPath).header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret).header("Authorization", "Bearer " + firstUserToken), 200));
+        assertCode(requestJson(get(orderPath).header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret).header("Authorization", "Bearer " + secondUserToken), 200), 404);
+        assertCode(requestJson(get(orderPath).header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret), 200), 404);
+        requestJson(get("/api/user/profile").header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret).header("Authorization", "Bearer " + otherAppToken), 403);
+        requestJson(get("/api/user/profile").header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret).header("Authorization", "Bearer " + adminToken), 403);
+        requestJson(get("/admin/api/auth/me").header("Authorization", "Bearer " + firstUserToken), 401);
+        requestJson(get("/api/packages").param("appId", "user-token-app-two")
+                .header("X-App-Id", "user-token-app-one").header("X-App-Secret", appOneSecret), 403);
+        assertCode(requestJson(post("/api/auth/login").header("X-App-Id", "user-token-app-one")
+                .header("X-App-Secret", appOneSecret).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"appId\":\"user-token-app-two\",\"mobile\":\"13800003333\"}"), 200), 403);
 
         JsonNode status = apiOk(requestJson(get("/api/member/status")
                 .header("X-App-Id", "user-token-app-one")
@@ -411,7 +429,7 @@ public class AppUserTokenIntegrationTest {
                 .header("X-App-Secret", appOneSecret)
                 .header("Authorization", "Bearer " + otherAppToken)
                 .param("appId", "user-token-app-one")
-                .param("userId", String.valueOf(firstUserId)), 200);
+                .param("userId", String.valueOf(firstUserId)), 403);
         assertCode(wrongMemberApp, 403);
 
         apiOk(requestJson(post("/api/user/password/set")
@@ -544,7 +562,7 @@ public class AppUserTokenIntegrationTest {
         }
         assertTrue(jdbc.queryForObject("select timestampdiff(minute, now(), locked_until) from user_info where id=?",
                 Integer.class, userId) >= 29);
-        apiOk(requestJson(post("/admin/users/" + userId + "/clear-freeze")
+        apiOk(requestJson(post("/admin/api/users/" + userId + "/clear-freeze")
                 .header("Authorization", "Bearer " + admin), 200));
         apiOk(requestJson(post("/api/auth/password-login").header("X-App-Id", appId)
                 .header("X-App-Secret", appSecret).contentType(MediaType.APPLICATION_JSON)
@@ -555,28 +573,28 @@ public class AppUserTokenIntegrationTest {
     @Test
     public void administratorFreezeAndBanHaveSeparateControls() throws Exception {
         String operator = adminToken();
-        long id = longValue(apiOk(requestJson(post("/admin/admin-users")
+        long id = longValue(apiOk(requestJson(post("/admin/api/admin-users")
                 .header("Authorization", "Bearer " + operator)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"freeze-admin\",\"displayName\":\"测试管理员\",\"password\":\"admin-test-123\"}"), 200)),
                 "/data/id");
         for (int attempt = 0; attempt < 5; attempt++) {
-            assertCode(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+            assertCode(requestJson(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                     .content("{\"username\":\"freeze-admin\",\"password\":\"wrong-test-123\"}"), 200), 400);
         }
         String goodLogin = "{\"username\":\"freeze-admin\",\"password\":\"admin-test-123\"}";
-        assertCode(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+        assertCode(requestJson(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(goodLogin), 200), 429);
-        apiOk(requestJson(post("/admin/admin-users/" + id + "/clear-freeze")
+        apiOk(requestJson(post("/admin/api/admin-users/" + id + "/clear-freeze")
                 .header("Authorization", "Bearer " + operator), 200));
-        String previousToken = text(apiOk(requestJson(post("/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+        String previousToken = text(apiOk(requestJson(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(goodLogin), 200)), "/data/token");
         for (String next : new String[] {"DISABLED", "ENABLED"}) {
-            apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/admin/admin-users/" + id + "/status")
+            apiOk(requestJson(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/admin/api/admin-users/" + id + "/status")
                     .header("Authorization", "Bearer " + operator).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"status\":\"" + next + "\"}"), 200));
         }
-        requestJson(get("/admin/auth/me").header("Authorization", "Bearer " + previousToken), 401);
+        requestJson(get("/admin/api/auth/me").header("Authorization", "Bearer " + previousToken), 401);
     }
 
     @Test
@@ -623,7 +641,7 @@ public class AppUserTokenIntegrationTest {
         body.put("baseUrl", "http://127.0.0.1:1/v1");
         body.put("configJson", config);
         body.put("credentialJson", "{\"apiKey\":\"test-key\"}");
-        JsonNode response = apiOk(requestJson(post("/admin/ai-platforms")
+        JsonNode response = apiOk(requestJson(post("/admin/api/ai-platforms")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)), 200));
@@ -631,7 +649,7 @@ public class AppUserTokenIntegrationTest {
     }
 
     private void connectModelPlatform(String adminToken, String appId, Long platformId, boolean isDefault) throws Exception {
-        apiOk(requestJson(post("/admin/app-ai-providers")
+        apiOk(requestJson(post("/admin/api/app-ai-providers")
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"platformId\":" + platformId
@@ -647,7 +665,7 @@ public class AppUserTokenIntegrationTest {
     }
 
     private String adminToken() throws Exception {
-        JsonNode response = apiOk(requestJson(post("/admin/auth/login")
+        JsonNode response = apiOk(requestJson(post("/admin/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"), 200));
         return text(response, "/data/token");
@@ -658,7 +676,7 @@ public class AppUserTokenIntegrationTest {
     }
 
     private JsonNode createApp(String token, String appId, boolean singleAppAccount) throws Exception {
-        return apiOk(requestJson(post("/admin/apps")
+        return apiOk(requestJson(post("/admin/api/apps")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"appName\":\"" + appId + "\",\"appType\":\"STANDARD\","
@@ -667,7 +685,7 @@ public class AppUserTokenIntegrationTest {
     }
 
     private Long createPackage(String token, String appId) throws Exception {
-        JsonNode response = apiOk(requestJson(post("/admin/packages")
+        JsonNode response = apiOk(requestJson(post("/admin/api/packages")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"packageName\":\"User Token Month\",\"packageType\":\"MEMBERSHIP\","

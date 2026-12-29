@@ -9,7 +9,7 @@ import com.lianpayhub.repository.*;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,7 +68,7 @@ class AiDefaultModelsIntegrationTest {
             assertTrue(models.isArray()); assertEquals(1, models.size());
             assertEquals("default-model", models.get(0).path("id").asText());
             assertEquals(primary.getId().longValue(), models.get(0).path("platformId").asLong());
-            assertEquals("USD", models.get(0).path("pricing").path("currency").asText());
+            assertEquals("CNY", models.get(0).path("pricing").path("currency").asText());
             assertTrue(models.get(0).path("pricing").path("inputPointsPerMillion").decimalValue().signum() > 0);
         }
     }

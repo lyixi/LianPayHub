@@ -6,10 +6,11 @@ import { useEffect, useState, type FormEvent } from "react";
 type Draft = { sourceUrl: string; targetUrl: string; statusCode: number; enabled: boolean };
 type Redirect = Draft & { id: number };
 type Request = <T>(path: string, token: string, options?: RequestInit) => Promise<T>;
-const endpoint = "/admin/website/redirects";
+const endpoint = "/admin/api/website/redirects";
 const blank: Draft = { sourceUrl: "", targetUrl: "", statusCode: 301, enabled: true };
 
-export function WebsiteRedirects({ token, request, notify }: {
+export function WebsiteRedirects({ token, request, notify, allowed }: {
+  allowed: (key: string) => boolean;
   token: string;
   request: Request;
   notify: (message: string, tone?: "success" | "error") => void;
@@ -72,7 +73,7 @@ export function WebsiteRedirects({ token, request, notify }: {
   }
 
   return <section className="admin-view redirect-admin">
-    <div className="view-toolbar"><button className="admin-primary" type="button" disabled={busy} onClick={() => edit()}><Plus size={16}/>新建跳转</button></div>
+    <div className="view-toolbar"><button className="admin-primary" type="button" hidden={!allowed("redirects.create")} disabled={busy} onClick={() => edit()}><Plus size={16}/>新建跳转</button></div>
     {draft && <form className="admin-card site-settings-form redirect-editor" onSubmit={save}>
       <h2>{id === null ? "新建跳转" : "编辑跳转"}</h2>
       <label>旧链接 <input autoFocus required maxLength={2048} placeholder="https://lyixi.com/?type=productinfo&S_id=100" value={draft.sourceUrl} onChange={event => setDraft({ ...draft, sourceUrl: event.target.value })}/></label>
@@ -93,8 +94,8 @@ export function WebsiteRedirects({ token, request, notify }: {
           <div className="redirect-addresses"><b>{rule.sourceUrl}</b><small><ArrowDownRight size={14} aria-hidden/> {rule.targetUrl}</small></div>
           <span className={`admin-status ${rule.enabled ? "is-live" : ""}`}>{rule.statusCode} · {rule.enabled ? "已启用" : "已停用"}</span>
           <div className="row-buttons">
-            <button type="button" disabled={busy} onClick={() => edit(rule)}><Pencil size={15}/>编辑</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void remove(rule)}><Trash2 size={15}/>删除</button>
+            <button type="button" hidden={!allowed("redirects.update")} disabled={busy} onClick={() => edit(rule)}><Pencil size={15} aria-hidden/><span>编辑</span></button>
+            <button type="button" className="danger" hidden={!allowed("redirects.delete")} disabled={busy} onClick={() => void remove(rule)}><Trash2 size={15} aria-hidden/><span>删除</span></button>
           </div>
         </div>)}
     </div>

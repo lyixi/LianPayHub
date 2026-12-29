@@ -1,17 +1,19 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.security.AdminAccess;
+import com.lianpayhub.security.AppScopedRequest;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.app.AppInfo;
-import com.lianpayhub.domain.app.AppType;
+import com.lianpayhub.service.security.PurchaseSessionService;
 import com.lianpayhub.domain.payment.PayChannel;
 import com.lianpayhub.domain.payment.PayMode;
 import com.lianpayhub.domain.payment.PayStatus;
 import com.lianpayhub.domain.payment.PaymentOrder;
 import com.lianpayhub.domain.product.*;
 import com.lianpayhub.domain.purchase.PurchasePageStatus;
-import com.lianpayhub.domain.user.BindingStatus;
+import com.lianpayhub.service.security.PurchaseSessionService.Session;
 import com.lianpayhub.domain.user.UserInfo;
 import com.lianpayhub.repository.*;
 import com.lianpayhub.security.AppUserPrincipal;
@@ -28,12 +30,12 @@ import com.lianpayhub.service.payment.PaymentService;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
-import javax.servlet.http.HttpServletResponse;
-import javax.validation.Valid;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
-import javax.validation.constraints.Positive;
-import javax.validation.constraints.Size;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.http.HttpStatus;
@@ -52,7 +54,7 @@ public class AccountPurchaseController {
     private final JdbcTemplate jdbc;
     private final AppService apps;
     private final UserInfoRepository users;
-    private final UserAppBindingRepository bindings;
+    private final PurchaseSessionService sessions;
     private final ProductInfoRepository products;
     private final ProductPlanRepository plans;
     private final PurchasePageConfigRepository pages;
@@ -62,13 +64,13 @@ public class AccountPurchaseController {
     private final PaymentOrderRepository orders;
 
     public AccountPurchaseController(JdbcTemplate jdbc, AppService apps, UserInfoRepository users,
-            UserAppBindingRepository bindings, ProductInfoRepository products, ProductPlanRepository plans,
+            PurchaseSessionService sessions, ProductInfoRepository products, ProductPlanRepository plans,
             PurchasePageConfigRepository pages, PaymentService payments, MemberService members, AiPointService points,
             PaymentOrderRepository orders) {
         this.jdbc = jdbc;
         this.apps = apps;
         this.users = users;
-        this.bindings = bindings;
+        this.sessions = sessions;
         this.products = products;
         this.plans = plans;
         this.pages = pages;
@@ -84,12 +86,12 @@ public class AccountPurchaseController {
             @AuthenticationPrincipal AppUserPrincipal principal, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         if (principal == null || !request.appId.equals(principal.getAppId())) throw denied();
-        accountApp(request.appId, principal.getUserId());
+        sessions.accountApp(request.appId, principal.getUserId());
         UserInfo user = users.findById(principal.getUserId()).orElseThrow(this::denied);
         String token = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
         LocalDateTime now = LocalDateTime.now();
         jdbc.update("DELETE FROM purchase_session WHERE expires_at <= ? LIMIT 500", now);
-        jdbc.update("INSERT INTO purchase_session (token_hash,app_id,user_id,token_version,expires_at) VALUES (?,?,?,?,?)", hash(token), request.appId, user.getId(),
+        jdbc.update("INSERT INTO purchase_session (token_hash,app_id,user_id,token_version,expires_at) VALUES (?,?,?,?,?)", sessions.hash(token), request.appId, user.getId(),
                 user.getTokenVersion(), now.plusMinutes(15));
         return ApiResponse.ok(new SessionResult("/account-purchase/index.html#" + token, 900));
     }
@@ -98,7 +100,7 @@ public class AccountPurchaseController {
     public ApiResponse<CatalogResult> detail(@RequestHeader(value = "X-Purchase-Session", required = false) String token,
             HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        Session session = session(token);
+        Session session = sessions.session(token);
         return catalog(session);
     }
 
@@ -111,7 +113,7 @@ public class AccountPurchaseController {
     }
 
     private ApiResponse<CatalogResult> catalog(Session session) {
-        AppInfo app = accountApp(session.appId, session.userId);
+        AppInfo app = sessions.accountApp(session.appId, session.userId);
         CatalogResult result = catalogData(app, null, null, false);
         result.membership = members.getUserMemberStatus(session.appId, session.userId);
         result.balancePoints = points.balance(session.userId, session.appId);
@@ -124,7 +126,8 @@ public class AccountPurchaseController {
         return ApiResponse.ok(result);
     }
 
-    @GetMapping("/admin/account-purchase/preview")
+    @AdminAccess("commerce.read")
+    @GetMapping("/admin/api/account-purchase/preview")
     public ApiResponse<CatalogResult> preview(@RequestParam String appId,
             @RequestParam(required = false) Long pageId, @RequestParam(required = false) Long productId,
             @RequestParam(defaultValue = "false") boolean storefront,
@@ -174,7 +177,7 @@ public class AccountPurchaseController {
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody OrderRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        return createOrder(session(token), request, key);
+        return createOrder(sessions.session(token), request, key);
     }
 
     @PostMapping("/api/purchase/orders")
@@ -190,7 +193,7 @@ public class AccountPurchaseController {
     private ApiResponse<PublicPaymentOrderResult> createOrder(Session session, OrderRequest request, String key) {
         PaymentOrder existing = existingOrder(session, request.planId, key, PayChannel.OTHER, null);
         if (existing != null) return ApiResponse.ok(new PublicPaymentOrderResult(existing));
-        if (accountApp(session.appId, session.userId).getManualPaymentInstructions() == null)
+        if (sessions.accountApp(session.appId, session.userId).getManualPaymentInstructions() == null)
             throw new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE);
         ProductPlan plan = purchasablePlan(session, request.planId);
         return ApiResponse.ok(new PublicPaymentOrderResult(payments.createManualShopOrder(session.appId, session.userId,
@@ -214,7 +217,7 @@ public class AccountPurchaseController {
         response.setHeader("Cache-Control", "no-store");
         if (request.payMode != PayMode.PAGE && request.payMode != PayMode.WAP)
             throw new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE);
-        return checkout(session(token), request, key);
+        return checkout(sessions.session(token), request, key);
     }
 
     private ApiResponse<ShopCheckoutResult> checkout(Session session, CheckoutRequest request, String key) {
@@ -245,7 +248,7 @@ public class AccountPurchaseController {
     }
 
     private ProductPlan purchasablePlan(Session session, Long planId) {
-        AppInfo app = accountApp(session.appId, session.userId);
+        AppInfo app = sessions.accountApp(session.appId, session.userId);
         ProductPlan plan = plans.findById(planId)
                 .filter(item -> session.appId.equals(item.getAppId()) && item.getStatus() == ProductPlanStatus.ENABLED)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "套餐不可购买"));
@@ -259,7 +262,7 @@ public class AccountPurchaseController {
     public ApiResponse<PublicPaymentOrderResult> status(@RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @PathVariable String orderNo, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        return orderStatus(session(token), orderNo);
+        return orderStatus(sessions.session(token), orderNo);
     }
 
     @GetMapping("/api/purchase/orders/{orderNo}")
@@ -283,7 +286,7 @@ public class AccountPurchaseController {
             @RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @PathVariable String orderNo, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        Session session = session(token);
+        Session session = sessions.session(token);
         return ApiResponse.ok(new PublicPaymentOrderResult(payments.reportManualPayment(session.appId, session.userId, orderNo)));
     }
 
@@ -292,7 +295,7 @@ public class AccountPurchaseController {
             @RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @PathVariable String orderNo, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        Session session = session(token);
+        Session session = sessions.session(token);
         return ApiResponse.ok(new PublicPaymentOrderResult(payments.cancelManualShopOrder(session.appId, session.userId, orderNo)));
     }
 
@@ -326,7 +329,7 @@ public class AccountPurchaseController {
             @RequestHeader(value = "X-Purchase-Session", required = false) String token,
             @PathVariable String orderNo, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        PaymentOrder order = ownedOrder(session(token), orderNo);
+        PaymentOrder order = ownedOrder(sessions.session(token), orderNo);
         if (order.getShopPayMode() != PayMode.PAGE && order.getShopPayMode() != PayMode.WAP)
             throw new BusinessException(ErrorCode.PURCHASE_CHANNEL_UNAVAILABLE);
         return ApiResponse.ok(payments.replayShopCheckout(order));
@@ -348,7 +351,7 @@ public class AccountPurchaseController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        return purchaseHistory(session(token), type, status, page, size);
+        return purchaseHistory(sessions.session(token), type, status, page, size);
     }
 
     @GetMapping("/api/purchase/orders")
@@ -378,7 +381,7 @@ public class AccountPurchaseController {
             @RequestHeader(value = "X-Purchase-Session", required = false) String token,
             HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        Session session = session(token);
+        Session session = sessions.session(token);
         return ApiResponse.ok(points.balanceDetails(session.userId, session.appId));
     }
 
@@ -407,27 +410,8 @@ public class AccountPurchaseController {
 
     private Session appSession(AppUserPrincipal principal, String appId) {
         if (principal == null || !appId.equals(principal.getAppId())) throw denied();
-        accountApp(appId, principal.getUserId());
+        sessions.accountApp(appId, principal.getUserId());
         return new Session(appId, principal.getUserId(), null);
-    }
-
-    private AppInfo accountApp(String appId, Long userId) {
-        AppInfo app = apps.requireEnabledApp(appId);
-        if (app.getAppType() == AppType.DEVICE_ONLY || userId == null || !users.findById(userId).filter(UserInfo::isEnabled).isPresent()
-                || !bindings.findByUserIdAndAppId(userId, appId).filter(binding -> binding.getStatus() == BindingStatus.ENABLED).isPresent())
-            throw denied();
-        return app;
-    }
-
-    private Session session(String token) {
-        if (token == null || !token.matches("[a-f0-9]{64}")) throw expiredSession();
-        Session session = jdbc.query("SELECT app_id,user_id,token_version FROM purchase_session WHERE token_hash=? AND expires_at>?",
-                (rs, row) -> new Session(rs.getString(1), rs.getLong(2), (Long) rs.getObject(3)), hash(token), LocalDateTime.now())
-                .stream().findFirst().orElseThrow(this::expiredSession);
-        accountApp(session.appId, session.userId);
-        UserInfo user = users.findById(session.userId).orElseThrow(this::denied);
-        if (!Objects.equals(user.getTokenVersion(), session.version)) throw expiredSession();
-        return session;
     }
 
     private boolean offered(AppInfo app, ProductInfo product) {
@@ -439,41 +423,14 @@ public class AccountPurchaseController {
                     && product.getFulfillmentType() == FulfillmentType.CREDIT_GRANT));
     }
 
-    private String hash(String token) {
-        try {
-            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(token.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            StringBuilder result = new StringBuilder(64);
-            for (byte value : bytes) result.append(String.format("%02x", value & 255));
-            return result.toString();
-        } catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
-
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> invalidPurchaseBody() {
         return ApiResponse.error(ErrorCode.BAD_REQUEST.code(), "购买请求格式无效，请检查请求参数");
     }
 
-    private BusinessException expiredSession() {
-        return new BusinessException(ErrorCode.PURCHASE_SESSION_EXPIRED);
-    }
-
     private BusinessException denied() {
         return new BusinessException(ErrorCode.FORBIDDEN, "购买会话无效，请从 APP 重新打开");
-    }
-
-    private static class Session {
-        final String appId;
-        final Long userId;
-        final Long version;
-        Session(String appId, Long userId, Long version) {
-            this.appId = appId;
-            this.userId = userId;
-            this.version = version;
-        }
     }
 
     public static class SessionResult {
@@ -560,7 +517,8 @@ public class AccountPurchaseController {
         }
     }
 
-    public static class SessionRequest {
+    public static class SessionRequest implements AppScopedRequest {
+        @Override public String appId() { return appId; }
         @Schema(example = "1003")
         @NotBlank @Size(max = 64) public String appId;
     }

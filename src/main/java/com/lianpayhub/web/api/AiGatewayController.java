@@ -1,5 +1,6 @@
 package com.lianpayhub.web.api;
 
+import com.lianpayhub.security.AppScopedRequest;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.security.AppUserPrincipal;
 import com.lianpayhub.service.ai.AiInvokeRequests;
@@ -15,7 +16,7 @@ import com.lianpayhub.service.ai.AiPointService;
 import com.lianpayhub.service.ai.PointBenefitService;
 import com.lianpayhub.service.security.AppUserAccessService;
 import com.lianpayhub.service.app.AppService;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -177,18 +178,19 @@ public class AiGatewayController {
         return ApiResponse.ok(aiPointService.transactions(principal.getUserId(), appId, page, size));
     }
 
-    public static class AceDataRequest {
-        @javax.validation.constraints.NotBlank
-        @javax.validation.constraints.Size(max = 64) public String appId;
+    public static class AceDataRequest implements AppScopedRequest {
+        @Override public String appId() { return appId; }
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(max = 64) public String appId;
         @io.swagger.v3.oas.annotations.media.Schema(description = "可选功能路径", example = "jurnal/parse")
         public String feature;
-        @javax.validation.constraints.NotBlank public String operation;
+        @jakarta.validation.constraints.NotBlank public String operation;
         public Long platformId;
         public java.util.Map<String, Object> parameters;
     }
 
     public static class ModelPreferenceRequest {
-        @javax.validation.constraints.Size(max = 191) public String model;
+        @jakarta.validation.constraints.Size(max = 191) public String model;
         public Long platformId;
     }
 

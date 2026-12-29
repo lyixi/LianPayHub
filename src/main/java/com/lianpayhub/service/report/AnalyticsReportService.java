@@ -170,7 +170,7 @@ public class AnalyticsReportService {
 
     private long[] loadGlobalLaunchDays(LocalDate start, int periods) {
         // MySQL 5.7 scans the (app_id, created_at) index for every unscoped bucket.
-        String sql = "SELECT DATE(created_at), COUNT(*), SUM(TIME(created_at)='00:00:00')"
+        String sql = "SELECT DATE(created_at), COUNT(*), SUM(TIME_TO_SEC(TIME(created_at))=0)"
                 + " FROM launch_record FORCE INDEX (idx_launch_record_app_time)"
                 + " WHERE created_at BETWEEN ? AND ? GROUP BY DATE(created_at)";
         long startDay = start.toEpochDay();

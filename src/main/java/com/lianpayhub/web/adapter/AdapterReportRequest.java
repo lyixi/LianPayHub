@@ -1,8 +1,9 @@
 package com.lianpayhub.web.adapter;
 
-import javax.validation.constraints.NotBlank;
+import com.lianpayhub.security.AppScopedRequest;
+import jakarta.validation.constraints.NotBlank;
 
-public class AdapterReportRequest {
+public class AdapterReportRequest implements AppScopedRequest {
     @NotBlank
     private String appId;
     @NotBlank

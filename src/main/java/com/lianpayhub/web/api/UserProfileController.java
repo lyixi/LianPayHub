@@ -6,7 +6,7 @@ import com.lianpayhub.repository.AppLoginLogRepository;
 import com.lianpayhub.security.AppUserPrincipal;
 import com.lianpayhub.service.user.UserProfileResult;
 import com.lianpayhub.service.user.UserProfileService;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;

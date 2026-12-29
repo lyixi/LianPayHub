@@ -4,7 +4,7 @@ import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.adapter.AdapterReport;
 import com.lianpayhub.repository.AdapterReportRepository;
 import com.lianpayhub.service.app.AppService;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 @RestController

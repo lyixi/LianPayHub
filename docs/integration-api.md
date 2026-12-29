@@ -70,7 +70,7 @@
 
 #### A. 管理员 JWT
 
-用于 `/admin/**` 后台接口。
+用于 `/admin/api/**` 后台接口。
 
 ```http
 Authorization: Bearer <admin-token>
@@ -132,7 +132,7 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | `/api/**` | 对外业务接入主入口 |
 | `/api/sync/**` | 用户云同步接入 |
 | `/api/adapter/**` | 系统对系统适配上报 |
-| `/admin/**` | 不建议外部业务系统直接依赖 |
+| `/admin/api/**` | 不建议外部业务系统直接依赖 |
 | `/api/payment/dev/**` | 仅开发联调使用 |
 
 ## 4. 对外开放接口总表
@@ -174,11 +174,11 @@ SHA-256(appSecret 明文) 的十六进制字符串
 | AI | POST | `/api/ai/points/benefits/{period}/claim?appId=...` | 领取当前周期的点数 |
 | AI | GET | `/api/ai/points/transactions?appId=...` | 分页查询 AI 点数流水 |
 | AI | GET/PUT/DELETE | `/api/ai/model-preference` | 查询、设置或清除当前账号在当前 APP 的首选模型 |
-| 后台 AI 点数 | GET | `/admin/ai-points/users/{userId}/transactions?page=0&size=20` | 管理员分页查看指定账号的跨 APP 点数流水 |
+| 后台 AI 点数 | GET | `/admin/api/ai-points/users/{userId}/transactions?page=0&size=20` | 管理员分页查看指定账号的跨 APP 点数流水 |
 | AI | POST/GET | `/api/ai/embeddings`、`/api/ai/embeddings/requests` | 生成向量、按幂等键查询请求结果 |
 | AI | POST | `/api/ai/acedata/invoke` | 调用 ACE 模型 |
-| 后台 APP 账号 | GET | `/admin/apps/{id}/account-scope/preview` | 预检关闭单独账号时的手机号冲突 |
-| 后台 APP 账号 | POST | `/admin/apps/{id}/account-scope/merge` | 按管理员确认迁移 APP 数据并关闭单独账号 |
+| 后台 APP 账号 | GET | `/admin/api/apps/{id}/account-scope/preview` | 预检关闭单独账号时的手机号冲突 |
+| 后台 APP 账号 | POST | `/admin/api/apps/{id}/account-scope/merge` | 按管理员确认迁移 APP 数据并关闭单独账号 |
 | 配置同步 | GET | `/api/configs` | 拉取当前用户配置 |
 | 配置同步 | GET | `/api/configs/changes` | 拉取配置增量 |
 | 配置同步 | PUT | `/api/configs/{key}` | 新建或更新配置 |
@@ -190,7 +190,7 @@ SHA-256(appSecret 明文) 的十六进制字符串
 
 | 方法 | 路径前缀 | 说明 |
 |---|---|---|
-| `*` | `/admin/**` | 后台运营、配置、导出、报表、人工处理 |
+| `*` | `/admin/api/**` | 后台运营、配置、导出、报表、人工处理 |
 | POST | `/api/payment/dev/mark-paid` | 开发环境模拟支付 |
 | GET | `/console/**` | 后台静态页面 |
 | GET | `/swagger`、`/docs` | 文档入口 |
@@ -466,7 +466,7 @@ Content-Type: application/json
 
 APP 账号和后台管理员账号每累计 5 次错误密码，依次冻结 15、30、60、120、240 分钟，之后以 240 分钟为上限。冻结期间的登录请求不推进冻结时间。成功登录、密码重置或手动解除会清除计数。后台可以分别封禁账号和清除临时冻结。
 
-用户和管理员的查询接口返回 `lockedUntil`、`failedPasswordAttempts` 和 `temporarilyLocked`。解除冻结分别使用 `POST /admin/users/{id}/clear-freeze` 和 `POST /admin/admin-users/{id}/clear-freeze`。封禁与解除封禁分别对对应的 `status` 接口提交 `DISABLED` 或 `ENABLED`。
+用户和管理员的查询接口返回 `lockedUntil`、`failedPasswordAttempts` 和 `temporarilyLocked`。解除冻结分别使用 `POST /admin/api/users/{id}/clear-freeze` 和 `POST /admin/api/admin-users/{id}/clear-freeze`。封禁与解除封禁分别对对应的 `status` 接口提交 `DISABLED` 或 `ENABLED`。
 
 ### 5.4.1 AI 模型与点数
 
@@ -505,7 +505,7 @@ APP 账号和后台管理员账号每累计 5 次错误密码，依次冻结 15�
 
 `points`、`name`、`validityAmount`、`validityUnit` 是当前生效规则。`validityUnit` 取 `DAY`、`MONTH` 或 `YEAR`。`claimedPoints` 是本周期实际入账，未领取时为 `null`。额度为零或本周期已领取时，POST 返回当前状态，无新增入账。同周期重试不会重复发放。领取后可刷新 `GET /api/ai/points` 获取余额和 `/api/ai/points/transactions` 获取流水。赠点与领取的流水事项分别为 `POINT_BENEFIT_WELCOME`、`POINT_BENEFIT_DAILY`、`POINT_BENEFIT_WEEKLY`、`POINT_BENEFIT_MONTHLY`。
 
-后台 `POST /admin/ai-points/grant` 的 `points` 与 `POST /admin/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
+后台 `POST /admin/api/ai-points/grant` 的 `points` 与 `POST /admin/api/ai-points/adjust` 的 `deltaPoints` 均接受最多 6 位小数；最小非零变动为 `0.000001` 点。AI 实际费用按 6 位小数向上取整，余额、扣费响应和流水保持相同精度。数据库升级使用 `V23__decimal_ai_points.sql` 将原有整数列改为 `DECIMAL(24,6)`，已有余额和流水数值保持不变。
 
 账号首选模型使用当前用户 JWT 的 APP 作用域，不需要另传用户 ID 或 APP ID：`PUT /api/ai/model-preference` 请求体为 `{"model":"gpt-main","platformId":123}`，其中 `platformId` 可省略，省略时选择 APP 默认平台；模型必须属于该 APP 已启用的平台。`GET /api/ai/model-preference` 读取当前选择；`DELETE /api/ai/model-preference` 清除账号首选并恢复 APP 默认。账号跨 APP 共用时，各 APP 的模型首选彼此独立。
 
@@ -1066,18 +1066,18 @@ Authorization: Bearer <user-token>
 
 | 分组 | 路径前缀 | 能力 |
 |---|---|---|
-| 管理员认证 | `/admin/auth` | 登录、当前管理员信息 |
-| APP 管理 | `/admin/apps` | 创建、查询、启停、重置 secret |
-| 套餐管理 | `/admin/packages` | 创建、查询、修改、启停 |
-| 支付配置 | `/admin/payment-configs` | 渠道配置维护 |
-| 通知配置 | `/admin/notification-configs` | 短信/邮件通道维护与测试 |
-| 用户与绑定 | `/admin/users`、`/admin/user-bindings` | 用户和绑定关系维护 |
-| 设备/会员/订单 | `/admin/devices`、`/admin/members`、`/admin/orders` | 数据查看与人工处理 |
-| 退款 | `/admin/refunds` | 退款申请、人工确认 |
-| 报表 | `/admin/reports/*` | 总览、趋势、支付汇总、多维分析 |
-| 日志 | `/admin/logs/*` | 操作日志、登录日志、启动日志、支付日志 |
-| 导出 | `/admin/exports/*` | CSV 导出 |
-| 演示 | `/admin/demo/*` | 构造演示数据 |
+| 管理员认证 | `/admin/api/auth` | 登录、当前管理员信息 |
+| APP 管理 | `/admin/api/apps` | 创建、查询、启停、重置 secret |
+| 套餐管理 | `/admin/api/packages` | 创建、查询、修改、启停 |
+| 支付配置 | `/admin/api/payment-configs` | 渠道配置维护 |
+| 通知配置 | `/admin/api/notification-configs` | 短信/邮件通道维护与测试 |
+| 用户与绑定 | `/admin/api/users`、`/admin/api/user-bindings` | 用户和绑定关系维护 |
+| 设备/会员/订单 | `/admin/api/devices`、`/admin/api/members`、`/admin/api/orders` | 数据查看与人工处理 |
+| 退款 | `/admin/api/refunds` | 退款申请、人工确认 |
+| 报表 | `/admin/api/reports/*` | 总览、趋势、支付汇总、多维分析 |
+| 日志 | `/admin/api/logs/*` | 操作日志、登录日志、启动日志、支付日志 |
+| 导出 | `/admin/api/exports/*` | CSV 导出 |
+| 演示 | `/admin/api/demo/*` | 构造演示数据 |
 
 ## 12. 典型接入流程
 
@@ -1215,7 +1215,7 @@ curl http://localhost:8888/v3/api-docs -o lianpayhub-openapi.json
 
 | 能力 | 原因 |
 |---|---|
-| `/admin/**` 接口 | 面向运营后台，不稳定、权限高 |
+| `/admin/api/**` 接口 | 面向运营后台，不稳定、权限高 |
 | `/api/payment/dev/mark-paid` | 仅开发调试 |
 | `debugCode` | 仅开发环境可能返回 |
 | 未文档化的内部字段 | 后续可能调整 |
@@ -1265,7 +1265,7 @@ APP 可在「AI 平台 → APP 可用平台 → 各类型默认平台」分别�
 
 `feature` 是客户端定义的功能路径，使用 `/` 分级，每级由 ASCII 字母、数字、下划线、点或连字符组成，最多 8 级、191 字符。聊天和向量的幂等重试须保持该字段相同。成功扣点后，点数流水和管理端使用记录返回原始 `feature` 与显示用的 `featureName`。
 
-在「AI 平台 → APP 可用平台 → 功能名称」配置字典。完整路径优先，例如 `jurnal/parse` 显示为「日记分析」。没有完整路径映射时逐段查找，例如单独配置 `jurnal` 为「日记」，结果为「日记 / parse」。流水保存扣费时的显示名。管理端可用 `GET /admin/ai-usage/feature-totals?appId=1003&feature=jurnal` 汇总指定路径及其下级的扣费次数和点数。
+在「AI 平台 → APP 可用平台 → 功能名称」配置字典。完整路径优先，例如 `jurnal/parse` 显示为「日记分析」。没有完整路径映射时逐段查找，例如单独配置 `jurnal` 为「日记」，结果为「日记 / parse」。流水保存扣费时的显示名。管理端可用 `GET /admin/api/ai-usage/feature-totals?appId=1003&feature=jurnal` 汇总指定路径及其下级的扣费次数和点数。
 
 ### MoaCode 图像生成
 
@@ -1304,7 +1304,7 @@ APP 商城的商品类型使用 `VIP`（订阅会员）、`PERMANENT_ACCESS`（�
 
 订单响应的 `durationMonths` 和 `membershipDurationDays` 是订单实际发放的时长。启用叠加前已创建的按月订单按原条款履约。
 
-商品与方案分别通过 `PATCH /admin/products/{id}/status?status=DISABLED` 和 `PATCH /admin/products/plans/{id}/status?status=DISABLED` 禁用，使用 `ENABLED` 重新启用。两者都启用时才能新建对应订单，已购买权益按原订单生效。
+商品与方案分别通过 `PATCH /admin/api/products/{id}/status?status=DISABLED` 和 `PATCH /admin/api/products/plans/{id}/status?status=DISABLED` 禁用，使用 `ENABLED` 重新启用。两者都启用时才能新建对应订单，已购买权益按原订单生效。
 
 永久授权方案无需时长，通过 APP 商城确认支付后发放。永久订单返回 `permanentMembership=true`，有效的永久权益在会员状态中以 `permanent=true` 表示。客户端据此展示「永久有效」。购买记录可用 `type=VIP`、`type=PERMANENT_ACCESS` 或 `type=AI_CREDITS` 筛选。
 
@@ -1330,7 +1330,7 @@ APP 商城的商品类型使用 `VIP`（订阅会员）、`PERMANENT_ACCESS`（�
 
 支付宝回调延迟时，系统自动超时关闭的商城订单仍可在验签通过且金额匹配后更新为 `PAID`。客户端支付 SDK 报告成功后应查询服务端订单状态，避免把短暂的 `PENDING` 或 `CANCELLED` 直接当作支付失败。管理员主动关闭的订单进入人工核对流程。
 
-管理员可以在订单列表查单。支付宝确认成功后，可通过 `POST /admin/orders/{id}/reconcile` 核对原订单号、交易号与金额并补发权益。响应的 `fulfilled` 表示本次是否完成发放，重复处理已支付订单返回 `false`。
+管理员可以在订单列表查单。支付宝确认成功后，可通过 `POST /admin/api/orders/{id}/reconcile` 核对原订单号、交易号与金额并补发权益。响应的 `fulfilled` 表示本次是否完成发放，重复处理已支付订单返回 `false`。
 
 后台默认每分钟扫描一次已到期的支付宝商城订单，覆盖到期后 24 小时内仍待支付或由系统自动关闭的订单。每轮最多查 10 笔，同一订单自动查单至少间隔 15 分钟。确认收款后自动发放权益，并在订单时间线记录系统入账。超出扫描窗口仍可由管理员查单补发。部署时可通过 `lianpayhub.payment.shop-reconciliation-enabled` 关闭自动查单。
 

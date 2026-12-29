@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -82,6 +82,8 @@ public class ApiSecretAuthIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"auth-device-app\",\"deviceCode\":\"device-only-001\",\"deviceName\":\"Device Only\"}"), 200));
         Long deviceId = longValue(device, "/data/id");
+        assertFalse(device.path("data").has("deviceFingerprint"));
+        assertFalse(device.path("data").has("userId"));
 
         JsonNode memberStatus = apiOk(requestJson(get("/api/member/status")
                 .param("appId", "auth-device-app")
@@ -94,6 +96,19 @@ public class ApiSecretAuthIntegrationTest {
                         + ",\"packageId\":" + devicePackageId + ",\"payChannel\":\"AGGREGATE\"}"), 200));
         assertTrue(text(order, "/data/orderNo").startsWith("LFP"));
 
+        String orderPath = "/api/payment/orders/" + text(order, "/data/orderNo");
+        String deviceSecret = text(deviceApp, "/data/appSecret");
+        apiOk(requestJson(get(orderPath).header("X-App-Id", "auth-device-app")
+                .header("X-App-Secret", deviceSecret).header("X-Device-Code", "device-only-001"), 200));
+        assertCode(requestJson(get(orderPath).header("X-App-Id", "auth-device-app")
+                .header("X-App-Secret", deviceSecret).header("X-Device-Code", "another-device"), 200), 404);
+        assertCode(requestJson(get(orderPath).header("X-App-Id", "auth-standard-app")
+                .header("X-App-Secret", standardSecret).header("X-Device-Code", "device-only-001"), 200), 404);
+        requestJson(get("/api/unclassified").header("X-App-Id", "auth-standard-app")
+                .header("X-App-Secret", standardSecret), 401);
+        requestJson(post("/api/device/register").contentType(MediaType.APPLICATION_JSON)
+                .content(new byte[2 * 1024 * 1024 + 1]), 413);
+
         JsonNode notifyBypass = requestJson(post("/api/payment/notify/AGGREGATE")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"payload\":\"verified=true&orderNo=NOT_EXIST&tradeNo=NOPE&status=SUCCESS\"}"), 200);
@@ -103,7 +118,7 @@ public class ApiSecretAuthIntegrationTest {
     }
 
     private String adminToken() throws Exception {
-        JsonNode response = apiOk(requestJson(post("/admin/auth/login")
+        JsonNode response = apiOk(requestJson(post("/admin/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"admin123456\"}"), 200));
         return text(response, "/data/token");
@@ -111,7 +126,7 @@ public class ApiSecretAuthIntegrationTest {
 
     private JsonNode createApp(String token, String appId, String appType, boolean needMobileLogin,
                                boolean needDeviceVip) throws Exception {
-        return apiOk(requestJson(post("/admin/apps")
+        return apiOk(requestJson(post("/admin/api/apps")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"appName\":\"" + appId + "\",\"appType\":\"" + appType
@@ -119,7 +134,7 @@ public class ApiSecretAuthIntegrationTest {
     }
 
     private Long createPackage(String token, String appId) throws Exception {
-        JsonNode response = apiOk(requestJson(post("/admin/packages")
+        JsonNode response = apiOk(requestJson(post("/admin/api/packages")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"appId\":\"" + appId + "\",\"packageName\":\"Auth Device Month\",\"packageType\":\"MEMBERSHIP\","

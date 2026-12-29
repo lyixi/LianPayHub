@@ -2,7 +2,7 @@ package com.lianpayhub.domain.ai;
 
 import com.lianpayhub.domain.BaseEntity;
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ace_model_price", indexes = {
@@ -33,7 +33,7 @@ public class AceModelPrice extends BaseEntity {
     private String pricingKind;
 
     @Lob
-    @Column(name = "pricing_json", nullable = false)
+    @Column(name = "pricing_json", nullable = false, columnDefinition = "LONGTEXT")
     private String pricingJson;
 
     @Column(name = "active", nullable = false)

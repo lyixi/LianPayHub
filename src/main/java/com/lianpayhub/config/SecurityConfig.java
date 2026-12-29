@@ -64,17 +64,17 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http.csrf().disable()
-                .cors()
-                .and()
-                .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-                .and()
-                .authorizeRequests()
-                .antMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .antMatchers(
+        http.csrf(csrf -> csrf.disable())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/admin/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.GET,
                         "/admin",
                         "/admin/",
-                        "/admin/auth/login",
+                        AdminPageRoutes.TAB,
+                        AdminPageRoutes.TAB + "/",
                         "/actuator/health",
                         "/actuator/info",
                         "/swagger-ui/**",
@@ -83,20 +83,45 @@ public class SecurityConfig {
                         "/console/**",
                         "/admin-ui/**"
                 ).permitAll()
-                .antMatchers("/admin/**").hasRole("ADMIN")
-                .antMatchers("/mcp/website").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/ai/models", "/api/ai/platforms", "/v1/models").permitAll()
-                .antMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
+                .requestMatchers(HttpMethod.GET, "/admin/api/auth/me").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/admin/api/admin-users/me/change-password").hasRole("ADMIN")
+                .requestMatchers("/admin/api/admin-users/**", "/admin/api/exports/admin-users",
+                        "/admin/api/configuration-transfer/**").hasRole("SUPER_ADMIN")
+                .requestMatchers("/admin/api/website/**").hasAnyRole("SUPER_ADMIN", "WEBSITE_ADMIN")
+                .requestMatchers("/admin/api/**").hasAnyRole("SUPER_ADMIN", "BACKEND_ADMIN")
+                .requestMatchers("/admin/**").denyAll()
+                .requestMatchers("/mcp/website").permitAll()
+                // These routes use app, device, refresh-token or payment-provider checks.
+                .requestMatchers(HttpMethod.GET, "/api/ai/models", "/api/ai/platforms", "/v1/models",
+                        "/api/site/v1/site", "/api/site/v1/products", "/api/site/v1/products/*",
+                        "/api/site/v1/articles", "/api/site/v1/articles/*", "/api/site/v1/pages", "/api/site/v1/pages/*",
+                        "/api/member/status", "/api/packages", "/api/search", "/api/adapter/status",
+                        "/api/payment/orders/*").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/site/v1/leads", "/api/adapter/report",
+                        "/api/auth/send-code", "/api/auth/login", "/api/auth/password-login",
+                        "/api/auth/password/reset", "/api/auth/refresh", "/api/auth/logout",
+                        "/api/device/register", "/api/device/launch", "/api/captcha/challenge",
+                        "/api/captcha/verify", "/api/payment/create-order", "/api/payment/notify/*",
+                        "/api/payment/dev/mark-paid").permitAll()
+                .requestMatchers("/api/sync/**", "/api/user/**", "/api/configs/**",
                         "/api/auth/logout-all", "/api/auth/logout-device",
-                        "/api/ai/model-preference", "/api/ai/chat", "/api/ai/chat/requests/**",
-                        "/api/ai/embeddings", "/api/ai/embeddings/requests",
-                        "/api/ai/points/**", "/api/purchase/**").authenticated()
-                .anyRequest().permitAll()
-                .and()
-                .exceptionHandling()
-                .authenticationEntryPoint(authenticationEntryPoint)
-                .accessDeniedHandler(accessDeniedHandler)
-                .and()
+                        "/api/ai/**", "/api/purchase/**").hasRole("USER")
+                .requestMatchers("/api/**", "/v1/**", "/actuator/**").denyAll()
+                .requestMatchers(HttpMethod.POST, "/public/purchase-orders", "/public/account-purchase/orders",
+                        "/public/account-purchase/checkout", "/public/account-purchase/orders/*/report-payment",
+                        "/public/account-purchase/orders/*/cancel").permitAll()
+                .requestMatchers(HttpMethod.GET, "/public/purchase-pages/*", "/public/purchase-orders/*",
+                        "/public/account-purchase", "/public/account-purchase/orders",
+                        "/public/account-purchase/orders/*", "/public/account-purchase/orders/*/payment",
+                        "/public/account-purchase/point-balances", "/files/private/*").permitAll()
+                .requestMatchers("/public/**", "/files/private/**", "/files/sync/**", "/mcp/**").denyAll()
+                // Preserve static resources and legacy GET redirects, never expose an unclassified write.
+                .requestMatchers(HttpMethod.GET, "/**").permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/**").permitAll()
+                .anyRequest().denyAll())
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
                 .addFilterBefore(adminIpWhitelistFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(adminJwtAuthenticationFilter, AdminIpWhitelistFilter.class)
                 .addFilterAfter(adminPasswordPolicyFilter, AdminJwtAuthenticationFilter.class)

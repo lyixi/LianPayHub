@@ -14,7 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,9 +29,9 @@ public class WebsiteMcpController {
     private final ObjectMapper mapper;
     private final WebsiteMcpGuardService guard;
     private final WebsiteMcpExtraService extra;
-    private final javax.validation.Validator validator;
+    private final jakarta.validation.Validator validator;
 
-    public WebsiteMcpController(WebsiteAutomationKeyService keys, WebsiteAutomationController operations, WebsiteMcpUploadService uploads, ObjectMapper mapper, WebsiteMcpGuardService guard, WebsiteMcpExtraService extra, javax.validation.Validator validator) {
+    public WebsiteMcpController(WebsiteAutomationKeyService keys, WebsiteAutomationController operations, WebsiteMcpUploadService uploads, ObjectMapper mapper, WebsiteMcpGuardService guard, WebsiteMcpExtraService extra, jakarta.validation.Validator validator) {
         this.keys = keys; this.operations = operations; this.uploads = uploads; this.mapper = mapper; this.guard=guard; this.extra=extra; this.validator=validator;
     }
 

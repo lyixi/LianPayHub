@@ -2,7 +2,7 @@ package com.lianpayhub.domain.website;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "website_redirect", uniqueConstraints = @UniqueConstraint(name = "uk_website_redirect_source", columnNames = "source_key"))

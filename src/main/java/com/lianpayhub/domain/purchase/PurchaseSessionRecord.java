@@ -1,7 +1,7 @@
 package com.lianpayhub.domain.purchase;
 
 import java.time.LocalDateTime;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "purchase_session", indexes = @Index(name = "idx_purchase_session_expiry", columnList = "expires_at"))

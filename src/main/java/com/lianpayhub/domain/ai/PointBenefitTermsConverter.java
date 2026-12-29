@@ -2,8 +2,8 @@ package com.lianpayhub.domain.ai;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import javax.persistence.AttributeConverter;
-import javax.persistence.Converter;
+import jakarta.persistence.AttributeConverter;
+import jakarta.persistence.Converter;
 
 @Converter
 public class PointBenefitTermsConverter implements AttributeConverter<PointBenefits.Terms, String> {

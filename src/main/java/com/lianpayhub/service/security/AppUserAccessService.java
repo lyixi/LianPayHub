@@ -5,6 +5,10 @@ import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.config.SecurityProperties;
 import com.lianpayhub.domain.app.AppInfo;
 import com.lianpayhub.domain.app.AppType;
+import com.lianpayhub.domain.device.DeviceBindStatus;
+import com.lianpayhub.domain.device.DeviceInfo;
+import com.lianpayhub.domain.payment.PaymentOrder;
+import com.lianpayhub.repository.DeviceInfoRepository;
 import com.lianpayhub.domain.user.BindingStatus;
 import com.lianpayhub.domain.user.UserAppBinding;
 import com.lianpayhub.domain.user.UserInfo;
@@ -20,13 +24,15 @@ public class AppUserAccessService {
 
     private final SecurityProperties securityProperties;
     private final AppService appService;
+    private final DeviceInfoRepository devices;
     private final UserInfoRepository userInfoRepository;
     private final UserAppBindingRepository bindingRepository;
 
     public AppUserAccessService(SecurityProperties securityProperties,
                                 AppService appService,
                                 UserInfoRepository userInfoRepository,
-                                UserAppBindingRepository bindingRepository) {
+                                UserAppBindingRepository bindingRepository, DeviceInfoRepository devices) {
+        this.devices = devices;
         this.securityProperties = securityProperties;
         this.appService = appService;
         this.userInfoRepository = userInfoRepository;
@@ -34,9 +40,53 @@ public class AppUserAccessService {
     }
 
     @Transactional(readOnly = true)
+    public void requireOrderAccess(PaymentOrder order, String authenticatedApp, AppUserPrincipal principal,
+                                   String deviceCode) {
+        if (authenticatedApp != null && !authenticatedApp.equals(order.getAppId())) {
+            throw missingOrder();
+        }
+        if (order.getUserId() != null) {
+            if (principal == null || !order.getAppId().equals(principal.getAppId())
+                    || !order.getUserId().equals(principal.getUserId())) {
+                throw missingOrder();
+            }
+            return;
+        }
+        if (authenticatedApp == null || order.getDeviceId() == null || deviceCode == null
+                || appService.requireEnabledApp(authenticatedApp).getAppType() != AppType.DEVICE_ONLY
+                || !devices.findById(order.getDeviceId())
+                        .filter(device -> authenticatedApp.equals(device.getAppId()))
+                        .filter(device -> device.getBindStatus() != DeviceBindStatus.BLACKLISTED)
+                        .filter(device -> deviceCode.equals(device.getDeviceCode())).isPresent()) {
+            throw missingOrder();
+        }
+    }
+
+    private BusinessException missingOrder() {
+        return new BusinessException(ErrorCode.NOT_FOUND, "订单不存在");
+    }
+
+    @Transactional(readOnly = true)
+    public void requireDeviceAccess(String appId, Long deviceId, AppUserPrincipal principal) {
+        DeviceInfo device = devices.findById(deviceId)
+                .filter(item -> appId.equals(item.getAppId()))
+                .filter(item -> item.getBindStatus() != DeviceBindStatus.BLACKLISTED)
+                .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN, "设备不可用"));
+        if (Boolean.TRUE.equals(securityProperties.getApiAuthEnabled())
+                && appService.requireEnabledApp(appId).getAppType() != AppType.DEVICE_ONLY
+                && (principal == null || !appId.equals(principal.getAppId())
+                || !principal.getUserId().equals(device.getUserId()))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该设备");
+        }
+    }
+
+    @Transactional(readOnly = true)
     public void requireUserAccessWhenNeeded(String appId, Long userId, AppUserPrincipal principal) {
         AppInfo appInfo = appService.requireEnabledApp(appId);
         if (appInfo.getAppType() == AppType.DEVICE_ONLY) {
+            if (userId != null) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "纯设备应用不支持用户身份");
+            }
             return;
         }
         if (!Boolean.TRUE.equals(securityProperties.getApiAuthEnabled())) {

@@ -399,7 +399,7 @@ SlugField       自动建议、手动修改、最终 URL
 | 官网 | `GET /api/site/v1/products/{slug}` | 产品详情 |
 | 官网 | `GET /api/site/v1/articles` | 已发布动态 |
 | 官网 | `POST /api/site/v1/leads` | 受控联系线索 |
-| 运营后台 | `/admin/website/**` | 站点、产品、文章、媒体、线索 CRUD |
+| 运营后台 | `/admin/api/website/**` | 站点、产品、文章、媒体、线索 CRUD |
 | API 后台 | `/console/**` | 独立于官网运营后台 |
 | 程序 API | `/api/**` | 自有程序调用，不是第三方开放平台 |
 

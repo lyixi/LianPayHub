@@ -2,16 +2,16 @@ package com.lianpayhub.domain.notification;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.lianpayhub.domain.BaseEntity;
-import javax.persistence.Column;
-import javax.persistence.Entity;
-import javax.persistence.EnumType;
-import javax.persistence.Enumerated;
-import javax.persistence.GeneratedValue;
-import javax.persistence.GenerationType;
-import javax.persistence.Id;
-import javax.persistence.Index;
-import javax.persistence.Lob;
-import javax.persistence.Table;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Lob;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "notification_channel_config", indexes = {
@@ -67,12 +67,12 @@ public class NotificationChannelConfig extends BaseEntity {
     private String region;
 
     @Lob
-    @Column(name = "config_json")
+    @Column(name = "config_json", columnDefinition = "LONGTEXT")
     private String configJson;
 
     @JsonIgnore
     @Lob
-    @Column(name = "credential_json")
+    @Column(name = "credential_json", columnDefinition = "LONGTEXT")
     private String credentialJson;
 
     @Enumerated(EnumType.STRING)

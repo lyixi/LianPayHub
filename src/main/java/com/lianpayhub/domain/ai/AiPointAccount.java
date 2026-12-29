@@ -4,7 +4,7 @@ import com.lianpayhub.common.error.BusinessException;
 import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.domain.BaseEntity;
 import java.math.BigDecimal;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Entity
 @Table(name = "ai_point_account", indexes = {
