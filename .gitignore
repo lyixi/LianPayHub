@@ -11,7 +11,10 @@ web/out/
 *.jar
 *.war
 *.ear
-.mvn/
+.mvn/*
+!.mvn/wrapper/
+.mvn/wrapper/*
+!.mvn/wrapper/maven-wrapper.properties
 .m2/
 
 # Logs and runtime files

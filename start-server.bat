@@ -45,16 +45,10 @@ if not exist "%JAVA_HOME%\bin\javac.exe" goto badjdk
 set "PATH=%JAVA_HOME%\bin;%PATH%"
 echo Using website JDK at "%JAVA_HOME%"
 
-where mvn >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Maven was not found. Install Maven 3.6.3+ and add mvn to PATH.
-    echo [ERROR] This repository's mvnw.cmd cannot be used because its wrapper files are missing.
-    goto failed
-)
-
+rem Use the project's pinned Maven without changing the server-wide installation.
 echo.
-echo Building the production server...
-call mvn -B -Dmaven.test.skip=true clean package
+echo Building the production server with Maven Wrapper...
+call "%~dp0mvnw.cmd" -V -B -Dmaven.test.skip=true clean package
 if errorlevel 1 goto failed
 
 if not exist "target\lianpayhub-server-0.1.0-SNAPSHOT.jar" (

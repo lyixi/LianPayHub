@@ -57,7 +57,7 @@ node scripts/import-legacy-products.mjs --update-existing
 
 ## Windows 一键启动
 
-在支持 JDK 21 的 Windows 上安装 Maven，并将 `mvn` 加入 PATH。为官网单独准备 JDK 21，不用改动其他服务的 Java 配置。脚本只在本次启动的进程内设置 `JAVA_HOME` 和 `PATH`，优先使用 `D:\DevKits\Java\bin\java.exe`。该文件不存在时，回退到 PATH 上的默认 `java`，并按它的 `java.home` 为 Maven 选择同一套 JDK。若缺少编译器或版本不是 21，脚本会提示安装 JDK 21。
+Windows 一键启动使用项目自带的 Maven Wrapper，通过 PowerShell 下载并校验 Maven 3.9.16，首次运行后缓存在当前用户的 `.m2/wrapper/dists` 目录。无需修改系统 Maven 或 PATH。下载受限时，可在启动前设置 `MVNW_REPOURL=https://maven.aliyun.com/repository/central`。该变量只控制 Maven 发行包的下载来源。为官网单独准备 JDK 21，不用改动其他服务的 Java 配置。脚本只在本次启动的进程内设置 `JAVA_HOME` 和 `PATH`，优先使用 `D:\DevKits\Java\bin\java.exe`。该文件不存在时，回退到 PATH 上的默认 `java`，并按它的 `java.home` 为 Maven 选择同一套 JDK。若缺少编译器或版本不是 21，脚本会提示安装 JDK 21。
 
 双击 [start-server.bat](start-server.bat) 会先执行 `git pull --ff-only` 更新当前分支。拉取失败时显示警告，继续使用本地文件构建。执行 `start-server.bat --build-local` 可主动跳过拉取。脚本使用 JDK 21 构建可执行 JAR（跳过测试），默认以 `prod` 启动。首次构建需要联网。浏览器访问 `http://localhost:8888/`，按 Ctrl+C 停止。若仅部署构建好的 JAR，可用官网专用 JDK 的绝对路径直接运行，无需在服务器上安装 Maven。
 
