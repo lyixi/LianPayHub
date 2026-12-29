@@ -71,12 +71,18 @@ Windows 一键启动使用项目自带的 Maven Wrapper，通过 PowerShell 下�
 
 该脚本使用项目中已有的官网静态资源；修改 `web/` 前端源码后，先在有 Node.js 的构建环境执行 `npm --prefix web run deploy:spring`，再双击脚本。对公网提供服务还需要 HTTPS 反向代理、数据库备份，以及故障自动重启；保持批处理窗口打开本身不提供这些能力。
 
+### 服务器本地配置
+
+在 `start-server.bat` 同级目录复制 `config.example.yml` 为 `config.yml`，填写 MySQL 账号和密码，保存为 UTF-8 后重启。已有 `config.yml` 时直接编辑，避免覆盖其他设置。直接运行 JAR 时从当前工作目录读取该文件。
+
+`config.yml` 支持常规 Spring Boot 和项目配置。命令行参数、环境变量优先于该文件，该文件优先于内置的生产配置和旧的 `application-database.local.yml`。旧文件仍可使用，迁移时可将其中的设置合并到新文件。无需把实际凭据写入示例文件或启动脚本。
+
 ## 生产安全设置
 
 发布前请先阅读[公开源码后的访问控制与升级](docs/security-boundaries.md)，其中列出了购买页、客户端和私有文件链接的兼容性变化。
 
 - 服务默认仅监听 `127.0.0.1:8888`，适合同机 HTTPS 反向代理。跨主机或容器部署时通过 `SERVER_ADDRESS` 指定监听地址，并限制源站端口只允许代理访问。
-- 用 `SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 配置专用数据库账号。也可在启动目录的 `application-database.local.yml` 设置 `spring.datasource.password`，此文件不进入 Git 或 JAR。迁移到新服务器时单独提供凭据，并轮换历史版本中出现过的密码。
+- 用 `SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 配置专用数据库账号。也可在启动目录的 `config.yml` 设置 `spring.datasource.password`，此文件不进入 Git 或 JAR。迁移到新服务器时单独提供凭据，并轮换历史版本中出现过的密码。
 - 用 `openssl rand -base64 32` 生成密钥，安全保存到 `LIANPAYHUB_SECURITY_JWT_SECRET`，所有实例使用同一个值。未设置、非标准 Base64 或解码后不足 32 字节时，服务会警告并生成本次运行的临时密钥，重启后需要重新登录。
 - `prod` 默认关闭 Swagger 和 OpenAPI，管理端点仅公开健康状态。默认只允许同源请求。如果代理终止 HTTPS，后端可能把浏览器请求识别为跨域。将实际官网和后台来源（如 `https://lyixi.com`）填入 `LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS`，多个来源用逗号分隔。
 - 首次对公网开放前，用 `LIANPAYHUB_ADMIN_DEFAULT_PASSWORD` 提供独立初始密码，在 `/console/` 的「管理员」页面修改。已有账号不会因环境变量变化而重置。仍使用初始密码时每次启动记录警告，每次登录成功弹窗提醒，默认不阻止启动或登录。生产环境新设密码需 12–64 位，包含大小写字母、数字和特殊字符，UTF-8 编码不超过 72 字节。

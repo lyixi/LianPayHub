@@ -28,6 +28,8 @@ uploads/
 data/
 
 # Local environment
+/config.yml
+/config-*.yml
 .env
 .env.*
 !.env.example

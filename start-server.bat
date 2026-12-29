@@ -24,9 +24,15 @@ if /i not "%~1"=="--build-local" (
 )
 if exist ".git" call git log -1 --oneline 2>nul
 
-echo Using the repository configuration. Optional environment variables can override it.
+if exist "config.yml" (
+    echo Loading server settings from config.yml
+) else if exist "application-database.local.yml" (
+    echo Using legacy application-database.local.yml
+) else (
+    echo No config.yml found. Using built-in defaults and environment settings.
+    echo For local settings copy config.example.yml to config.yml and edit it.
+)
 if not defined SPRING_PROFILES_ACTIVE set "SPRING_PROFILES_ACTIVE=prod"
-if not defined SPRING_DATASOURCE_URL set "SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/lianpayhub?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai"
 
 rem Use the website JDK when installed. Otherwise follow the default java on PATH.
 set "JAVA_CMD=D:\DevKits\Java\bin\java.exe"
@@ -57,7 +63,7 @@ if not exist "target\lianpayhub-server-0.1.0-SNAPSHOT.jar" (
 )
 
 echo.
-echo Starting the production server at http://localhost:8888/
+echo Starting the production server...
 echo Keep this window open while the server is running. Press Ctrl+C to stop it.
 echo.
 "%JAVA_CMD%" -jar "target\lianpayhub-server-0.1.0-SNAPSHOT.jar"
