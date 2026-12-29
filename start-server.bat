@@ -3,6 +3,26 @@ setlocal
 cd /d "%~dp0"
 if errorlevel 1 goto failed
 title Lyixi-Official
+echo Project directory: "%CD%"
+
+rem A pull can replace this batch file. Reopen it before reading the build steps.
+if /i not "%~1"=="--build-local" (
+    if not exist ".git" (
+        echo [WARN] No Git checkout here. Building local files.
+    ) else (
+        set "GIT_TERMINAL_PROMPT=0"
+        set "GCM_INTERACTIVE=Never"
+        echo Updating from the current branch's upstream...
+        call git pull --ff-only
+        if errorlevel 1 (
+            echo [WARN] Git pull failed. Continuing with local files. Check the Git error above.
+        ) else (
+            call "%~f0" --build-local
+            exit /b
+        )
+    )
+)
+if exist ".git" call git log -1 --oneline 2>nul
 
 echo Using the repository configuration. Optional environment variables can override it.
 if not defined SPRING_PROFILES_ACTIVE set "SPRING_PROFILES_ACTIVE=prod"
