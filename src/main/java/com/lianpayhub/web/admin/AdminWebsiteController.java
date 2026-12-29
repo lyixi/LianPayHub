@@ -1,6 +1,8 @@
 package com.lianpayhub.web.admin;
 
 import com.lianpayhub.security.AdminAccess;
+import com.lianpayhub.common.error.BusinessException;
+import com.lianpayhub.common.error.ErrorCode;
 import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.website.*;
 import com.lianpayhub.service.website.WebsiteContentService;
@@ -37,8 +39,20 @@ public class AdminWebsiteController {
  }
  @AdminAccess("products.create")
  @PostMapping("/products") public ApiResponse<WebsiteProduct> createProduct(@Valid @RequestBody ProductRequest r){return ApiResponse.ok(publish(store(service.createProduct(r.slug,r.appId,r.name,r.tagline,r.summary,r.accentColor,r.coverUrl,r.downloadUrl,r.downloadJson,r.purchaseUrl,formats.render(r.content,r.contentFormat),r.mediaJson,r.sortOrder,r.previewProject,r.previewVolume,r.previewChapter,r.previewExcerpt,r.previewInsight,r.previewChapterTwo,r.previewExcerptTwo,r.previewChapterThree,r.previewExcerptThree,r.previewBody,r.previewDraft),r.content,r.contentFormat,r.iconUrl,r.actions),r.publish));}
+ public record ProductOrder(@NotEmpty List<@NotNull @Positive Long> ids) {}
  @AdminAccess("products.update")
- @PutMapping("/products/{id}") public ApiResponse<WebsiteProduct> updateProduct(@PathVariable Long id,@Valid @RequestBody ProductRequest r){return ApiResponse.ok(publish(store(service.updateProduct(id,r.appId,r.name,r.tagline,r.summary,r.accentColor,r.coverUrl,r.downloadUrl,r.downloadJson,r.purchaseUrl,formats.render(r.content,r.contentFormat),r.mediaJson,r.sortOrder,r.previewProject,r.previewVolume,r.previewChapter,r.previewExcerpt,r.previewInsight,r.previewChapterTwo,r.previewExcerptTwo,r.previewChapterThree,r.previewExcerptThree,r.previewBody,r.previewDraft),r.content,r.contentFormat,r.iconUrl,r.actions),r.publish));}
+ @PatchMapping("/products/order")
+ public ApiResponse<Void> orderProducts(@Valid @RequestBody ProductOrder order) {
+     service.orderProducts(order.ids());
+     return ApiResponse.ok(null);
+ }
+ @AdminAccess("products.update")
+ @PutMapping("/products/{id}") public ApiResponse<WebsiteProduct> updateProduct(@PathVariable Long id,@Valid @RequestBody ProductRequest r){
+     if ("MARKDOWN".equals(formats.normalizeFormat(r.contentFormat)) && WebsiteProduct.isRenderedMarkdown(r.content)) {
+         throw new BusinessException(ErrorCode.BAD_REQUEST,
+                 "请刷新后台后重试，Markdown 正文不能直接使用渲染后的 HTML");
+     }
+     return ApiResponse.ok(publish(store(service.updateProduct(id,r.appId,r.name,r.tagline,r.summary,r.accentColor,r.coverUrl,r.downloadUrl,r.downloadJson,r.purchaseUrl,formats.render(r.content,r.contentFormat),r.mediaJson,r.sortOrder,r.previewProject,r.previewVolume,r.previewChapter,r.previewExcerpt,r.previewInsight,r.previewChapterTwo,r.previewExcerptTwo,r.previewChapterThree,r.previewExcerptThree,r.previewBody,r.previewDraft),r.content,r.contentFormat,r.iconUrl,r.actions),r.publish));}
  @AdminAccess("products.update")
  @PatchMapping("/products/{id}/status") public ApiResponse<WebsiteProduct> productStatus(@PathVariable Long id,@RequestBody StatusRequest r){return ApiResponse.ok(service.productStatus(id,r.status));}
  @AdminAccess("products.delete")

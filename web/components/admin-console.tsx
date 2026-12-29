@@ -375,7 +375,27 @@ export function AdminConsole() {
   const removeMedia=async(item:Media)=>{if(!confirm(`确定删除“${item.title||item.fileName}”？使用该地址的页面将无法显示图片。`))return;await request(`/admin/api/website/media/${item.id}`,token,{method:"DELETE"});notify("图片已删除");load()};
   const remove=async(type:"products"|"articles"|"pages",id:number)=>{if(!confirm("确定删除这条内容？此操作不可撤销。"))return;await request(`/admin/api/website/${type}/${id}`,token,{method:"DELETE"});notify("内容已删除");load()};
   const status=async(type:"products"|"articles"|"pages",item:{id:number;status?:string})=>{const key=`${type}:${item.id}`;if(pendingStatus)return;setPendingStatus(key);try{await request(`/admin/api/website/${type}/${item.id}/status`,token,{method:"PATCH",body:JSON.stringify({status:item.status==="PUBLISHED"?"DRAFT":"PUBLISHED"})});await load();notify(item.status==="PUBLISHED"?"已撤回":"已发布")}catch(error){notify((error as Error).message||"状态更新失败，请重试。","error")}finally{setPendingStatus("")}};
-  const dragEnd=async(event:DragEndEvent)=>{if(!event.over||event.active.id===event.over.id)return;const oldIndex=products.findIndex(item=>item.id===event.active.id),newIndex=products.findIndex(item=>item.id===event.over?.id);const next=arrayMove(products,oldIndex,newIndex).map((item,index)=>({...item,sortOrder:index}));setProducts(next);await Promise.all(next.map(item=>request(`/admin/api/website/products/${item.id}`,token,{method:"PUT",body:JSON.stringify(item)})));notify("产品顺序已更新")};
+  const orderingProducts = useRef(false);
+  const dragEnd = async (event: DragEndEvent) => {
+    if (orderingProducts.current || !event.over || event.active.id === event.over.id) return;
+    const from = products.findIndex(item => item.id === event.active.id);
+    const to = products.findIndex(item => item.id === event.over?.id);
+    if (from < 0 || to < 0) return;
+    const next = arrayMove(products, from, to).map((item, sortOrder) => ({ ...item, sortOrder }));
+    orderingProducts.current = true;
+    setProducts(next);
+    try {
+      await request("/admin/api/website/products/order", token, {
+        method: "PATCH", body: JSON.stringify({ ids: next.map(item => item.id) })
+      });
+      notify("产品顺序已更新");
+    } catch (error) {
+      setProducts(current => current === next ? products : current);
+      notify((error as Error).message || "排序失败，请刷新后重试。", "error");
+    } finally {
+      orderingProducts.current = false;
+    }
+  };
   if(!token)return <Login onLogin={value=>{load(value).then(()=>setToken(value)).catch(error=>{localStorage.removeItem("websiteAdminToken");window.alert(error.message)})}}/>;
   return <div className="admin-shell"><Glass id="admin-navigation" variant="nav" className={`admin-sidebar ${menu?"is-open":""}`}><a href="/" className="admin-brand"><b><img src="/brand/favicon.png" alt="" /></b><span>懒一夕</span></a><nav>{visibleTabs(rights).map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} onClick={()=>{setTab(key);setMenu(false)}}><Icon size={17}/>{label}{key==="leads"&&activeLeads>0?<i>{activeLeads}</i>:null}</button>)}</nav><div><a href="/" target="_blank"><ExternalLink size={15}/>预览官网</a><button onClick={()=>{localStorage.removeItem("websiteAdminToken");setToken("")}}><LogOut size={15}/>退出登录</button></div></Glass><button type="button" className={`admin-sidebar-scrim ${menu?"is-visible":""}`} aria-label="收起侧边导航" tabIndex={menu?0:-1} onClick={()=>setMenu(false)}/><main className="admin-main"><header className="admin-topbar"><button type="button" className="mobile-menu" aria-label={menu?"收起导航":"展开导航"} aria-controls="admin-navigation" aria-expanded={menu} onClick={()=>setMenu(!menu)}>{menu?<X size={20}/>:<Menu size={20}/>}</button><div><h1>{nav.find(item=>item[0]===tab)?.[1]}</h1></div><div className="admin-topbar-actions"><div id="admin-page-actions" style={{display:(tab==="content"&&!allowed("content.update"))||(tab==="settings"&&!allowed("site.update"))?"none":undefined}}/><a className="admin-preview-link" href="/" target="_blank" aria-label="预览官网" title="预览官网"><ExternalLink size={15}/>预览官网</a></div></header>
   {tab==="dashboard"&&<section className="admin-view studio-dashboard">

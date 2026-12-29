@@ -19,6 +19,17 @@ public class WebsiteContentService {
     @Transactional(readOnly=true) public List<WebsiteLead> adminLeads(){return leads.findAllByOrderByCreatedAtDesc();}
     @Transactional public WebsiteProduct createProduct(String slug,String appId,String name,String tagline,String summary,String accent,String cover,String download,String downloadJson,String purchase,String content,String mediaJson,Integer sort,String previewProject,String previewVolume,String previewChapter,String previewExcerpt,String previewInsight,String previewChapterTwo,String previewExcerptTwo,String previewChapterThree,String previewExcerptThree,String previewBody,String previewDraft){ requireNewProductSlug(slug); WebsiteProduct p=new WebsiteProduct(slug,appId,name,tagline,summary,accent,cover,download,purchase,content,sort);p.update(appId,name,tagline,summary,accent,cover,download,downloadJson,purchase,content,mediaJson,sort);p.updatePreview(previewProject,previewVolume,previewChapter,previewExcerpt,previewInsight);p.updatePreviewDetails(previewChapterTwo,previewExcerptTwo,previewChapterThree,previewExcerptThree,previewBody,previewDraft);return products.save(p); }
     @Transactional public WebsiteProduct updateProduct(Long id,String appId,String name,String tagline,String summary,String accent,String cover,String download,String downloadJson,String purchase,String content,String mediaJson,Integer sort,String previewProject,String previewVolume,String previewChapter,String previewExcerpt,String previewInsight,String previewChapterTwo,String previewExcerptTwo,String previewChapterThree,String previewExcerptThree,String previewBody,String previewDraft){ WebsiteProduct p=product(id);p.update(appId,name,tagline,summary,accent,cover,download,downloadJson,purchase,content,mediaJson,sort);p.updatePreview(previewProject,previewVolume,previewChapter,previewExcerpt,previewInsight);p.updatePreviewDetails(previewChapterTwo,previewExcerptTwo,previewChapterThree,previewExcerptThree,previewBody,previewDraft);return products.save(p);}
+    @Transactional
+    public void orderProducts(List<Long> ids) {
+        lockContent();
+        List<Long> current = jdbc.queryForList("SELECT id FROM website_product ORDER BY id FOR UPDATE", Long.class);
+        if (current.size() != ids.size() || !new HashSet<>(current).equals(new HashSet<>(ids))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "产品列表已变化，请刷新后重新排序");
+        }
+        List<Object[]> updates = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) updates.add(new Object[]{i, ids.get(i), i});
+        jdbc.batchUpdate("UPDATE website_product SET sort_order=? WHERE id=? AND sort_order<>?", updates);
+    }
     @Transactional public WebsiteProduct productStatus(Long id,ContentStatus status){WebsiteProduct p=product(id);p.changeStatus(status);return products.save(p);}
     @Transactional public void deleteProduct(Long id){products.delete(product(id));}
     @Transactional public WebsiteProduct setProductIcon(Long id,String iconUrl){

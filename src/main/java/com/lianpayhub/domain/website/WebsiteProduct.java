@@ -38,13 +38,44 @@ public class WebsiteProduct extends BaseEntity {
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) private ContentStatus status = ContentStatus.DRAFT;
     protected WebsiteProduct() {}
     public WebsiteProduct(String slug, String appId, String name, String tagline, String summary, String accentColor, String coverUrl, String downloadUrl, String purchaseUrl, String content, Integer sortOrder) { this.slug=slug; this.appId=appId; this.name=name; this.tagline=tagline==null?"":tagline.trim(); this.summary=summary; this.accentColor=accentColor; this.coverUrl=coverUrl; this.downloadUrl=downloadUrl; this.purchaseUrl=purchaseUrl; this.content=content; this.sortOrder=sortOrder == null ? 0 : sortOrder; }
-    public Long getId(){return id;} public String getSlug(){return slug;} public String getAppId(){return appId;} public String getName(){return name;} public String getTagline(){return tagline;} public String getSummary(){return summary;} public String getAccentColor(){return accentColor;} public String getCoverUrl(){return coverUrl;} public String getDownloadUrl(){return downloadUrl;} public String getDownloadJson(){return downloadJson;} public String getPurchaseUrl(){return purchaseUrl;} public String getContent(){return content;} public String getContentSource(){return contentSource;} public String getContentFormat(){return contentFormat == null ? "HTML" : contentFormat;} public String getMediaJson(){return mediaJson;} public Integer getSortOrder(){return sortOrder;} public ContentStatus getStatus(){return status;}
+    public Long getId(){return id;} public String getSlug(){return slug;} public String getAppId(){return appId;} public String getName(){return name;} public String getTagline(){return tagline;} public String getSummary(){return summary;} public String getAccentColor(){return accentColor;} public String getCoverUrl(){return coverUrl;} public String getDownloadUrl(){return downloadUrl;} public String getDownloadJson(){return downloadJson;} public String getPurchaseUrl(){return purchaseUrl;} public String getContent(){return recoveredHtml == null ? content : recoveredHtml;} public String getContentSource(){return recoveredHtml == null ? contentSource : null;} public String getContentFormat(){return recoveredHtml != null || contentFormat == null ? "HTML" : contentFormat;} public String getMediaJson(){return mediaJson;} public Integer getSortOrder(){return sortOrder;} public ContentStatus getStatus(){return status;}
+    // Older admin clients submitted rendered HTML as Markdown on every drag.
+    // Expose the recovered rendering for reading/editing without rewriting stored fields.
+    @Transient private String recoveredHtml;
+    private static final String MARKDOWN_ROOT = "<div class=\"markdown-body\">";
+
+    public static boolean isRenderedMarkdown(String value) {
+        return value != null && value.startsWith(MARKDOWN_ROOT) && value.endsWith("</div>");
+    }
+
+    @PostLoad
+    void recoverLegacyContent() {
+        recoveredHtml = null;
+        if (!"MARKDOWN".equals(contentFormat) || !isRenderedMarkdown(contentSource)
+                || content == null || !content.startsWith(MARKDOWN_ROOT + "<p>&lt;div class=&quot;markdown-body&quot;&gt;")) return;
+        String html = contentSource;
+        String prefix = MARKDOWN_ROOT + "<p>";
+        String suffix = "</p>\n</div>";
+        for (int depth = 0; depth < 16 && html.startsWith(prefix + "&lt;div class=&quot;markdown-body&quot;&gt;"); depth++) {
+            if (!html.endsWith(suffix)) return;
+            String escaped = html.substring(prefix.length(), html.length() - suffix.length());
+            if (escaped.contains("<")) return;
+            html = org.jsoup.parser.Parser.unescapeEntities(escaped, false);
+            if (!isRenderedMarkdown(html)) return;
+        }
+        if (html.startsWith(prefix + "&lt;div class=&quot;markdown-body&quot;&gt;")) return;
+        recoveredHtml = org.jsoup.Jsoup.clean(html, "https://example.invalid/", org.jsoup.safety.Safelist.relaxed()
+                .addTags("del", "s", "hr").addAttributes("div", "class").addAttributes("code", "class")
+                .addProtocols("img", "src", "https").preserveRelativeLinks(true),
+                new org.jsoup.nodes.Document.OutputSettings().prettyPrint(false));
+    }
+
     public void setContentSource(String source, String format){this.contentSource=source;this.contentFormat=format;}
     public String getIconUrl(){return iconUrl;}
     public java.util.List<ProductAction> getActions(){return ProductActions.read(actionsJson,downloadJson,downloadUrl,purchaseUrl);}
     public void setActions(java.util.List<ProductAction> actions){this.actionsJson=ProductActions.encode(actions);}
     public void setIconUrl(String iconUrl){this.iconUrl=iconUrl;}
-    public void update(String appId,String name,String tagline,String summary,String accentColor,String coverUrl,String downloadUrl,String downloadJson,String purchaseUrl,String content,String mediaJson,Integer sortOrder){this.appId=appId;this.name=name;this.tagline=tagline==null?"":tagline.trim();this.summary=summary;this.accentColor=accentColor;this.coverUrl=coverUrl;this.downloadUrl=downloadUrl;this.downloadJson=downloadJson;this.purchaseUrl=purchaseUrl;this.content=content;this.mediaJson=mediaJson;this.sortOrder=sortOrder == null?0:sortOrder;}
+    public void update(String appId,String name,String tagline,String summary,String accentColor,String coverUrl,String downloadUrl,String downloadJson,String purchaseUrl,String content,String mediaJson,Integer sortOrder){this.appId=appId;this.name=name;this.tagline=tagline==null?"":tagline.trim();this.summary=summary;this.accentColor=accentColor;this.coverUrl=coverUrl;this.downloadUrl=downloadUrl;this.downloadJson=downloadJson;this.purchaseUrl=purchaseUrl;this.recoveredHtml=null;this.content=content;this.mediaJson=mediaJson;this.sortOrder=sortOrder == null?0:sortOrder;}
     public void updatePreview(String project,String volume,String chapter,String excerpt,String insight){this.previewProject=project;this.previewVolume=volume;this.previewChapter=chapter;this.previewExcerpt=excerpt;this.previewInsight=insight;}
     public void updatePreviewDetails(String chapterTwo,String excerptTwo,String chapterThree,String excerptThree,String body,String draft){this.previewChapterTwo=chapterTwo;this.previewExcerptTwo=excerptTwo;this.previewChapterThree=chapterThree;this.previewExcerptThree=excerptThree;this.previewBody=body;this.previewDraft=draft;}
     public void initializePreviewDefaults(String project,String volume,String chapter,String excerpt,String insight,String chapterTwo,String excerptTwo,String chapterThree,String excerptThree,String body,String draft){

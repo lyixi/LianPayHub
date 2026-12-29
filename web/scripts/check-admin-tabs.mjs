@@ -8,10 +8,18 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let permissions = ["products", "articles", "media", "pages", "leads", "content", "site", "redirects", "automation"]
-    .map(name => name + ".read").concat("products.create");
+    .map(name => name + ".read").concat("products.create", "products.update");
+  const writes = [];
   await page.route("**/admin/api/**", route => {
     const path = new URL(route.request().url()).pathname;
     let data = [];
+    if (path.endsWith("/website/products")) data = [1, 2].map(id => ({
+      id, name: "产品" + id, slug: "sample-" + id, status: "DRAFT", contentFormat: "MARKDOWN",
+      contentSource: "# 标题", content: '<div class="markdown-body"><h1>标题</h1></div>'
+    }));
+    if (path.includes("/website/products/") && route.request().method() !== "GET") {
+      writes.push({ path, method: route.request().method(), body: route.request().postDataJSON() });
+    }
     if (path.startsWith("/admin/api/auth/")) data = { role: "WEBSITE_ADMIN", token: "mock", permissions };
     if (path.endsWith("/formats")) data = { downloadExtensions: [], imageExtensions: [], videoExtensions: [] };
     if (path.endsWith("/site") || path.endsWith("/content")) data = { name: "测试站点" };
@@ -33,6 +41,15 @@ try {
   await check("media");
   await nav.getByText("产品管理").click();
   await check("products");
+  const handles = page.locator(".product-admin-row .drag-handle");
+  await handles.nth(1).waitFor();
+  const start = await handles.first().boundingBox(), end = await handles.nth(1).boundingBox();
+  await page.mouse.move(start.x + 5, start.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 5, end.y + 5, { steps: 12 });
+  await page.mouse.up();
+  await page.getByText("产品顺序已更新").first().waitFor({timeout: 5000});
+  assert.deepEqual(writes, [{ path: "/admin/api/website/products/order", method: "PATCH", body: { ids: [2, 1] } }]);
   await page.reload();
   await check("products");
   await nav.getByText("产品管理").click();

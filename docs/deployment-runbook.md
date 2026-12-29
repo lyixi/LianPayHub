@@ -6,6 +6,25 @@
 
 未登录时，访问 `/admin/products` 应返回 HTML，访问 `/admin/api/products` 和 `/admin/api/website/products` 应返回 401。MCP 连接地址和密钥保持不变。
 
+网站产品排序使用 `PATCH /admin/api/website/products/order`，请求体如 `{"ids":[3,1,2]}`，包含当前全部产品 ID，按展示顺序排列。发布后刷新已经打开的后台页面。旧后台拖动排序会回传已渲染的正文，可能导致 Markdown 被二次转义。新版读取这类记录时按清理后的 HTML 展示，数据库原值保持不变。需要继续用原 Markdown 编辑时，请先从排序前的备份或原稿中找回源码。
+
+### 核对 Windows 服务器实际运行的前端版本
+
+在运行 `start-server.bat` 的仓库根目录打开 PowerShell。脚本会把仓库里的静态资源打进 JAR。启动成功后，用下面的命令对比仓库、本机服务和公网入口引用的页面脚本。
+
+```powershell
+git rev-parse --short HEAD
+$pattern = 'page-[a-f0-9]+\.js'
+$local = Get-Content -Raw 'src/main/resources/static/official-ui/index.html'
+[regex]::Match($local, $pattern).Value
+foreach ($base in @('http://127.0.0.1:8888', 'https://lyixi.com')) {
+    $page = Invoke-WebRequest -UseBasicParsing "$base/product/floating-universe?check=$([guid]::NewGuid())"
+    "$base $([regex]::Match($page.Content, $pattern).Value)"
+}
+```
+
+仓库与本机服务不一致时，检查打包日志、启动目录和占用 8888 端口的进程。本机与公网不一致时，检查 Nginx 的上游地址、其他实例和代理缓存。
+
 本文档定义懒一夕官网及业务服务上线的最低生产标准。它是运行手册，不替代云厂商、域名、证书和密钥的具体审批流程。
 
 ## 1. 上线前的硬性条件

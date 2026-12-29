@@ -21,6 +21,32 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class WebsiteContentIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper mapper;
+ @Test void productOrderNeverResubmitsRenderedMarkdown() throws Exception {
+  String auth="Bearer "+mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+      .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  String endpoint="/admin/api/website/products";
+  String payload="""
+      {"slug":"order-markdown","name":"排序测试","contentFormat":"MARKDOWN","content":"## 标题","sortOrder":123}
+      """;
+  JsonNode saved=mapper.readTree(mvc.perform(post(endpoint).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+      .content(payload)).andExpect(jsonPath("$.code").value(0)).andReturn().getResponse().getContentAsByteArray()).get("data");
+  long id=saved.get("id").asLong();
+  var ids=new java.util.ArrayList<Long>();
+  JsonNode products=mapper.readTree(mvc.perform(get(endpoint).header("Authorization",auth)).andReturn().getResponse().getContentAsByteArray()).get("data");
+  products.forEach(item -> ids.add(item.get("id").asLong()));
+  ids.remove(Long.valueOf(id));
+  ids.add(0,id);
+  mvc.perform(patch(endpoint+"/order").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+      .content(mapper.writeValueAsBytes(java.util.Map.of("ids",ids)))).andExpect(jsonPath("$.code").value(0));
+  ids.add(id);
+  mvc.perform(patch(endpoint+"/order").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+      .content(mapper.writeValueAsBytes(java.util.Map.of("ids",ids)))).andExpect(jsonPath("$.code").value(409));
+  mvc.perform(put(endpoint+"/"+id).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+      .content(mapper.writeValueAsBytes(saved))).andExpect(jsonPath("$.code").value(400));
+  mvc.perform(get(endpoint).header("Authorization",auth)).andExpect(jsonPath("$.data[0].id").value(id))
+      .andExpect(jsonPath("$.data[0].sortOrder").value(0)).andExpect(jsonPath("$.data[0].contentFormat").value("MARKDOWN"))
+      .andExpect(jsonPath("$.data[0].contentSource").value("## 标题")).andExpect(jsonPath("$.data[0].content").value(saved.get("content").asText()));
+ }
  @Test void websiteRedirectsMatchLegacyQueryAndKeepTheHomepage() throws Exception {
   String token=mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
       .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();

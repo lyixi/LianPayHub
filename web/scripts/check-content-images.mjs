@@ -29,8 +29,20 @@ try {
   const article = page.locator(".rich-text-content .markdown-body");
   await article.waitFor({ timeout: 8000 });
   await article.evaluate(el => Promise.all([...el.querySelectorAll("img")].map(image => image.decode())));
-  for (const [width, height] of [[1440, 900], [1920, 1440], [390, 844], [320, 568]]) {
+  await page.addStyleTag({content: "* { transition: none !important }"});
+  for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1440], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
+    for (const theme of ["compact", "editorial", "classic"]) {
+      const aligned = await article.evaluate((el, theme) => {
+        document.documentElement.dataset.markdownTheme = theme;
+        const gallery = document.querySelector(".detail-visual").getBoundingClientRect();
+        return [el.parentElement, el, el.querySelector("p")].every(node => {
+          const rect = node.getBoundingClientRect();
+          return Math.abs(rect.left - gallery.left) < 1 && Math.abs(rect.right - gallery.right) < 1;
+        });
+      }, theme);
+      assert.ok(aligned, `Product text and gallery should align at ${width}px in ${theme}`);
+    }
     const metrics = await article.evaluate(el => [...el.querySelectorAll("img")].map(img => {
       const css = getComputedStyle(img);
       const rect = img.getBoundingClientRect();
