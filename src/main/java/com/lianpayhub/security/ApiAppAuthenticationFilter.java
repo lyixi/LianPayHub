@@ -81,7 +81,7 @@ public class ApiAppAuthenticationFilter extends OncePerRequestFilter {
                     || "/api/site/v1/pages".equals(uri)
                     || uri.startsWith("/api/site/v1/pages/");
         }
-        return "POST".equalsIgnoreCase(method) && "/api/site/v1/leads".equals(uri);
+        return "POST".equalsIgnoreCase(method) && ("/api/site/v1/leads".equals(uri) || "/api/site/v1/events".equals(uri));
     }
 
     private boolean isPublicModelRequest(HttpServletRequest request) {

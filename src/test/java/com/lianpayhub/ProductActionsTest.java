@@ -7,6 +7,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProductActionsTest {
+    @Test void legacyIdsSurviveReorderingEditsAndDuplicateUrls(){
+        String legacy = "[{\"label\":\"A\",\"url\":\"/a\"},{\"label\":\"A\",\"url\":\"/a\"}]";
+        var actions = ProductActions.read(legacy,null,null,null);
+        String first = actions.getFirst().actionId;
+        assertNotEquals(first,actions.getLast().actionId);
+        assertEquals(first,ProductActions.read(legacy,null,null,null).getFirst().actionId);
+        Collections.reverse(actions);
+        actions.getLast().url = "/new";
+        actions.getLast().label = "New";
+        assertEquals(first,ProductActions.read(ProductActions.encode(actions),null,null,null).getLast().actionId);
+        actions.getFirst().actionId = first;
+        assertThrows(BusinessException.class,()->ProductActions.encode(actions));
+    }
     @Test void rejectsExecutableAndAmbiguousUrls(){
         for(String url:Arrays.asList("javascript:alert(1)","data:text/html,hello","//evil.example/a","/\\evil.example","https://user:pass@example.com","/test\n")){
             assertFalse(ProductActions.safeUrl(url),url);

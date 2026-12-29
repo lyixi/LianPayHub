@@ -1,5 +1,6 @@
 "use client";
 
+import { trackWebsiteEvent } from "@/lib/website-events";
 import { Sparkles } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { Glass } from "./glass";
@@ -9,7 +10,10 @@ import { RichTextContent } from "./rich-text-content";
 import { ProductIcon, useProductTint } from "./product-icon";
 import { KineticArrow } from "./kinetic-arrow";
 
-function ProductActionLink({ action }: { action: ProductAction }) {
+function ProductActionLink({ productId, action }: { productId: number; action: ProductAction }) {
+  const track = () => {
+    if (action.actionId) trackWebsiteEvent({ kind: "ACTION", id: productId, actionId: action.actionId });
+  };
   const download = action.type === "DOWNLOAD";
   return (
     <a href={action.url} target="_blank" rel="noopener noreferrer"
@@ -19,7 +23,8 @@ function ProductActionLink({ action }: { action: ProductAction }) {
       onFocus={event => {
         if (event.currentTarget.matches(":focus-visible")) event.currentTarget.dataset.motion = "preview";
       }}
-      onClick={event => { event.currentTarget.dataset.motion = "launch"; }}
+      onClick={event => { event.currentTarget.dataset.motion = "launch"; if (event.isTrusted) track(); }}
+      onAuxClick={event => { if (event.button === 1 && event.isTrusted) track(); }}
       onAnimationEnd={event => {
         if (event.target === event.currentTarget.querySelector(".action-arrow")) delete event.currentTarget.dataset.motion;
       }}>
@@ -183,7 +188,7 @@ export function ProductDetail({ product, site, products }: { product: Product; s
           )}
           {actions.length > 0 && <div className="detail-actions">{actions.map((action, index) => (
             <Glass variant="control" interactive key={`${index}-${action.url}`}>
-              <ProductActionLink action={action} />
+              <ProductActionLink productId={product.id} action={action} />
             </Glass>
           ))}</div>}
         </section>

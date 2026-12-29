@@ -1,0 +1,49 @@
+.admin-shell .traffic{margin-top:24px;font-variant-numeric:tabular-nums;min-width:0}
+.traffic>header,.traffic-tabs,.traffic-values,.traffic-period,.traffic>footer{display:flex;align-items:center}
+.traffic>header{gap:12px;padding-bottom:12px;border-bottom:2px solid #283e37}
+.traffic>header h3{font-weight:650;font-size:16px;margin:0 auto 0 0}
+.traffic button{cursor:pointer;border:none;background:transparent;font:inherit;color:var(--text-secondary);border-radius:5px;min-height:32px;padding:0 12px;font-size:13px}
+.traffic button:hover{background:#e1eae4}
+.traffic button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.traffic .traffic-refresh{display:grid;place-items:center;width:32px;padding:0}
+.traffic-period{gap:2px}
+.traffic-period button[aria-pressed=true]{background:#283e37;color:white}
+.traffic-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(310px,1fr);gap:26px;padding-block:20px}
+.traffic-trend,.traffic-ranks{min-width:0}
+.traffic-values{gap:clamp(32px,5vw,88px);margin-bottom:14px}
+.traffic-values span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
+.traffic-values span:before{content:"";width:18px;border-top:3px solid #24684f}
+.traffic-values>div+div span:before{border-top:3px dashed var(--accent)}
+.traffic-values strong{display:block;margin-top:4px;font-size:28px;line-height:1.15}
+.traffic-chart{position:relative;height:204px;font-size:12px;color:var(--text-secondary)}
+.traffic-chart .recharts-cartesian-axis-tick-value{fill:var(--text-secondary)}
+.traffic-zero,.traffic-message,.traffic-ranks p{font-size:13px;color:var(--text-secondary);text-align:center}
+.traffic-zero{position:absolute;inset:35% 0 auto;pointer-events:none}
+.traffic-message{padding:48px 0}
+.traffic-message button{color:var(--accent)}
+.traffic-ranks{border-left:1px solid var(--border-subtle);padding-left:22px}
+.traffic-tabs{gap:2px}
+.traffic-tabs b{margin-right:auto;font-size:15px}
+.traffic-tabs button{padding-inline:9px}
+.traffic-tabs button[aria-pressed=true]{background:#dfeae2;color:#234e3e;font-weight:650}
+.traffic-ranks ol{max-height:235px;overflow:auto;list-style:none;padding:0 6px 0 0;margin:6px 0 0}
+.traffic-ranks li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:9px;height:47px;font-size:13px}
+.traffic-ranks li>span{font:12px var(--font-mono),monospace;color:var(--text-tertiary)}
+.traffic-ranks li>div{min-width:0}
+.traffic-ranks li>div>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.traffic-ranks li i{display:block;height:3px;min-width:2px;margin-top:5px;border-radius:2px}
+.traffic-ranks p{margin:98px 0 0}
+.traffic>footer{border-top:1px solid var(--border-subtle);padding-top:10px;justify-content:space-between;gap:5px 16px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary)}
+@media(max-width:1120px) and (min-width:981px),(max-width:800px){
+  .traffic-grid{grid-template-columns:100%;gap:16px}
+  .traffic-ranks{padding:12px 0 0;border:0;border-top:1px solid var(--border-subtle)}
+  .traffic-ranks p{margin:24px 0 14px}
+}
+@media(max-width:560px){
+  .traffic>header{flex-wrap:wrap;gap:8px}
+  .traffic-period{order:3;width:100%}
+  .traffic-period button{flex:1;white-space:nowrap;padding:0 3px}
+  .traffic-tabs button{padding:0 7px}
+  .traffic-chart{height:180px}
+  .traffic-values strong{font-size:24px}
+}

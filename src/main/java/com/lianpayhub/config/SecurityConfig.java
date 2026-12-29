@@ -97,7 +97,7 @@ public class SecurityConfig {
                         "/api/site/v1/articles", "/api/site/v1/articles/*", "/api/site/v1/pages", "/api/site/v1/pages/*",
                         "/api/member/status", "/api/packages", "/api/search", "/api/adapter/status",
                         "/api/payment/orders/*").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/site/v1/leads", "/api/adapter/report",
+                .requestMatchers(HttpMethod.POST, "/api/site/v1/events", "/api/site/v1/leads", "/api/adapter/report",
                         "/api/auth/send-code", "/api/auth/login", "/api/auth/password-login",
                         "/api/auth/password/reset", "/api/auth/refresh", "/api/auth/logout",
                         "/api/device/register", "/api/device/launch", "/api/captcha/challenge",

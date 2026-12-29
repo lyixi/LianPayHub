@@ -234,6 +234,7 @@ public class WebsiteAutomationController {
     }
     private Map<String,Object> actionsSchema() {
         return map("type","array","maxItems",20,"description",fieldDescription("actions"),"items",map("type","object","additionalProperties",false,"required",Arrays.asList("label","url"),"properties",map(
+            "actionId",map("type","string","description","编辑已有按钮时保留原标识，新按钮省略"),
             "label",map("type","string","minLength",1,"maxLength",80),"url",map("type","string","maxLength",2048,"description","HTTP(S) or site-relative URL; empty hides this button"),
             "type",map("type","string","enum",Arrays.asList("DOWNLOAD","LINK"),"default","LINK","description","Optional compatibility metadata; omit for ordinary links. Does not change navigation behavior"),"channel",map("type","string","pattern","[a-z0-9_-]{1,64}","description","Optional release channel; preserve when editing"))));
     }

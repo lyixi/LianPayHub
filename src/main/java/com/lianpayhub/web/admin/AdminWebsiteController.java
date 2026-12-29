@@ -5,6 +5,8 @@ import com.lianpayhub.common.api.ApiResponse;
 import com.lianpayhub.domain.website.*;
 import com.lianpayhub.service.website.WebsiteContentService;
 import com.lianpayhub.service.website.WebsiteMediaService;
+import com.lianpayhub.service.website.WebsiteCounterService;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.*;
 import com.lianpayhub.security.AdminPrincipal;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,10 +20,21 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController @RequestMapping("/admin/api/website")
 public class AdminWebsiteController {
  private final ObjectMapper mapper;
+ private final WebsiteCounterService counters;
+ public record Counted<T>(@JsonUnwrapped T content, long viewCount, Map<String,Long> actionCounts) {}
  private final WebsiteContentService service; private final WebsiteMediaService media; private final com.lianpayhub.service.website.WebsiteContentFormatService formats;
- public AdminWebsiteController(WebsiteContentService service,WebsiteMediaService media,com.lianpayhub.service.website.WebsiteContentFormatService formats, ObjectMapper mapper){this.mapper=mapper;this.service=service;this.media=media;this.formats=formats;}
+ public AdminWebsiteController(WebsiteContentService service,WebsiteMediaService media,com.lianpayhub.service.website.WebsiteContentFormatService formats, ObjectMapper mapper, WebsiteCounterService counters){this.counters=counters;this.mapper=mapper;this.service=service;this.media=media;this.formats=formats;}
  @AdminAccess("products.read")
- @GetMapping("/products") public ApiResponse<List<WebsiteProduct>> products(){return ApiResponse.ok(service.adminProducts());}
+ @GetMapping("/products") public ApiResponse<List<Counted<WebsiteProduct>>> products(){
+     Map<String,Long> views=counters.totals("PRODUCT");
+     Map<String,Long> clicks=counters.totals("ACTION");
+     return ApiResponse.ok(service.adminProducts().stream().map(item -> {
+         Map<String,Long> actions=new HashMap<>();
+         for(ProductAction action:item.getActions())
+             actions.put(action.actionId,clicks.getOrDefault(item.getId()+":"+action.actionId,0L));
+         return new Counted<>(item,views.getOrDefault(item.getId().toString(),0L),actions);
+     }).toList());
+ }
  @AdminAccess("products.create")
  @PostMapping("/products") public ApiResponse<WebsiteProduct> createProduct(@Valid @RequestBody ProductRequest r){return ApiResponse.ok(publish(store(service.createProduct(r.slug,r.appId,r.name,r.tagline,r.summary,r.accentColor,r.coverUrl,r.downloadUrl,r.downloadJson,r.purchaseUrl,formats.render(r.content,r.contentFormat),r.mediaJson,r.sortOrder,r.previewProject,r.previewVolume,r.previewChapter,r.previewExcerpt,r.previewInsight,r.previewChapterTwo,r.previewExcerptTwo,r.previewChapterThree,r.previewExcerptThree,r.previewBody,r.previewDraft),r.content,r.contentFormat,r.iconUrl,r.actions),r.publish));}
  @AdminAccess("products.update")
@@ -31,7 +44,12 @@ public class AdminWebsiteController {
  @AdminAccess("products.delete")
  @DeleteMapping("/products/{id}") public ApiResponse<Void> deleteProduct(@PathVariable Long id){service.deleteProduct(id);return ApiResponse.ok(null);}
  @AdminAccess("articles.read")
- @GetMapping("/articles") public ApiResponse<List<WebsiteArticle>> articles(){return ApiResponse.ok(service.adminArticles());}
+ @GetMapping("/articles") public ApiResponse<List<Counted<WebsiteArticle>>> articles(){
+     Map<String,Long> views=counters.totals("ARTICLE");
+     return ApiResponse.ok(service.adminArticles().stream().map(item -> {
+         return new Counted<>(item,views.getOrDefault(item.getId().toString(),0L),null);
+     }).toList());
+ }
  @AdminAccess("articles.create")
  @PostMapping("/articles") public ApiResponse<WebsiteArticle> createArticle(@Valid @RequestBody ArticleRequest r){return ApiResponse.ok(publish(store(service.createArticle(r.slug,r.category,r.title,r.excerpt,r.coverUrl,formats.render(r.content,r.contentFormat),r.seoTitle,r.seoDescription),r.content,r.contentFormat),r.publish));}
  @AdminAccess("articles.update")
@@ -41,7 +59,12 @@ public class AdminWebsiteController {
  @AdminAccess("articles.delete")
  @DeleteMapping("/articles/{id}") public ApiResponse<Void> deleteArticle(@PathVariable Long id){service.deleteArticle(id);return ApiResponse.ok(null);}
  @AdminAccess("pages.read")
- @GetMapping("/pages") public ApiResponse<List<WebsitePage>> pages(){return ApiResponse.ok(service.adminPages());}
+ @GetMapping("/pages") public ApiResponse<List<Counted<WebsitePage>>> pages(){
+     Map<String,Long> views=counters.totals("PAGE");
+     return ApiResponse.ok(service.adminPages().stream().map(item -> {
+         return new Counted<>(item,views.getOrDefault(item.getId().toString(),0L),null);
+     }).toList());
+ }
  @AdminAccess("pages.create")
  @PostMapping("/pages") public ApiResponse<WebsitePage> createPage(@Valid @RequestBody PageRequest r){return ApiResponse.ok(publish(store(service.createPage(r.slug,r.title,r.excerpt,r.coverUrl,formats.render(r.content,r.contentFormat),r.seoTitle,r.seoDescription,r.sortOrder),r.content,r.contentFormat),r.publish));}
  @AdminAccess("pages.update")

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useWebsiteView } from "@/lib/website-events";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { HeroSection, type HeroSlide } from "@/components/hero-section";
@@ -161,6 +162,8 @@ export default function Home() {
   const selectedProduct = path[0] === "product" && path[1] ? products.find(item => item.slug === path[1]) : undefined;
   const selectedArticle = path[0] === "news" && path[1] ? articles.find(item => item.slug === path[1]) : undefined;
   const selectedPage = pages.find(item => item.slug === (path[0] === "page" ? path[1] : path[0]));
+  useWebsiteView(!ready || routeFailed ? undefined : selectedProduct ? "PRODUCT" : selectedArticle ? "ARTICLE" : selectedPage ? "PAGE" : undefined,
+    (selectedProduct || selectedArticle || selectedPage)?.id);
   if (!ready) return <div className="route-loading" role="status" aria-live="polite">正在打开内容…</div>;
   if (routeFailed) return <><SiteHeader site={site}/><RouteFailure site={site}/></>;
   if (selectedProduct) return <><SiteHeader key={pathname} site={site} titlePaused={routeTransitioning} pageTitle={selectedProduct.name} returnTo={{ label: "返回产品列表", href: "/#products", onClick: backToProducts }} /><ProductDetail key={selectedProduct.id} product={selectedProduct} site={site} products={products} /></>;
