@@ -10,8 +10,8 @@ try {
     { title: "产品展示", description: "一段简短的产品介绍", imageUrl: "/brand/favicon.png" },
     { title: "一段需要在手机上换行显示的产品标题", description: "较长的文案也要完整显示。".repeat(6) },
   ];
-  const site = { name: "布局测试", heroActionLabel: "了解更多", heroCarouselJson: JSON.stringify(slides) };
-  const data = { path: "/", site, products: [], articles: [], pages: [] };
+  const site = { name: "布局测试", featuredProductSlug: ":off", heroActionLabel: "了解更多", heroCarouselJson: JSON.stringify(slides) };
+  const data = { path: "/", site, products: [{ id: 1, name: "产品甲", slug: "first" }, { id: 2, name: "产品乙", slug: "second" }], articles: [], pages: [] };
   await page.route(base + "/", route => route.fulfill({
     contentType: "text/html",
     body: shell.replace(/<script[^>]*id="site-bootstrap"[^>]*>.*?<\/script>/s,
@@ -36,7 +36,16 @@ try {
       if (slide === slides[0]) await next.click();
     }
   }
-  console.log("Portrait homepage banner checks passed");
+  site.heroCarouselJson = "[]";
+  for (const [slug, expected] of [[":off", null], ["", "产品甲"], ["second", "产品乙"], ["unpublished", "产品甲"]]) {
+    site.featuredProductSlug = slug;
+    await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.locator("#products").getByText("产品甲", { exact: true }).first().waitFor();
+    const banner = page.locator("#preview");
+    if (expected) assert.equal(await banner.locator("h2").textContent(), expected);
+    else assert.equal(await banner.count(), 0);
+  }
+  console.log("Homepage banner layout and featured product settings passed");
 } finally {
   await browser.close();
 }

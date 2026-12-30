@@ -8,9 +8,10 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let permissions = ["products", "articles", "media", "pages", "leads", "content", "site", "redirects", "automation"]
-    .map(name => name + ".read").concat("products.create", "products.update");
+    .map(name => name + ".read").concat("products.create", "products.update", "content.update");
   const writes = [];
   let rejectLogin = true;
+  let home = { featuredProductSlug: "" };
   await page.route("**/admin/api/**", route => {
     const path = new URL(route.request().url()).pathname;
     if (rejectLogin && path.endsWith("/auth/login")) {
@@ -28,6 +29,10 @@ try {
     if (path.startsWith("/admin/api/auth/")) data = { role: "WEBSITE_ADMIN", token: "mock", permissions };
     if (path.endsWith("/formats")) data = { downloadExtensions: [], imageExtensions: [], videoExtensions: [] };
     if (path.endsWith("/site") || path.endsWith("/content")) data = { name: "测试站点" };
+    if (path === "/admin/api/website/content") {
+      if (route.request().method() === "PUT") home = route.request().postDataJSON();
+      data = home;
+    }
     return route.fulfill({ json: { code: 0, data } });
   });
 
@@ -97,6 +102,15 @@ try {
   for (const key of ["content", "posts", "pages", "settings", "leads", "automation"]) {
     await page.goto(base + "/admin/" + key);
     await check(key);
+    if (key === "content") {
+      const featured = page.locator('select[name="featuredProductSlug"]');
+      await featured.selectOption({ label: "关闭默认推荐" });
+      await page.locator(".content-savebar").getByRole("button", { name: "保存", exact: true }).click();
+      await page.getByText("首页内容已更新").first().waitFor();
+      assert.equal(home.featuredProductSlug, ":off");
+      await page.reload();
+      assert.equal(await featured.inputValue(), ":off");
+    }
   }
   await page.goto(base + "/admin#missing");
   await check("dashboard");

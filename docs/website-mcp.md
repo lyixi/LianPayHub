@@ -91,7 +91,7 @@ Skill：`/skills/lyixi-website-automation/SKILL.md`。将其与 MCP 地址交给
 
 ## 站点展示设置
 
-`site_read` / `site_update` 与后台「站点设置」使用同一份数据。新增设置包括品牌简称 `brandName`、标识 `logoUrl`、浏览器图标 `faviconUrl`、默认分享图 `socialImageUrl`、首页 SEO（`seoTitle` / `seoDescription` / `seoKeywords`）、动态列表标题说明 `newsHeading` / `newsIntro`、页脚署名 `footerSignature`、栏目与按钮文字、无内容时的提示。首页默认推荐产品使用 `featuredProductSlug`，只有已发布产品才会展示。
+`site_read` / `site_update` 与后台「站点设置」使用同一份数据。新增设置包括品牌简称 `brandName`、标识 `logoUrl`、浏览器图标 `faviconUrl`、默认分享图 `socialImageUrl`、首页 SEO（`seoTitle` / `seoDescription` / `seoKeywords`）、动态列表标题说明 `newsHeading` / `newsIntro`、页脚署名 `footerSignature`、栏目与按钮文字、无内容时的提示。首页默认推荐产品使用 `featuredProductSlug`。空字符串表示按排序自动选择首个已发布产品，指定已发布产品的 slug 可固定推荐，`:off` 关闭默认推荐。手动轮播优先展示，关闭默认推荐且无有效轮播时隐藏横幅。
 
 顶部导航 `navigationJson` 与页脚链接 `footerLinksJson` 为 JSON 字符串，内容是有序数组 `[{"label":"关于我们","url":"/about"}]`，最多 20 项；`[]` 清空。链接仅支持站内路径和 HTTP(S)，图片先上传媒体再引用返回的相对地址。被标识、图标、分享图、导航或页脚引用的媒体受删除保护。
 

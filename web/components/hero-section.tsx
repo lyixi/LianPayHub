@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { KineticArrow } from "./kinetic-arrow";
 import { ProductIcon, productIconUrl } from "./product-icon";
-import { getProductCoverUrl, hasText, type Product, type SiteContent } from "@/lib/site-api";
+import { FEATURED_PRODUCT_DISABLED, getProductCoverUrl, hasText, type Product, type SiteContent } from "@/lib/site-api";
 
 export type HeroContent = SiteContent;
 export type HeroSlide = { type?: "product" | "article" | "custom"; display?: "card" | "banner" | "tag"; title: string; eyebrow?: string; description?: string; imageUrl?: string; href?: string };
 
 export function HeroSection({ content, slides = [], products = [], onOpen }: { content: HeroContent; slides?: HeroSlide[]; products?: Product[]; onOpen?: (event: MouseEvent<HTMLAnchorElement>, product: Product) => void }) {
-  const featured = products.find(product => product.slug === content.featuredProductSlug) || products[0];
+  const featured = content.featuredProductSlug === FEATURED_PRODUCT_DISABLED
+    ? undefined
+    : products.find(product => product.slug === content.featuredProductSlug) ?? products[0];
   const [activeSlide, setActiveSlide] = useState(0);
   const [outgoingSlide, setOutgoingSlide] = useState<number | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);

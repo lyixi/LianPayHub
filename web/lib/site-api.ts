@@ -1,3 +1,6 @@
+// A colon cannot appear in product slugs. Empty values retain automatic selection.
+export const FEATURED_PRODUCT_DISABLED = ":off";
+
 export type SiteContent = Record<string, string | undefined> & { name: string; heroTitle: string; heroDescription: string; heroLocation: string; themeKey?: "graphite" | "forest"; markdownTheme?: "classic" | "compact" | "editorial"; featuredProductSlug?: string; heroCarouselJson?: string; companyPrinciplesJson?: string };
 export type ProductAsset = { id: number; url: string; title?: string; altText?: string; sortOrder?: number };
 export type ProductAction = { actionId?: string; label: string; url: string; type?: "DOWNLOAD" | "LINK"; channel?: string };
