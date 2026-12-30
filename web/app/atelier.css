@@ -540,9 +540,22 @@ body:has(.official-home),.site-header,.admin-shell{--motion-fast:160ms;--motion-
 
 /* The actual product image and name carry continuity between catalog and detail. */
 .product-hero .product-name>span{view-transition-name:product-title}
-html[data-product-transition-image="true"] .detail-gallery-current{view-transition-name:product-image}
-::view-transition-old(product-title),::view-transition-new(product-title){animation-duration:520ms;animation-timing-function:cubic-bezier(.16,1,.3,1)}
-::view-transition-old(product-image),::view-transition-new(product-image){animation-duration:620ms;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+.product-hero .product-name>.product-icon{view-transition-name:product-icon}
+::view-transition-group(product-icon),::view-transition-group(product-title),::view-transition-group(product-image){
+  animation-duration:560ms;
+  animation-timing-function:cubic-bezier(.16,1,.3,1);
+}
+::view-transition-image-pair(product-image){
+  overflow:clip;
+  animation:product-corners 560ms cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes product-corners{
+  from{border-radius:var(--product-corners-from,0px)}
+  to{border-radius:var(--product-corners-to,0px)}
+}
+::view-transition-old(product-image),::view-transition-new(product-image){
+  height:100%;object-fit:cover;
+}
 ::view-transition-group(site-navigation){z-index:1;animation-duration:220ms}
 ::view-transition-old(root){animation:atelier-page-out 180ms ease both}
 ::view-transition-new(root){animation:atelier-page-in 300ms cubic-bezier(.16,1,.3,1) both}

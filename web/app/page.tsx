@@ -33,6 +33,26 @@ function RouteFailure({ site }: { site: SiteContent }) {
   return <><main className="content-page content-failure"><a href="/" className="back-link"><KineticArrow direction="left" size={16} /> 返回首页</a><header><h1>内容暂时无法打开。</h1><p>请检查网络后重试，或先浏览其他内容。</p></header><div className="content-failure-actions"><button type="button" onClick={() => location.reload()}>重新加载</button><a href="/#products">浏览产品</a></div></main><SiteFooter site={site} products={fallbackProducts}/></>;
 }
 
+// A shared image leaves its clipping card during the transition. Only corners
+// touching the card edge should be rounded (top, bottom or side by layout).
+function cardImageCorners(visual: HTMLElement) {
+  const card = visual.closest<HTMLElement>(".product-glass, .product-item-glass");
+  if (!card) return getComputedStyle(visual).borderRadius;
+  const bounds = card.getBoundingClientRect();
+  const image = visual.getBoundingClientRect();
+  const style = getComputedStyle(card);
+  const left = image.left - bounds.left <= card.clientLeft + 1;
+  const right = bounds.right - image.right <= card.clientLeft + 1;
+  const top = image.top - bounds.top <= card.clientTop + 1;
+  const bottom = bounds.bottom - image.bottom <= card.clientTop + 1;
+  const radius = (touches: boolean, value: string) =>
+    touches ? Math.max(0, parseFloat(value) - card.clientTop) + "px" : "0px";
+  return [
+    radius(top && left, style.borderTopLeftRadius), radius(top && right, style.borderTopRightRadius),
+    radius(bottom && right, style.borderBottomRightRadius), radius(bottom && left, style.borderBottomLeftRadius),
+  ].join(" ");
+}
+
 export default function Home() {
   const [site, setSite] = useState(defaultSite);
   const [products, setProducts] = useState<Product[]>(fallbackProducts);
@@ -49,40 +69,55 @@ export default function Home() {
     const movingToProduct = nextPath.startsWith("/product/");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const transition = !reduced && document.startViewTransition;
+    const root = document.documentElement;
     const named: HTMLElement[] = [];
     const name = (element: Element | null, value: string) => {
       if (element instanceof HTMLElement) { element.style.viewTransitionName = value; named.push(element); }
     };
     const product = products.find(item => `/product/${item.slug}` === (movingToProduct ? nextPath : pathname));
-    const detailImage = product && getProductCoverUrl(product);
-    const sourceRoot = source?.closest(".showcase-feature, .product-feature, .product-item");
-    const sourceImage = sourceRoot?.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img:not(.is-outgoing)");
-    const visibleImage = movingToProduct ? sourceImage : document.querySelector(".detail-gallery-current");
-    const imageMatches = Boolean(detailImage && visibleImage?.getAttribute("src") === detailImage);
-    if (imageMatches) document.documentElement.dataset.productTransitionImage = "true";
-    if (movingToProduct && sourceRoot) {
-      name(sourceRoot.querySelector(".product-name span"), "product-title");
-      if (imageMatches) name(sourceImage || null, "product-image");
-    }
+    const cover = product && getProductCoverUrl(product);
+    const capture = (detail: boolean, phase: "from" | "to") => {
+      if (!product) return;
+      if (phase === "to" && !root.style.getPropertyValue("--product-corners-from") && detail) return;
+      let corners: string | undefined;
+      if (detail) {
+        const image = document.querySelector<HTMLImageElement>(".detail-gallery-current");
+        if (image && cover && image.getAttribute("src") === cover) {
+          name(image, "product-image");
+          corners = getComputedStyle(image).borderRadius;
+        }
+      } else {
+        const card = source?.closest(".showcase-feature, .product-feature, .product-item")
+          ?? Array.from(document.querySelectorAll<HTMLElement>("[data-product-slug]"))
+            .find(link => link.dataset.productSlug === product.slug);
+        if (!card) return;
+        name(card.querySelector(".product-name span"), "product-title");
+        name(card.querySelector(".product-name .product-icon"), "product-icon");
+        const image = card.querySelector<HTMLImageElement>(".product-visual img, .showcase-feature-art img:not(.is-outgoing)");
+        const visual = image?.parentElement;
+        if ((phase === "from" || root.style.getPropertyValue("--product-corners-from")) && image && visual && cover && image.getAttribute("src") === cover) {
+          name(visual, "product-image");
+          corners = cardImageCorners(visual);
+        }
+      }
+      if (corners) root.style.setProperty(`--product-corners-${phase}`, corners);
+    };
     const update = () => {
       flushSync(() => {
         setPathname(nextPath);
         setRouteTransitioning(Boolean(transition));
       });
       window.scrollTo({ top: scrollPosition, behavior: "instant" });
-      if (!movingToProduct) {
-        const slug = pathname.split("/")[2];
-        const target = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-product-slug]")).find(link => link.dataset.productSlug === slug);
-        name(target?.querySelector(".product-name span") || null, "product-title");
-        if (imageMatches) name(target?.querySelector(".product-visual img") || null, "product-image");
-      }
+      if (transition) capture(movingToProduct, "to");
     };
-    if (!transition) { update(); delete document.documentElement.dataset.productTransitionImage; named.forEach(element => { element.style.viewTransitionName = ""; }); return; }
+    if (!transition) { update(); return; }
+    capture(!movingToProduct, "from");
     transitionActive.current = true;
     const animation = document.startViewTransition(update);
     const cleanup = () => {
       named.forEach(element => { element.style.viewTransitionName = ""; });
-      delete document.documentElement.dataset.productTransitionImage;
+      root.style.removeProperty("--product-corners-from");
+      root.style.removeProperty("--product-corners-to");
       transitionActive.current = false;
       setRouteTransitioning(false);
     };
