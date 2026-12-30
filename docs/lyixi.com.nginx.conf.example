@@ -1,6 +1,6 @@
 # Include inside http {}. Direct Internet -> Nginx -> local Spring Boot.
-# Set lianpayhub.security.trusted-proxy-ips to [127.0.0.1] in Spring.
-# Set LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS=https://lyixi.com
+# The prod profile trusts loopback. Overwrite forwarded headers below.
+# Same-origin HTTPS requests do not need a CORS allowlist entry.
 server {
     listen 80;
     server_name lyixi.com;

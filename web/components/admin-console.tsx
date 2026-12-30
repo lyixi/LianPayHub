@@ -31,7 +31,18 @@ async function request<T>(path: string, token: string, options: RequestInit = {}
   const headers: Record<string,string> = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...((options.headers || {}) as Record<string,string>) };
   if (!(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
   const response = await fetch(path, { ...options, headers });
-  const body = await response.json(); if (!response.ok || body.code !== 0) throw new Error(body.message || "请求失败"); return body.data;
+  const text = await response.text();
+  if (response.status === 403 && text.trim() === "Invalid CORS request") {
+    throw new Error(`服务器拒绝了来自 ${window.location.origin} 的请求，请检查反向代理和跨域配置。`);
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(`后台返回异常（HTTP ${response.status}），请检查服务和反向代理。`);
+  }
+  if (!response.ok || body?.code !== 0) throw new Error(body?.message || "请求失败");
+  return body.data;
 }
 
 function SortableProduct({ canEdit, canDelete, product, onEdit, onStatus, onDelete, pending }: { canEdit:boolean; canDelete:boolean; product: Product & { status?: string; updatedAt?: string }; onEdit: () => void; onStatus: () => void; onDelete: () => void; pending: boolean }) {

@@ -1,4 +1,11 @@
 server:
+  # HTTPS terminates at the local Nginx. Trust only loopback, not arbitrary LAN clients.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: "127.0.0.1/32,::1/128"
+      protocol-header: X-Forwarded-Proto
+      remote-ip-header: X-Real-IP
   compression:
     enabled: true
     min-response-size: 4KB

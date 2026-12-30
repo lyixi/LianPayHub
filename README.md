@@ -84,7 +84,7 @@ Windows 一键启动使用项目自带的 Maven Wrapper，通过 PowerShell 下�
 - 服务默认仅监听 `127.0.0.1:8888`，适合同机 HTTPS 反向代理。跨主机或容器部署时通过 `SERVER_ADDRESS` 指定监听地址，并限制源站端口只允许代理访问。
 - 用 `SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 配置专用数据库账号。也可在启动目录的 `config.yml` 设置 `spring.datasource.password`，此文件不进入 Git 或 JAR。迁移到新服务器时单独提供凭据，并轮换历史版本中出现过的密码。
 - 用 `openssl rand -base64 32` 生成密钥，安全保存到 `LIANPAYHUB_SECURITY_JWT_SECRET`，所有实例使用同一个值。未设置、非标准 Base64 或解码后不足 32 字节时，服务会警告并生成本次运行的临时密钥，重启后需要重新登录。
-- `prod` 默认关闭 Swagger 和 OpenAPI，管理端点仅公开健康状态。默认只允许同源请求。如果代理终止 HTTPS，后端可能把浏览器请求识别为跨域。将实际官网和后台来源（如 `https://lyixi.com`）填入 `LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS`，多个来源用逗号分隔。
+- `prod` 默认关闭 Swagger 和 OpenAPI，管理端点仅公开健康状态。默认只允许同源请求。同机 Nginx 终止 HTTPS 时按 [反向代理示例](docs/lyixi.com.nginx.conf.example) 覆盖转发头，后台与官网同域登录无需额外配置 CORS。仅在确需跨域调用时将受信任的来源填入 `LIANPAYHUB_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS`，多个来源用逗号分隔。
 - 首次对公网开放前，用 `LIANPAYHUB_ADMIN_DEFAULT_PASSWORD` 提供独立初始密码，在 `/console/` 的「管理员」页面修改。已有账号不会因环境变量变化而重置。仍使用初始密码时每次启动记录警告，每次登录成功弹窗提醒，默认不阻止启动或登录。生产环境新设密码需 12–64 位，包含大小写字母、数字和特殊字符，UTF-8 编码不超过 72 字节。
 
 ## 目录结构
@@ -180,10 +180,10 @@ lianpayhub:
     jwt-secret: "${LIANPAYHUB_SECURITY_JWT_SECRET:}"
     jwt-expire-minutes: 720
     admin-ip-whitelist: [] # 为空不限制；可填 127.0.0.1、192.168.1.*
-    trusted-proxy-ips: [] # 仅填直接连接应用的可信反向代理 IP；默认忽略客户端传入的转发 IP 头
+    trusted-proxy-ips: [] # 用于应用额外解析 X-Forwarded-For，同机 Nginx 使用默认空列表
 ```
 
-使用 Nginx 等反向代理时，将应用实际看到的代理连接 IP 配入 `trusted-proxy-ips`，并让代理追加 `X-Forwarded-For`。否则短信 IP 配额按代理 IP 共享。不要把普通客户端 IP 或整个公网网段列为可信代理。
+生产环境中 Tomcat 默认只信任来自 `127.0.0.1` 和 `::1` 的代理。Nginx 必须覆盖 `X-Forwarded-Host`、`X-Forwarded-Proto`、`X-Forwarded-Port` 和 `X-Real-IP`，以便后端识别浏览器访问的地址和客户端 IP。跨主机部署需按实际可信代理地址配置 `server.tomcat.remoteip.internal-proxies`，并限制源站端口访问。不要将普通客户端或整个公网网段列为可信代理。
 
 登录接口：
 

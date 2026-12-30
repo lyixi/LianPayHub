@@ -10,8 +10,13 @@ try {
   let permissions = ["products", "articles", "media", "pages", "leads", "content", "site", "redirects", "automation"]
     .map(name => name + ".read").concat("products.create", "products.update");
   const writes = [];
+  let rejectLogin = true;
   await page.route("**/admin/api/**", route => {
     const path = new URL(route.request().url()).pathname;
+    if (rejectLogin && path.endsWith("/auth/login")) {
+      rejectLogin = false;
+      return route.fulfill({ status: 403, contentType: "text/plain", body: "Invalid CORS request" });
+    }
     let data = [];
     if (path.endsWith("/website/products")) data = [1, 2].map(id => ({
       id, name: "产品" + id, slug: "sample-" + id, status: "DRAFT", contentFormat: "MARKDOWN",
@@ -36,6 +41,9 @@ try {
     assert.equal(await nav.locator('button[aria-current="page"]').innerText(), labels[tab]);
   }
   await page.goto(base + "/admin#media");
+  await page.locator(".admin-login [name=password]").fill("mock");
+  await page.locator(".admin-login button[type=submit]").click();
+  await page.getByText("请检查反向代理和跨域配置", { exact: false }).waitFor();
   await page.locator(".admin-login [name=password]").fill("mock");
   await page.locator(".admin-login button[type=submit]").click();
   await check("media");
