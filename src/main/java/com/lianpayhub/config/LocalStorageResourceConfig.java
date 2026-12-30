@@ -6,6 +6,10 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.nio.file.Paths;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 
 /**
  * 仅在本地存储模式下生效。
@@ -20,6 +24,20 @@ public class LocalStorageResourceConfig implements WebMvcConfigurer {
 
     public LocalStorageResourceConfig(StorageProperties props) {
         this.props = props;
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        // An SVG opened directly is a document, even though icons render as images.
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+                response.setHeader("Content-Security-Policy",
+                        "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                return true;
+            }
+        }).addPathPatterns("/files/website/*.svg");
     }
 
     @Override

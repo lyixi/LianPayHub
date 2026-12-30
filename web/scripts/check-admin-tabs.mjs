@@ -10,6 +10,11 @@ try {
   let permissions = ["products", "articles", "media", "pages", "leads", "content", "site", "redirects", "automation"]
     .map(name => name + ".read").concat("products.create", "products.update", "content.update");
   const writes = [];
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="12"><animate attributeName="r" values="8;16;8" dur="1s" repeatCount="indefinite"/></circle></svg>';
+  const svgUrl = "/files/website/animated.svg";
+  await page.route(base + svgUrl, route => route.fulfill({ contentType: "image/svg+xml", body: svg,
+    headers: { "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" }
+  }));
   let rejectLogin = true;
   let home = { featuredProductSlug: "" };
   await page.route("**/admin/api/**", route => {
@@ -19,6 +24,9 @@ try {
       return route.fulfill({ status: 403, contentType: "text/plain", body: "Invalid CORS request" });
     }
     let data = [];
+    if (path.endsWith("/website/media") && route.request().method() === "POST") {
+      data = { id: 3, url: svgUrl, fileName: "animated.svg", contentType: "image/svg+xml", sizeBytes: svg.length };
+    }
     if (path.endsWith("/website/products")) data = [1, 2].map(id => ({
       id, name: "产品" + id, slug: "sample-" + id, status: "DRAFT", contentFormat: "MARKDOWN",
       contentSource: "# 标题", content: '<div class="markdown-body"><h1>标题</h1></div>'
@@ -80,6 +88,14 @@ try {
   await check("products");
   await page.locator("#product-editor-form").waitFor();
   const form = page.locator("#product-editor-form");
+  const icon = form.locator(".product-icon-field");
+  const file = icon.locator('input[type="file"]');
+  assert.match(await file.getAttribute("accept"), /image\/svg\+xml/);
+  await file.setInputFiles({ name: "animated.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
+  const preview = icon.locator(".asset-chip img");
+  await preview.waitFor({timeout: 8000});
+  await preview.evaluate(img => img.decode());
+  assert.equal(await preview.getAttribute("src"), svgUrl);
   const appId = form.locator('[name="appId"]');
   const order = form.locator('[name="sortOrder"]');
   await appId.fill("writerfly");

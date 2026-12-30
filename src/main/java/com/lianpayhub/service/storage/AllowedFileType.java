@@ -46,6 +46,8 @@ public enum AllowedFileType {
     MP4(FileCategory.VIDEO, null, "video/mp4", ".mp4"),
     WEBM(FileCategory.VIDEO, new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3}, "video/webm", ".webm"),
 
+    SVG(FileCategory.IMAGE, null, "image/svg+xml", ".svg"),
+
     // 图片：校验 Magic Bytes + ImageIO 解码
     JPEG(FileCategory.IMAGE,
             new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF},

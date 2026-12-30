@@ -50,6 +50,8 @@ Agent 可从旧站公开 sitemap、栏目链接或管理员提供的访问统计
 
 产品的 `iconUrl` 为可选项，与 `coverUrl` 和画廊独立。上传图片后，将返回的媒体 URL 传入 `products_create` 或 `products_update`；`products_get`、`products_list` 和公开产品接口返回此字段。只接受媒体库中已有的图片。局部修改时省略 `iconUrl` 保留当前图标，传空字符串移除。替换时先上传新图片，再更新 `iconUrl`；旧图标无其他引用后才可删除。
 
+官网媒体库支持 UTF-8 编码的静态和动态 SVG 图标（最多 1 MB），可使用内嵌 CSS 关键帧、SMIL 动画和文件内渐变引用。导出时保留 `viewBox`，移除脚本、事件属性、外部资源、DOCTYPE 和编辑器私有元素。通过 `media_upload` 上传 `.svg` 文件，类型为 `image/svg+xml`。产品图标以图片方式显示，不会改变站点标识、浏览器图标或安装包。
+
 例如，先调用 `products_get` 获得 `revision`，再调用 `products_update`：
 
 ```json

@@ -21,6 +21,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class WebsiteContentIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper mapper;
+ @Test void animatedSvgCanBeUploadedAndUsedAsProductIcon() throws Exception {
+  String auth="Bearer "+mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+      .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();
+  byte[] svg="""
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+      <style>@keyframes glow {from {opacity:.5} to {opacity:1}} circle {animation:glow 1s infinite}</style>
+      <defs><linearGradient id="paint"><stop stop-color="#fa0"/></linearGradient></defs>
+      <circle cx="16" cy="16" r="8" fill="url(#paint)">
+        <animate attributeName="r" values="8;14;8" dur="2s" repeatCount="indefinite"/>
+      </circle>
+    </svg>
+    """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  var file=new MockMultipartFile("file","motion.SVG","image/svg+xml",svg);
+  var response=mvc.perform(multipart("/admin/api/website/media").file(file).header("Authorization",auth))
+      .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.contentType").value("image/svg+xml")).andReturn();
+  String url=mapper.readTree(response.getResponse().getContentAsByteArray()).at("/data/url").asText();
+  assertTrue(url.endsWith(".svg"));
+  mvc.perform(get(url+"?v=1")).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
+      .andExpect(header().string("Content-Security-Policy",containsString("sandbox"))).andExpect(content().bytes(svg));
+  var product=java.util.Map.of("slug","animated-logo","name","动画图标","iconUrl",url,"publish",true);
+  mvc.perform(post("/admin/api/website/products").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+      .content(mapper.writeValueAsBytes(product))).andExpect(jsonPath("$.code").value(0));
+  mvc.perform(get("/api/site/v1/products/animated-logo")).andExpect(jsonPath("$.data.iconUrl").value(url));
+ }
  @Test void productOrderNeverResubmitsRenderedMarkdown() throws Exception {
   String auth="Bearer "+mapper.readTree(mvc.perform(post("/admin/api/auth/login").contentType(MediaType.APPLICATION_JSON)
       .content("{\"username\":\"admin\",\"password\":\"admin123456\"}")).andReturn().getResponse().getContentAsByteArray()).at("/data/token").asText();

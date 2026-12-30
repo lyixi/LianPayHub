@@ -47,7 +47,7 @@ public class FileValidator {
         String ext = extractExtension(file.getOriginalFilename());
         AllowedFileType type = AllowedFileType.forFilename(file.getOriginalFilename());
         if(type==null)throw new BusinessException(ErrorCode.BAD_REQUEST,"不支持的文件类型："+ext);
-        if ((type.category == FileCategory.DOWNLOAD || type.category == FileCategory.VIDEO) && !allowDownloads) {
+        if (!allowDownloads && (type == AllowedFileType.SVG || type.category == FileCategory.DOWNLOAD || type.category == FileCategory.VIDEO)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的文件类型：" + ext);
         }
 
@@ -72,7 +72,9 @@ public class FileValidator {
                     "文件超过大小限制：" + (maxBytes / 1024) + " KB");
         }
 
-        if (type.category == FileCategory.IMAGE) {
+        if (type == AllowedFileType.SVG) {
+            WebsiteSvgValidator.validate(file, props.getMaxImageDimension());
+        } else if (type.category == FileCategory.IMAGE) {
             validateImageDimensions(file);
         }
 
